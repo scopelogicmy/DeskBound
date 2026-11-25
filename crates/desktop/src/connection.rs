@@ -29,7 +29,7 @@ impl Connection {
                     serve_socket(&mut socket, &command_rx, &result_tx, &worker_stopped)
                 });
                 if let Err(error) = result {
-                    if result_tx.try_send(Err(error)).is_err() {
+                    if result_tx.send(Err(error)).is_err() {
                         break;
                     }
                 }
@@ -40,7 +40,7 @@ impl Connection {
                     match command_rx.recv_timeout(Duration::from_millis(50)) {
                         Ok(_) => {
                             if result_tx
-                                .try_send(Err("Service disconnected; command was not sent".into()))
+                                .send(Err("Service disconnected; command was not sent".into()))
                                 .is_err()
                             {
                                 return;
@@ -203,8 +203,8 @@ fn serve_socket(
                             .result
                             .map_err(|error| format!("{}: {}", error.code, error.message));
                         results
-                            .try_send(response)
-                            .map_err(|_| "Desktop result queue full or closed; reconnecting")?;
+                            .send(response)
+                            .map_err(|_| "Desktop result receiver closed")?;
                     }
                 }
             }
@@ -285,6 +285,45 @@ mod tests {
         let started = std::time::Instant::now();
         drop(connection);
         assert!(started.elapsed() < Duration::from_millis(100));
+        server.join().map_err(|_| "Socket server panicked")??;
+        Ok(())
+    }
+    #[test]
+    fn slow_consumer_receives_more_replies_than_queue_capacity()
+    -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let url = format!("http://{}", listener.local_addr()?);
+        let (sent_tx, sent_rx) = mpsc::channel();
+        let server = thread::spawn(
+            move || -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+                let (stream, _) = listener.accept()?;
+                stream.set_read_timeout(Some(Duration::from_secs(2)))?;
+                stream.set_write_timeout(Some(Duration::from_secs(2)))?;
+                let mut socket = tungstenite::accept(stream)?;
+                socket.read()?;
+                for index in 0..300 {
+                    let frame = ServerFrame::Reply {
+                        reply: Reply {
+                            command_id: format!("reply-{index}"),
+                            result: Ok(Response::Accepted),
+                        },
+                    };
+                    socket.send(Message::Text(serde_json::to_string(&frame)?.into()))?;
+                }
+                sent_tx.send(())?;
+                Ok(())
+            },
+        );
+        let connection = Connection::start(url, "fixture-token".into());
+        sent_rx.recv_timeout(Duration::from_secs(3))?;
+        thread::sleep(Duration::from_millis(100));
+        for _ in 0..300 {
+            assert!(matches!(
+                connection.results.recv_timeout(Duration::from_secs(3))?,
+                Ok(Response::Accepted)
+            ));
+        }
+        drop(connection);
         server.join().map_err(|_| "Socket server panicked")??;
         Ok(())
     }
