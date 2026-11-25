@@ -6,6 +6,7 @@ mod operations;
 mod persistence;
 pub(crate) mod providers;
 mod transport;
+mod verification;
 mod workspaces;
 
 use deskbound_protocol::application::*;
@@ -168,6 +169,18 @@ impl Service {
         }
         if matches!(
             request.command,
+            Command::RunVerification { .. }
+                | Command::CancelVerification { .. }
+                | Command::ListVerifications { .. }
+                | Command::ReadVerificationOutput { .. }
+        ) {
+            if hash(token) != self.admin_hash {
+                return Err("Verification requires desktop authorization".into());
+            }
+            return verification::execute(self, &request.command);
+        }
+        if matches!(
+            request.command,
             Command::ReadDocument { .. }
                 | Command::WriteDocument { .. }
                 | Command::ListDocuments { .. }
@@ -188,6 +201,7 @@ impl Service {
     }
 
     fn recover(&self) -> Result<(), Failure> {
+        verification::reconcile(&self.data_dir)?;
         self.database.recover().map_err(|error| error.to_string())?;
         Ok(())
     }

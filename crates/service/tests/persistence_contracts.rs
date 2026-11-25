@@ -56,13 +56,13 @@ fn fresh_state_carries_conversations_and_application_intents() -> Result<(), Fai
     drop(service);
     let database = Connection::open(directory.0.join("deskbound.sqlite"))?;
     let version: u32 = database.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-    assert_eq!(version, 2);
+    assert_eq!(version, 3);
     let intents: u64 = database.query_row(
-        "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='application_intents'",
+        "SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN ('application_intents','verification_runs')",
         [],
         |row| row.get(0),
     )?;
-    assert_eq!(intents, 1);
+    assert_eq!(intents, 2);
     Ok(())
 }
 

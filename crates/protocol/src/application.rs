@@ -5,6 +5,9 @@ pub const MAXIMUM_CANDIDATE_PATHS: usize = 200;
 pub const MAXIMUM_DIFF_PAGE_BYTES: usize = 64 * 1024;
 pub const MAXIMUM_CONTINUATION_MESSAGES: usize = 80;
 pub const MAXIMUM_CONTINUATION_BYTES: usize = 64 * 1024;
+pub const MAXIMUM_VERIFICATION_ARGUMENTS: usize = 64;
+pub const MAXIMUM_VERIFICATION_ARGUMENT_BYTES: usize = 4096;
+pub const MAXIMUM_VERIFICATION_OUTPUT_PAGE_BYTES: usize = 64 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
 #[serde(transparent)]
@@ -173,6 +176,30 @@ pub struct ConversationRecord {
     pub project_path: String,
     pub run_task_ids: Vec<String>,
     pub created_sequence: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum VerificationState {
+    Running,
+    Completed { exit_code: i32 },
+    Failed { reason: String },
+    Cancelled,
+    Interrupted,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VerificationRun {
+    pub id: String,
+    pub task_id: String,
+    pub run_id: RunId,
+    pub candidate_revision: CandidateRevision,
+    pub program: String,
+    pub arguments: Vec<String>,
+    pub working_directory: String,
+    pub state: VerificationState,
+    pub total_bytes: u64,
+    pub started_sequence: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -472,6 +499,22 @@ pub enum Command {
         title: String,
         base_revision: Option<String>,
     },
+    RunVerification {
+        task_id: String,
+        program: String,
+        arguments: Vec<String>,
+    },
+    CancelVerification {
+        verification_id: String,
+    },
+    ListVerifications {
+        task_id: String,
+    },
+    ReadVerificationOutput {
+        verification_id: String,
+        offset: u64,
+        limit: usize,
+    },
     ProviderCapabilities,
 }
 
@@ -535,6 +578,20 @@ pub enum Response {
     },
     CandidateApplication {
         application: Box<CandidateApplication>,
+    },
+    Verification {
+        verification: Box<VerificationRun>,
+    },
+    Verifications {
+        verifications: Vec<VerificationRun>,
+    },
+    VerificationOutput {
+        request_id: String,
+        verification_id: String,
+        offset: u64,
+        next_offset: Option<u64>,
+        total_bytes: u64,
+        text: String,
     },
 }
 
@@ -737,5 +794,42 @@ mod tests {
             _ => panic!("apply command did not round trip"),
         };
         assert_eq!(decoded, candidate);
+    }
+
+    #[test]
+    fn verification_runs_carry_command_exit_and_output_bounds() {
+        use super::{VerificationRun, VerificationState};
+        let candidate = match CandidateRevision::parse("a".repeat(40)) {
+            Ok(candidate) => candidate,
+            Err(error) => panic!("fixture revision invalid: {error}"),
+        };
+        let run = VerificationRun {
+            id: "verification-1".into(),
+            task_id: "task-1".into(),
+            run_id: match RunId::parse("run-1".into()) {
+                Ok(run_id) => run_id,
+                Err(error) => panic!("fixture run invalid: {error}"),
+            },
+            candidate_revision: candidate,
+            program: "cargo".into(),
+            arguments: vec!["test".into(), "-p".into(), "fixture".into()],
+            working_directory: "/tmp/worktree".into(),
+            state: VerificationState::Completed { exit_code: 0 },
+            total_bytes: 128,
+            started_sequence: 9,
+        };
+        let encoded = match serde_json::to_string(&run) {
+            Ok(encoded) => encoded,
+            Err(error) => panic!("verification serialization failed: {error}"),
+        };
+        assert!(encoded.contains("\"exit_code\":0"));
+        assert!(encoded.contains("\"cargo\""));
+        let decoded = match serde_json::from_str::<VerificationRun>(&encoded) {
+            Ok(decoded) => decoded,
+            Err(error) => panic!("verification deserialization failed: {error}"),
+        };
+        assert_eq!(decoded, run);
+        let cancelled = serde_json::to_string(&VerificationState::Cancelled).unwrap_or_default();
+        assert_eq!(cancelled, "\"cancelled\"");
     }
 }

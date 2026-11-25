@@ -11,6 +11,9 @@ pub(super) fn apply(database: &Connection) -> Result<(), Failure> {
     if version < 2 {
         migrate_conversations_and_application_intents(database)?;
     }
+    if version < 3 {
+        migrate_verification_runs(database)?;
+    }
     Ok(())
 }
 
@@ -153,6 +156,31 @@ fn migrate_conversations_and_application_intents(database: &Connection) -> Resul
         [serde_json::to_string(&state)?],
     )?;
     transaction.execute_batch("PRAGMA user_version=2")?;
+    transaction.commit()?;
+    Ok(())
+}
+
+fn migrate_verification_runs(database: &Connection) -> Result<(), Failure> {
+    let transaction = database.unchecked_transaction()?;
+    transaction.execute_batch(
+        "CREATE TABLE IF NOT EXISTS verification_runs(
+            id TEXT PRIMARY KEY,
+            task_id TEXT NOT NULL,
+            run_id TEXT NOT NULL,
+            candidate_revision TEXT NOT NULL,
+            program TEXT NOT NULL,
+            arguments TEXT NOT NULL,
+            working_directory TEXT NOT NULL,
+            state TEXT NOT NULL,
+            exit_code INTEGER,
+            output_path TEXT NOT NULL,
+            total_bytes INTEGER NOT NULL,
+            created_sequence INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS verification_task_sequence
+            ON verification_runs(task_id,created_sequence);
+        PRAGMA user_version=3;",
+    )?;
     transaction.commit()?;
     Ok(())
 }
