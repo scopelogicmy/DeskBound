@@ -126,10 +126,10 @@ Gate A is the earliest point to recommend supervised daily use. The user may exp
 
 Owner: primary contracts, then three bounded Luna units. Use the existing delivery contract, with these decisions fixed before code dispatch:
 
-- [ ] Make the plan schema explicit: committed repository base, exactly one binding per required role, frozen configuration revisions, builder IDs/instructions/dependencies, and stable topological integration order. Bound builders to 32, total plan JSON to 64 KiB, and findings/evidence pages to bounded queries. Reject unknown/cyclic dependencies and duplicate IDs before approval.
-- [ ] Choose a tagged persisted delivery state. Validate terminal failures/cancellations without requiring a plan that a failed planner never produced. Human approval binds to the canonical hash of the complete validated plan.
+- [x] Make the plan schema explicit: committed repository base, exactly one binding per required role, frozen configuration revisions, builder IDs/instructions/dependencies, and stable topological integration order. Bound builders to 32, total plan JSON to 64 KiB, and findings/evidence pages to bounded queries. Reject unknown/cyclic dependencies and duplicate IDs before approval.
+- [x] Choose a tagged persisted delivery state. Validate terminal failures/cancellations without requiring a plan that a failed planner never produced. Human approval binds to the canonical hash of the complete validated plan.
 - [ ] Persist trusted command evidence using the Stage 1B runner or verified native completion events. A model-submitted Tool message cannot create evidence. Prove role restrictions with actual Codex before enabling that role; expose unsupported roles instead of weakening the contract.
-- [ ] Specify which correction assignments rerun and how approved instructions plus current findings reach them. Start every correction from the prior candidate; do not replay stale builder commits. There are exactly two retries after the initial attempt.
+- [x] Specify which correction assignments rerun and how approved instructions plus current findings reach them. Start every correction from the prior candidate; do not replay stale builder commits. There are exactly two retries after the initial attempt.
 
 Luna A owns new `crates/service/src/delivery.rs`, private transition modules, and `crates/service/tests/delivery.rs`. Implement planning, approval, role scheduling after planner termination, provisional evidence, correction bounds, exact-revision acceptance, cancellation, and reconciliation. Primary wires database/transport contracts.
 
@@ -138,6 +138,17 @@ Luna B owns new `crates/service/src/workspaces/integration.rs` and `crates/servi
 Luna C owns new `scripts/check_delivery_permissions.py` and `scripts/test_delivery_permissions.py`. Prove permitted operations and denied writes/commands for each supported role against installed Codex, record actual tool exits, and report unsupported enforcement. Do not treat prompts as restrictions.
 
 Run delivery/integration tests with real Git and process behavior, permission checks, migration/reopen tests, and service Clippy. Expected: forged prose, stale revisions, duplicate approval, exhausted corrections, cancellation, and failed checkpoints cannot yield acceptance.
+
+## Stage 3 implementation evidence
+
+- Contracts/effects: `a42b3a5` (plan/role/evidence/state types, task links, v4 `delivery_effects`).
+- State machine: `6466ddf` (planning, validation, approval, builder scheduling, evidence gating, two corrections, exact-revision acceptance), cancellation fix `ad4e17b`.
+- Integration: `70fcd7b` (detached service-owned worktree, ordered cherry-picks, conflict rejection, original branch untouched).
+- Permission harness: `4dd8962` (offline self-test passes; `--live` gated and not run).
+- Scoped delivery/verification tools and tester verification: `afbe1c1`.
+- Full workspace tests, formatting, all-target Clippy, and boundary checks passed after integration.
+
+Trusted command evidence is implemented and cannot be created from model prose. Live Codex role enforcement remains unproven because `--live` has not run; Gate B cannot be marked verified until it does and the connected journey is observed.
 
 ## Stage 4: Gate B UI, package, and final evidence
 
