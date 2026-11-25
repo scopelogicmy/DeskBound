@@ -127,6 +127,8 @@ pub struct ChangedPath {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CandidateChanges {
     pub identity: CandidateIdentity,
+    pub target_branch: String,
+    pub target_head: Option<String>,
     pub paths: Vec<ChangedPath>,
     pub has_more: bool,
     pub incomplete: bool,

@@ -1,4 +1,4 @@
-use deskbound_protocol::application::Command;
+use deskbound_protocol::application::{ActiveWork, ActiveWorkClose, Command};
 mod connection;
 mod office;
 mod ui;
@@ -9,6 +9,7 @@ use bevy::{
 };
 use bevy_egui::EguiPlugin;
 use connection::Connection;
+use deskbound_desktop::lifecycle::{ApplicationPaths, ServiceController};
 use deskbound_protocol::application::*;
 use std::{
     sync::Mutex,
@@ -18,12 +19,27 @@ use std::{
 #[derive(Resource)]
 struct Network(Mutex<Connection>);
 impl Network {
-    fn send(&self, command: Command) -> Result<String, String> {
+    pub(crate) fn send(&self, command: Command) -> Result<String, String> {
         self.0
             .lock()
             .map_err(|_| "Network lock poisoned")?
             .send(command)
     }
+}
+
+#[derive(Resource)]
+pub(crate) struct Lifecycle(pub(crate) Mutex<ServiceController>);
+
+#[derive(Resource, Default)]
+pub(crate) struct Shutdown {
+    pub(crate) prompt: Option<ShutdownPrompt>,
+    pub(crate) message: String,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct ShutdownPrompt {
+    pub(crate) active: ActiveWork,
+    pub(crate) force: bool,
 }
 
 #[derive(Resource)]
@@ -53,6 +69,19 @@ struct Office {
     status: String,
     follow_live: bool,
     output_viewer: ui::output::OutputViewer,
+    candidate_changes: Option<CandidateChanges>,
+    candidate_path_offset: usize,
+    candidate_diff: Option<CandidateDiff>,
+    candidate_diff_request: Option<String>,
+    application: Option<CandidateApplication>,
+    apply_confirmed: bool,
+    verification_runs: Vec<VerificationRun>,
+    verification_output: Option<ui::changes::VerificationPage>,
+    verification_output_request: Option<String>,
+    verification_program: String,
+    verification_arguments: String,
+    continuation_title: String,
+    continuation_base: String,
 }
 
 impl Office {
@@ -88,14 +117,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .map(|value| value.parse::<u64>())
         .transpose()?
         .map(Duration::from_secs);
-    let url = value("--service-url")
-        .cloned()
-        .unwrap_or_else(|| "http://127.0.0.1:4379".into());
-    let token = std::env::var("DESKBOUND_TOKEN")
-        .map_err(|_| "Start with scripts/run_desktop.py or set DESKBOUND_TOKEN")?;
+    let (mut controller, token) = match value("--service-url") {
+        Some(url) => {
+            let token = std::env::var("DESKBOUND_TOKEN")
+                .map_err(|_| "DESKBOUND_TOKEN is required with --service-url")?;
+            (
+                ServiceController::developer(url.clone(), token.clone()),
+                token,
+            )
+        }
+        None => {
+            let paths = ApplicationPaths::resolve()?;
+            let token = paths.ensure_token()?;
+            (ServiceController::managed(paths, token.clone())?, token)
+        }
+    };
+    let instance = controller.start()?;
+    let url = instance.endpoint.clone();
     App::new()
         .insert_resource(ClearColor(Color::srgb(0.90, 0.87, 0.80)))
         .insert_resource(Network(Mutex::new(Connection::start(url.clone(), token))))
+        .insert_resource(Lifecycle(Mutex::new(controller)))
+        .insert_resource(Shutdown::default())
         .insert_resource(Office {
             snapshot: Snapshot::default(),
             selected_task: None,
@@ -122,6 +165,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             status: String::new(),
             follow_live: true,
             output_viewer: ui::output::OutputViewer::default(),
+            candidate_changes: None,
+            candidate_path_offset: 0,
+            candidate_diff: None,
+            candidate_diff_request: None,
+            application: None,
+            apply_confirmed: false,
+            verification_runs: Vec::new(),
+            verification_output: None,
+            verification_output_request: None,
+            verification_program: "cargo".into(),
+            verification_arguments: "test".into(),
+            continuation_title: String::new(),
+            continuation_base: String::new(),
         })
         .insert_resource(WinitSettings {
             focused_mode: UpdateMode::reactive_low_power(Duration::from_millis(33)),
@@ -134,6 +190,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     bevy::window::WindowResolution::new(1220., 800.).with_scale_factor_override(1.),
                 ..default()
             }),
+            close_when_requested: false,
             ..default()
         }))
         .add_plugins(EguiPlugin {
@@ -148,6 +205,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 office::select_worker,
                 office::animate_workers,
                 ui::inspector::inspector,
+                ui::shutdown::shutdown_dialog,
+                request_close,
                 benchmark_exit,
             )
                 .chain(),
@@ -206,8 +265,60 @@ fn receive_updates(
             Ok(Response::Documents { paths }) => office.documents = paths,
             Ok(Response::Document { document }) => office.document = Some(document),
             Ok(Response::Capabilities { description }) => office.status = description,
+            Ok(Response::CandidateChanges { changes }) => {
+                if office.selected_task.as_deref() == Some(&changes.identity.task_id) {
+                    office.candidate_changes = Some(*changes);
+                    office.candidate_diff = None;
+                    office.candidate_diff_request = None;
+                    office.application = None;
+                }
+            }
+            Ok(Response::CandidateDiff { diff }) => {
+                if office.selected_task.as_deref() == Some(&diff.identity.task_id)
+                    && office.candidate_diff_request.as_deref() == Some(&diff.request_id)
+                {
+                    office.candidate_diff = Some(*diff);
+                }
+            }
+            Ok(Response::CandidateApplication { application }) => {
+                office.application = Some(*application);
+                office.status = "Application outcome recorded".into();
+            }
+            Ok(Response::Verification { verification }) => {
+                if let Some(existing) = office
+                    .verification_runs
+                    .iter_mut()
+                    .find(|run| run.id == verification.id)
+                {
+                    *existing = *verification;
+                } else {
+                    office.verification_runs.push(*verification);
+                }
+            }
+            Ok(Response::Verifications { verifications }) => {
+                office.verification_runs = verifications;
+            }
+            Ok(Response::VerificationOutput {
+                request_id,
+                verification_id,
+                offset,
+                next_offset,
+                total_bytes,
+                text,
+            }) => {
+                if office.verification_output_request.as_deref() == Some(&request_id) {
+                    office.verification_output = Some(ui::changes::VerificationPage {
+                        verification_id,
+                        offset,
+                        next_offset,
+                        total_bytes,
+                        text,
+                    });
+                }
+            }
             Ok(Response::TaskCreated { task, .. }) => {
                 office.selected_task = Some(task.id);
+                office.messages.clear();
                 office.status = "Task queued".into();
             }
             Ok(_) => office.status = "Saved".into(),
@@ -240,11 +351,52 @@ fn receive_updates(
         });
 }
 
-fn benchmark_exit(office: Res<Office>, mut exit: EventWriter<AppExit>) {
+fn request_close(
+    mut requests: EventReader<bevy::window::WindowCloseRequested>,
+    lifecycle: Res<Lifecycle>,
+    mut shutdown: ResMut<Shutdown>,
+    mut exit: EventWriter<AppExit>,
+) {
+    if requests.read().next().is_none() || shutdown.prompt.is_some() {
+        return;
+    }
+    let Ok(mut controller) = lifecycle.0.lock() else {
+        shutdown.message = "Lifecycle lock poisoned".into();
+        return;
+    };
+    match controller.active_work() {
+        Ok(active) if active.is_active() => {
+            shutdown.message.clear();
+            shutdown.prompt = Some(ShutdownPrompt {
+                active,
+                force: false,
+            });
+        }
+        Ok(_) => {
+            let _ = controller.close(ActiveWorkClose::CancelAndQuit);
+            exit.write(AppExit::Success);
+        }
+        Err(error) => {
+            shutdown.message = format!(
+                "Active work could not be read: {}. Choose a close action explicitly.",
+                error.detail()
+            );
+            shutdown.prompt = Some(ShutdownPrompt {
+                active: ActiveWork::default(),
+                force: false,
+            });
+        }
+    }
+}
+
+fn benchmark_exit(office: Res<Office>, lifecycle: Res<Lifecycle>, mut exit: EventWriter<AppExit>) {
     if office
         .benchmark
         .is_some_and(|duration| office.started.elapsed() >= duration)
     {
+        if let Ok(mut controller) = lifecycle.0.lock() {
+            let _ = controller.close(ActiveWorkClose::CancelAndQuit);
+        }
         exit.write(AppExit::Success);
     }
 }

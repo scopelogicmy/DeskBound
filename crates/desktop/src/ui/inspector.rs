@@ -137,11 +137,15 @@ pub(crate) fn inspector(
                 ui.selectable_value(&mut office.tab, 0, "Thread");
                 ui.selectable_value(&mut office.tab, 1, "Agent settings");
                 ui.selectable_value(&mut office.tab, 2, "Instructions / skills");
+                ui.selectable_value(&mut office.tab, 3, "Changes");
+                ui.selectable_value(&mut office.tab, 4, "Continue");
             });
             ui.separator();
             match office.tab {
                 0 => thread(ui, &mut office, &network),
                 1 => settings(ui, &mut office, &network),
+                3 => super::changes::changes(ui, &mut office, &network),
+                4 => super::conversation::conversation(ui, &mut office, &network),
                 _ => documents(ui, &mut office, &network),
             }
         });

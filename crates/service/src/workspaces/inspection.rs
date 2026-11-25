@@ -1,4 +1,7 @@
-use crate::workspaces::{candidate_identity, git_stdout_bytes, recorded_worktree};
+use crate::workspaces::{
+    candidate_identity, canonical_project_path, git_branch, git_head, git_stdout_bytes,
+    recorded_worktree,
+};
 use deskbound_protocol::application::{
     CandidateChanges, CandidateDiff, ChangedPath, ChangedPathStatus, MAXIMUM_CANDIDATE_PATHS,
     MAXIMUM_DIFF_PAGE_BYTES, TaskRecord,
@@ -34,8 +37,11 @@ pub(crate) fn inspect(
         .min(total);
     let has_more = end < total;
     let incomplete = task.revision.as_deref() != Some(identity.candidate_revision.as_str());
+    let project = canonical_project_path(task)?;
     Ok(CandidateChanges {
         identity,
+        target_branch: git_branch(&project).unwrap_or_else(|_| "HEAD".into()),
+        target_head: git_head(&project).ok(),
         paths: paths[start..end].to_vec(),
         has_more,
         incomplete,
