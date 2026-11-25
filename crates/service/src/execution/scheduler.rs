@@ -5,7 +5,7 @@ use deskbound_protocol::{
 use std::collections::{HashMap, HashSet, VecDeque};
 
 const MAXIMUM_PRIORITY_COMPONENT: usize = 32;
-const MAXIMUM_AGING_COMPONENT: u64 = (MAXIMUM_PRIORITY_COMPONENT + 1) as u64;
+const AGING_PROMOTION_SEQUENCE_DISTANCE: u64 = (MAXIMUM_PRIORITY_COMPONENT + 1) as u64;
 
 pub(crate) fn admit(tasks: &mut [TaskRecord]) -> Vec<String> {
     let indices_by_id: HashMap<_, _> = tasks
@@ -15,7 +15,6 @@ pub(crate) fn admit(tasks: &mut [TaskRecord]) -> Vec<String> {
         .collect();
     let mut dependents = vec![Vec::new(); tasks.len()];
     let mut indegrees = vec![0usize; tasks.len()];
-    let mut invalid = vec![false; tasks.len()];
 
     let mut unknown_dependencies = Vec::new();
     for (index, task) in tasks.iter().enumerate() {
@@ -34,7 +33,6 @@ pub(crate) fn admit(tasks: &mut [TaskRecord]) -> Vec<String> {
             &mut tasks[index],
             format!("Unknown dependency '{dependency}'"),
         );
-        invalid[index] = true;
     }
 
     let mut ready = VecDeque::new();
@@ -60,11 +58,10 @@ pub(crate) fn admit(tasks: &mut [TaskRecord]) -> Vec<String> {
                 &mut tasks[index],
                 "Dependency graph contains a cycle".into(),
             );
-            invalid[index] = true;
         }
     }
 
-    propagate_dependency_failures(tasks, &indices_by_id, &mut invalid);
+    propagate_dependency_failures(tasks, &dependents);
 
     let mut critical_path = vec![1usize; tasks.len()];
     for &index in topological_order.iter().rev() {
@@ -84,20 +81,29 @@ pub(crate) fn admit(tasks: &mut [TaskRecord]) -> Vec<String> {
         .max()
         .unwrap_or(0);
     let mut indices: Vec<usize> = (0..tasks.len())
-        .filter(|&index| task_is_ready(index, tasks, &indices_by_id) && !invalid[index])
+        .filter(|&index| task_is_ready(index, tasks, &indices_by_id))
         .collect();
     indices.sort_by(|left, right| {
         let score = |index: usize| {
             critical_path[index].min(MAXIMUM_PRIORITY_COMPONENT)
                 + latest_sequence
                     .saturating_sub(tasks[index].created_sequence)
-                    .min(MAXIMUM_AGING_COMPONENT) as usize
+                    .min(AGING_PROMOTION_SEQUENCE_DISTANCE) as usize
         };
-        score(*right).cmp(&score(*left)).then_with(|| {
+        let aged = |index: usize| {
+            latest_sequence.saturating_sub(tasks[index].created_sequence)
+                >= AGING_PROMOTION_SEQUENCE_DISTANCE
+        };
+        let fifo = || {
             tasks[*left]
                 .created_sequence
                 .cmp(&tasks[*right].created_sequence)
-        })
+        };
+        if aged(*left) || aged(*right) {
+            aged(*right).cmp(&aged(*left)).then_with(fifo)
+        } else {
+            score(*right).cmp(&score(*left)).then_with(fifo)
+        }
     });
     let mut admitted = Vec::new();
     for index in indices {
@@ -135,48 +141,30 @@ fn task_is_ready(
         })
 }
 
-fn propagate_dependency_failures(
-    tasks: &mut [TaskRecord],
-    indices_by_id: &HashMap<String, usize>,
-    invalid: &mut [bool],
-) {
-    loop {
-        let failures: Vec<_> = tasks
-            .iter()
-            .enumerate()
-            .filter(|(index, task)| task.state == TaskState::Queued && !invalid[*index])
-            .filter_map(|(index, task)| {
-                task.spec.dependencies.iter().find_map(|dependency| {
-                    let dependency_index = *indices_by_id.get(dependency)?;
-                    let prerequisite = &tasks[dependency_index];
-                    if let TaskState::Failed { reason } = &prerequisite.state {
-                        Some((
-                            index,
-                            format!("Dependency '{}' failed: {reason}", prerequisite.id),
-                        ))
-                    } else if matches!(
-                        prerequisite.state,
-                        TaskState::Cancelled | TaskState::Interrupted
-                    ) {
-                        Some((
-                            index,
-                            format!(
-                                "Dependency '{}' ended as {:?}",
-                                prerequisite.id, prerequisite.state
-                            ),
-                        ))
-                    } else {
-                        None
-                    }
-                })
-            })
-            .collect();
-        if failures.is_empty() {
-            break;
-        }
-        for (index, reason) in failures {
-            fail_task(&mut tasks[index], reason);
-            invalid[index] = true;
+fn propagate_dependency_failures(tasks: &mut [TaskRecord], dependents: &[Vec<usize>]) {
+    let mut failed: VecDeque<_> = tasks
+        .iter()
+        .enumerate()
+        .filter_map(|(index, task)| {
+            (task.state.is_terminal() && task.state != TaskState::Completed).then_some(index)
+        })
+        .collect();
+    while let Some(prerequisite) = failed.pop_front() {
+        for &dependent in &dependents[prerequisite] {
+            if tasks[dependent].state != TaskState::Queued {
+                continue;
+            }
+            let outcome = match tasks[prerequisite].state {
+                TaskState::Cancelled => "was cancelled",
+                TaskState::Interrupted => "was interrupted",
+                _ => "failed",
+            };
+            let reason = format!(
+                "Dependency '{}' {outcome}; inspect that task for details",
+                tasks[prerequisite].id
+            );
+            fail_task(&mut tasks[dependent], reason);
+            failed.push_back(dependent);
         }
     }
 }
@@ -391,6 +379,42 @@ mod tests {
     }
 
     #[test]
+    fn aged_short_work_precedes_repeated_maximum_length_chains() {
+        let mut tasks = vec![
+            task("occupied-a", "oa", AgentRole::Builder, 0),
+            task("occupied-b", "ob", AgentRole::Builder, 1),
+            task("occupied-c", "oc", AgentRole::Builder, 2),
+            task("old", "old-agent", AgentRole::Builder, 3),
+        ];
+        for (desk, task) in tasks[..3].iter_mut().enumerate() {
+            task.state = TaskState::Running { desk: desk as u8 };
+        }
+        tasks[0].state = TaskState::Completed;
+        for batch in 0..2 {
+            for node in 0..32 {
+                let id = format!("chain-{batch}-{node}");
+                let mut next = task(&id, &id, AgentRole::Builder, 4 + batch * 32 + node);
+                if node > 0 {
+                    next.spec
+                        .dependencies
+                        .push(format!("chain-{batch}-{}", node - 1));
+                }
+                tasks.push(next);
+            }
+            let admitted = admit(&mut tasks);
+            if batch == 0 {
+                assert_eq!(admitted, ["chain-0-0"]);
+                let first = tasks.iter_mut().find(|task| task.id == "chain-0-0");
+                if let Some(first) = first {
+                    first.state = TaskState::Completed;
+                }
+            } else {
+                assert_eq!(admitted, ["old"]);
+            }
+        }
+    }
+
+    #[test]
     fn waits_for_dependencies() {
         let mut parent = task("parent", "a", AgentRole::Builder, 0);
         parent.state = TaskState::Running { desk: 0 };
@@ -416,7 +440,7 @@ mod tests {
 
         assert!(admit(&mut tasks).is_empty());
         assert!(
-            matches!(&tasks[1].state, TaskState::Failed { reason } if reason.contains("provider exited"))
+            matches!(&tasks[1].state, TaskState::Failed { reason } if reason.contains("Dependency 'failed'"))
         );
         assert!(
             matches!(&tasks[2].state, TaskState::Failed { reason } if reason.contains("child"))
