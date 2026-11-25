@@ -6,6 +6,7 @@ use deskbound_protocol::application::{
 use sha2::{Digest, Sha256};
 use std::{
     fs,
+    io::Read,
     path::{Path, PathBuf},
 };
 
@@ -38,11 +39,14 @@ pub(crate) fn resolve(task: &TaskRecord) -> Result<ResolvedConfiguration, String
         "Global runtime configuration and runtime-managed skills remain shared across identities; selected project skill text is explicitly included in this session's instructions.".into(),
     ];
 
-    if let Some(home) = std::env::var_os("HOME") {
-        let global_instruction = PathBuf::from(home).join(".codex/AGENTS.md");
-        if global_instruction.is_file() {
+    let codex_home = std::env::var_os("CODEX_HOME")
+        .filter(|path| !path.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".codex")));
+    if let Some(home) = codex_home {
+        if let Some(instruction) = preferred_instruction(&home) {
             add_source(
-                &global_instruction,
+                &instruction,
                 ConfigurationSourceKind::Instruction,
                 ConfigurationSourceScope::Global,
                 &mut sources,
@@ -51,8 +55,9 @@ pub(crate) fn resolve(task: &TaskRecord) -> Result<ResolvedConfiguration, String
         }
     } else {
         limitations
-            .push("HOME is unavailable, so global Codex instructions were not discovered.".into());
+            .push("Codex home is unavailable, so global instructions were not discovered.".into());
     }
+    limitations.push("Directory files are discovered potential context; custom fallback names and the runtime instruction byte policy are not resolved by this capture.".into());
 
     discover_instructions(
         &root,
@@ -113,6 +118,15 @@ pub(crate) fn resolve(task: &TaskRecord) -> Result<ResolvedConfiguration, String
     })
 }
 
+fn preferred_instruction(directory: &Path) -> Option<PathBuf> {
+    ["AGENTS.override.md", "AGENTS.md"]
+        .into_iter()
+        .map(|name| directory.join(name))
+        .find(|path| {
+            fs::metadata(path).is_ok_and(|metadata| metadata.is_file() && metadata.len() > 0)
+        })
+}
+
 fn discover_instructions(
     root: &Path,
     directory: &Path,
@@ -136,6 +150,20 @@ fn discover_instructions(
         }
         return Ok(());
     }
+    if let Some(instruction) = preferred_instruction(directory) {
+        let scope = if directory == root {
+            ConfigurationSourceScope::Project
+        } else {
+            ConfigurationSourceScope::Directory
+        };
+        add_source(
+            &instruction,
+            ConfigurationSourceKind::Instruction,
+            scope,
+            sources,
+            total_bytes,
+        )?;
+    }
     for entry in fs::read_dir(directory).map_err(|error| error.to_string())? {
         *entries += 1;
         if *entries > MAXIMUM_DIRECTORY_ENTRIES || sources.len() >= MAXIMUM_SOURCES {
@@ -156,30 +184,17 @@ fn discover_instructions(
         }
         let name = entry.file_name();
         let name = name.to_string_lossy();
-        if file_type.is_dir() {
-            if !matches!(name.as_ref(), ".git" | "target" | "node_modules" | ".cache") {
-                discover_instructions(
-                    root,
-                    &entry.path(),
-                    depth + 1,
-                    entries,
-                    sources,
-                    total_bytes,
-                    limitations,
-                )?;
-            }
-        } else if file_type.is_file() && name == "AGENTS.md" {
-            let scope = if entry.path().parent() == Some(root) {
-                ConfigurationSourceScope::Project
-            } else {
-                ConfigurationSourceScope::Directory
-            };
-            add_source(
+        if file_type.is_dir()
+            && !matches!(name.as_ref(), ".git" | "target" | "node_modules" | ".cache")
+        {
+            discover_instructions(
+                root,
                 &entry.path(),
-                ConfigurationSourceKind::Instruction,
-                scope,
+                depth + 1,
+                entries,
                 sources,
                 total_bytes,
+                limitations,
             )?;
         }
     }
@@ -196,18 +211,22 @@ fn add_source(
     if sources.len() >= MAXIMUM_SOURCES {
         return Err("Configuration provenance exceeds its source limit".into());
     }
-    let metadata = fs::metadata(path).map_err(|error| error.to_string())?;
-    if metadata.len() > MAXIMUM_SOURCE_BYTES {
+    let mut bytes = Vec::new();
+    fs::File::open(path)
+        .map_err(|error| error.to_string())?
+        .take(MAXIMUM_SOURCE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| error.to_string())?;
+    if bytes.len() as u64 > MAXIMUM_SOURCE_BYTES {
         return Err(format!(
             "Configuration source exceeds 256 KiB: {}",
             path.display()
         ));
     }
-    *total_bytes = total_bytes.saturating_add(metadata.len());
+    *total_bytes = total_bytes.saturating_add(bytes.len() as u64);
     if *total_bytes > MAXIMUM_TOTAL_BYTES {
         return Err("Configuration provenance exceeds its byte limit".into());
     }
-    let bytes = fs::read(path).map_err(|error| error.to_string())?;
     sources.push(ConfigurationSource {
         path: path
             .canonicalize()
@@ -407,6 +426,26 @@ mod tests {
             .ok_or("First run missing after reopen")?;
         assert_eq!(retained.configuration_provenance, Some(first_provenance));
         drop(reopened);
+        fs::remove_dir_all(directory)?;
+        Ok(())
+    }
+    #[test]
+    fn nonempty_override_precedes_default_and_empty_override_falls_back()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let directory =
+            std::env::temp_dir().join(format!("deskbound-instruction-precedence-{}", new_id()));
+        fs::create_dir_all(&directory)?;
+        fs::write(directory.join("AGENTS.md"), "default")?;
+        fs::write(directory.join("AGENTS.override.md"), "override")?;
+        assert_eq!(
+            preferred_instruction(&directory),
+            Some(directory.join("AGENTS.override.md"))
+        );
+        fs::write(directory.join("AGENTS.override.md"), "")?;
+        assert_eq!(
+            preferred_instruction(&directory),
+            Some(directory.join("AGENTS.md"))
+        );
         fs::remove_dir_all(directory)?;
         Ok(())
     }

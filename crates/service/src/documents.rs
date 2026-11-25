@@ -2,6 +2,7 @@ use crate::{error, hash, new_id};
 use deskbound_protocol::application::*;
 use std::{
     fs,
+    io::Read,
     path::{Component, Path, PathBuf},
 };
 
@@ -25,7 +26,7 @@ fn resolve(project: &str, relative: &str) -> Result<PathBuf, RpcError> {
         .and_then(|name| name.to_str())
         .unwrap_or("");
     let skill = relative.starts_with(".agents/skills/") || relative.starts_with(".claude/skills/");
-    if !skill && !matches!(filename, "AGENTS.md" | "CLAUDE.md") {
+    if !skill && !matches!(filename, "AGENTS.md" | "AGENTS.override.md" | "CLAUDE.md") {
         return Err(error(
             "scope",
             "Only instructions and skill resources can be edited",
@@ -54,14 +55,16 @@ fn read(path: &Path) -> Result<String, RpcError> {
     if !path.exists() {
         return Ok(String::new());
     }
-    if fs::metadata(path)
+    let mut bytes = Vec::new();
+    fs::File::open(path)
         .map_err(|failure| error("read", failure.to_string()))?
-        .len()
-        > MAXIMUM_DOCUMENT_BYTES as u64
-    {
+        .take(MAXIMUM_DOCUMENT_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|failure| error("read", failure.to_string()))?;
+    if bytes.len() > MAXIMUM_DOCUMENT_BYTES {
         return Err(error("limit", "Document exceeds 256 KiB"));
     }
-    fs::read_to_string(path).map_err(|failure| error("read", failure.to_string()))
+    String::from_utf8(bytes).map_err(|failure| error("read", failure.to_string()))
 }
 
 fn discover(
@@ -93,8 +96,10 @@ fn discover(
                 .map_err(|failure| error("path", failure.to_string()))?
                 .to_string_lossy()
                 .replace('\\', "/");
-            if matches!(name.as_ref(), "AGENTS.md" | "CLAUDE.md")
-                || relative.starts_with(".agents/skills/")
+            if matches!(
+                name.as_ref(),
+                "AGENTS.md" | "AGENTS.override.md" | "CLAUDE.md"
+            ) || relative.starts_with(".agents/skills/")
                 || relative.starts_with(".claude/skills/")
             {
                 paths.push(relative);

@@ -73,6 +73,16 @@ pub(crate) async fn launch(
             provenance,
         )
         .await?;
+    let current = service
+        .snapshot_async()
+        .await?
+        .tasks
+        .into_iter()
+        .find(|current| current.run_id == task.run_id)
+        .ok_or("Provider run disappeared before launch")?;
+    if !matches!(current.state, TaskState::Running { .. }) {
+        return Err("Provider run is no longer eligible to launch".into());
+    }
     let sandbox = if task.configuration.allow_edits {
         "workspace-write"
     } else {
