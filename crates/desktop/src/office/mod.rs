@@ -1,13 +1,30 @@
 use crate::Office;
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, egui};
-use deskbound_protocol::{AgentRole, application::TaskState};
+use deskbound_protocol::{
+    AgentRole,
+    application::{TaskRecord, TaskState},
+};
 use std::collections::HashSet;
+use std::time::Duration;
+
+const ARRIVAL_SECONDS: f32 = 0.38;
+const DEPARTURE_SECONDS: f32 = 0.32;
+const TERMINAL_RETENTION: Duration = Duration::from_secs(2);
 
 #[derive(Component)]
 pub(crate) struct Worker {
     id: String,
     target: Vec3,
+    phase: WorkerPhase,
+    elapsed: f32,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum WorkerPhase {
+    Arriving,
+    Seated,
+    Departing,
 }
 
 fn role_index(role: AgentRole) -> usize {
@@ -18,12 +35,39 @@ fn role_index(role: AgentRole) -> usize {
         AgentRole::Tester => 3,
     }
 }
+
 fn position(role: usize, desk: u8) -> Vec3 {
     Vec3::new(
         -450. + (role % 2) as f32 * 370. + f32::from(desk) * 100.,
         160. - (role / 2) as f32 * 290.,
         0.,
     )
+}
+
+fn queue_position(task: &TaskRecord, tasks: &[&TaskRecord]) -> usize {
+    tasks
+        .iter()
+        .filter(|candidate| {
+            candidate.configuration.role == task.configuration.role
+                && candidate.state.desk().is_none()
+                && candidate.created_sequence < task.created_sequence
+        })
+        .count()
+}
+
+fn target_for(task: &TaskRecord, tasks: &[&TaskRecord]) -> Vec3 {
+    let role = role_index(task.configuration.role);
+    if let Some(desk) = task.state.desk() {
+        position(role, desk) + Vec3::new(0., -38., 2.)
+    } else {
+        let queued = queue_position(task, tasks);
+        position(role, 0)
+            + Vec3::new(
+                (queued % 3) as f32 * 100.,
+                -90. - (queued / 3) as f32 * 58.,
+                2.,
+            )
+    }
 }
 
 pub(crate) fn setup(mut commands: Commands) {
@@ -50,60 +94,67 @@ pub(crate) fn setup(mut commands: Commands) {
 pub(crate) fn synchronize(
     mut commands: Commands,
     office: Res<Office>,
-    mut workers: Query<(Entity, &mut Worker, &mut Sprite)>,
+    mut workers: Query<(Entity, &mut Worker, &mut Sprite, &mut Transform)>,
 ) {
-    let active: Vec<_> = office
-        .snapshot
-        .tasks
-        .iter()
-        .filter(|task| !task.state.is_terminal())
-        .collect();
-    let mut visible = HashSet::new();
-    for (entity, mut worker, mut sprite) in &mut workers {
-        let Some(task) = active.iter().find(|task| task.id == worker.id) else {
+    let tasks: Vec<_> = office.snapshot.tasks.iter().collect();
+    let mut represented = HashSet::new();
+    for (entity, mut worker, mut sprite, transform) in &mut workers {
+        represented.insert(worker.id.clone());
+        if let Some(task) = tasks.iter().find(|task| task.id == worker.id) {
+            if task.state.is_terminal() {
+                if worker.phase != WorkerPhase::Departing {
+                    worker.phase = WorkerPhase::Departing;
+                    worker.elapsed = 0.;
+                    worker.target = transform.translation + Vec3::new(0., -70., 0.);
+                }
+                if worker.elapsed >= TERMINAL_RETENTION.as_secs_f32() {
+                    commands.entity(entity).despawn();
+                    continue;
+                }
+                sprite.color = terminal_color(&task.state);
+                continue;
+            }
+            worker.target = target_for(task, &tasks);
+            if worker.phase == WorkerPhase::Departing {
+                worker.phase = WorkerPhase::Arriving;
+                worker.elapsed = 0.;
+            }
+            sprite.color = worker_color(task, office.selected_task.as_deref() == Some(&task.id));
+            if worker.phase == WorkerPhase::Arriving
+                && transform.translation.distance(worker.target) < 1.
+            {
+                worker.phase = WorkerPhase::Seated;
+            }
+        } else {
             commands.entity(entity).despawn();
             continue;
-        };
-        visible.insert(worker.id.clone());
-        let role = role_index(task.configuration.role);
-        worker.target = if let Some(desk) = task.state.desk() {
-            position(role, desk) + Vec3::new(0., -38., 2.)
-        } else {
-            let queue_position = active
-                .iter()
-                .filter(|candidate| {
-                    candidate.configuration.role == task.configuration.role
-                        && candidate.state.desk().is_none()
-                        && candidate.created_sequence < task.created_sequence
-                })
-                .count();
-            position(role, 0)
-                + Vec3::new(
-                    (queue_position % 3) as f32 * 100.,
-                    -90. - (queue_position / 3) as f32 * 58.,
-                    2.,
-                )
-        };
-        sprite.color = if matches!(task.state, TaskState::AwaitingApproval { .. }) {
-            Color::srgb(0.95, 0.62, 0.16)
-        } else if office.selected_task.as_deref() == Some(&task.id) {
-            Color::srgb(0.20, 0.64, 0.46)
-        } else {
-            Color::srgb(0.30, 0.42, 0.62)
-        };
+        }
+        if worker.phase == WorkerPhase::Departing && worker.elapsed >= DEPARTURE_SECONDS {
+            commands.entity(entity).despawn();
+        }
     }
-    for task in active
-        .into_iter()
-        .filter(|task| !visible.contains(&task.id))
+    for task in tasks
+        .iter()
+        .copied()
+        .filter(|task| !task.state.is_terminal() && !represented.contains(&task.id))
     {
         let entry = Vec3::new(-120., -280., 2.);
         commands
             .spawn((
-                Sprite::from_color(Color::srgb(0.30, 0.42, 0.62), Vec2::new(24., 30.)),
+                Sprite::from_color(
+                    worker_color(task, office.selected_task.as_deref() == Some(&task.id)),
+                    Vec2::new(24., 30.),
+                ),
                 Transform::from_translation(entry),
                 Worker {
                     id: task.id.clone(),
-                    target: entry,
+                    target: target_for(task, &tasks),
+                    phase: if office.reduced_motion {
+                        WorkerPhase::Seated
+                    } else {
+                        WorkerPhase::Arriving
+                    },
+                    elapsed: 0.,
                 },
             ))
             .with_children(|parent| {
@@ -113,25 +164,66 @@ pub(crate) fn synchronize(
                 ));
             });
     }
+    let current_ids: HashSet<_> = office
+        .snapshot
+        .tasks
+        .iter()
+        .map(|task| task.id.as_str())
+        .collect();
+    for (entity, worker, _, _) in &workers {
+        if !current_ids.contains(worker.id.as_str()) {
+            commands.entity(entity).despawn();
+        }
+    }
+}
+
+fn worker_color(task: &TaskRecord, selected: bool) -> Color {
+    match task.state {
+        TaskState::AwaitingApproval { .. } => Color::srgb(0.95, 0.62, 0.16),
+        TaskState::Cancelling { .. } => Color::srgb(0.78, 0.30, 0.24),
+        TaskState::Queued => Color::srgb(0.45, 0.48, 0.55),
+        _ if selected => Color::srgb(0.20, 0.64, 0.46),
+        _ => Color::srgb(0.30, 0.42, 0.62),
+    }
+}
+
+fn terminal_color(state: &TaskState) -> Color {
+    match state {
+        TaskState::Completed => Color::srgb(0.24, 0.68, 0.43),
+        TaskState::Failed { .. } | TaskState::Interrupted => Color::srgb(0.77, 0.28, 0.24),
+        _ => Color::srgb(0.48, 0.50, 0.52),
+    }
 }
 
 pub(crate) fn animate_workers(
     time: Res<Time>,
     office: Res<Office>,
     windows: Query<&Window>,
-    mut workers: Query<(&Worker, &mut Transform)>,
+    mut workers: Query<(&mut Worker, &mut Transform)>,
 ) {
-    if !windows.iter().any(|window| window.focused) {
-        return;
-    }
-    for (worker, mut transform) in &mut workers {
+    let focused = windows
+        .iter()
+        .any(|window| window.focused && window.visible);
+    for (mut worker, mut transform) in &mut workers {
         if office.reduced_motion {
+            if worker.phase == WorkerPhase::Departing {
+                worker.elapsed = DEPARTURE_SECONDS;
+            }
             transform.translation = worker.target;
-        } else {
-            let delta = worker.target - transform.translation;
-            let distance = delta.length();
-            transform.translation +=
-                delta.normalize_or_zero() * (time.delta_secs() * 180.).min(distance);
+            continue;
+        }
+        if !focused {
+            continue;
+        }
+        worker.elapsed += time.delta_secs();
+        let delta = worker.target - transform.translation;
+        let distance = delta.length();
+        transform.translation +=
+            delta.normalize_or_zero() * (time.delta_secs() * 240.).min(distance);
+        if worker.phase == WorkerPhase::Arriving
+            && (distance < 2. || worker.elapsed >= ARRIVAL_SECONDS)
+        {
+            worker.phase = WorkerPhase::Seated;
         }
     }
 }
@@ -176,6 +268,20 @@ pub(crate) fn select_worker(
                     egui::Color32::WHITE,
                 );
             }
+            for desk in 0..3 {
+                if let Ok(point) = camera.world_to_viewport(
+                    camera_transform,
+                    position(role, desk) + Vec3::new(0., -6., 0.),
+                ) {
+                    painter.text(
+                        egui::pos2(point.x, point.y),
+                        egui::Align2::CENTER_CENTER,
+                        format!("Desk {}", desk + 1),
+                        egui::FontId::proportional(10.),
+                        egui::Color32::WHITE,
+                    );
+                }
+            }
         }
         for (transform, worker) in &workers {
             let Some(task) = office
@@ -187,11 +293,38 @@ pub(crate) fn select_worker(
                 continue;
             };
             let status = match task.state {
-                TaskState::Queued => "Queued",
-                TaskState::Running { .. } => "Working",
-                TaskState::AwaitingApproval { .. } => "Needs approval",
-                TaskState::Cancelling { .. } => "Stopping",
-                _ => continue,
+                TaskState::Queued => format!(
+                    "Queued · #{}",
+                    queue_position(task, &office.snapshot.tasks.iter().collect::<Vec<_>>()) + 1
+                ),
+                TaskState::Running { .. } => "Working".to_owned(),
+                TaskState::AwaitingApproval { .. } => "Needs approval".to_owned(),
+                TaskState::Cancelling { .. } => "Stopping".to_owned(),
+                TaskState::Completed => "Finished".to_owned(),
+                TaskState::Failed { .. } => "Failed".to_owned(),
+                TaskState::Cancelled => "Cancelled".to_owned(),
+                TaskState::Interrupted => "Interrupted".to_owned(),
+            };
+            let parent = task
+                .spec
+                .parent_task_id
+                .as_ref()
+                .and_then(|id| {
+                    office
+                        .snapshot
+                        .tasks
+                        .iter()
+                        .find(|candidate| &candidate.id == id)
+                })
+                .map(|parent| format!("\n↳ {}", parent.configuration.name))
+                .unwrap_or_default();
+            let blocker = if task.state == TaskState::Queued && !task.spec.dependencies.is_empty() {
+                format!(
+                    "\nBlocked by {} prerequisite(s)",
+                    task.spec.dependencies.len()
+                )
+            } else {
+                String::new()
             };
             if let Ok(point) = camera.world_to_viewport(
                 camera_transform,
@@ -200,7 +333,7 @@ pub(crate) fn select_worker(
                 painter.text(
                     egui::pos2(point.x, point.y),
                     egui::Align2::CENTER_TOP,
-                    format!("{}\n{status}", task.configuration.name),
+                    format!("{}\n{status}{parent}{blocker}", task.configuration.name),
                     egui::FontId::proportional(12.),
                     egui::Color32::WHITE,
                 );
@@ -232,5 +365,81 @@ pub(crate) fn select_worker(
     {
         office.selected_task = Some(worker.id.clone());
         office.messages.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use deskbound_protocol::application::{AgentConfiguration, RuntimeKind, TaskSpec};
+
+    fn task(id: &str, sequence: u64, state: TaskState) -> TaskRecord {
+        TaskRecord {
+            id: id.into(),
+            thread_id: format!("thread-{id}"),
+            spec: TaskSpec {
+                base_revision: None,
+                agent_id: "agent".into(),
+                title: id.into(),
+                project_path: "/tmp/project".into(),
+                parent_task_id: None,
+                dependencies: Vec::new(),
+            },
+            state,
+            configuration: AgentConfiguration {
+                id: "agent".into(),
+                name: id.into(),
+                role: AgentRole::Builder,
+                runtime: RuntimeKind::Simulated,
+                model: "test".into(),
+                instructions: String::new(),
+                skills: Vec::new(),
+                allow_edits: true,
+                allow_shell: true,
+                require_approval: false,
+            },
+            worktree_path: None,
+            revision: None,
+            base_revision: None,
+            created_sequence: sequence,
+        }
+    }
+
+    #[test]
+    fn queued_workers_have_stable_distinct_positions() {
+        let first = task("first", 1, TaskState::Queued);
+        let second = task("second", 2, TaskState::Queued);
+        let third = task("third", 3, TaskState::Queued);
+        let tasks = [&first, &second, &third];
+        assert_eq!(
+            [
+                queue_position(&first, &tasks),
+                queue_position(&second, &tasks),
+                queue_position(&third, &tasks)
+            ],
+            [0, 1, 2]
+        );
+        assert_ne!(target_for(&second, &tasks), target_for(&third, &tasks));
+    }
+
+    #[test]
+    fn approval_and_terminal_states_have_distinct_visuals() {
+        let approval = task(
+            "approval",
+            1,
+            TaskState::AwaitingApproval {
+                desk: 0,
+                approval_id: "a".into(),
+            },
+        );
+        let finished = task("finished", 2, TaskState::Completed);
+        assert_ne!(
+            worker_color(&approval, false),
+            terminal_color(&finished.state)
+        );
+        assert_eq!(
+            terminal_color(&finished.state),
+            Color::srgb(0.24, 0.68, 0.43)
+        );
     }
 }
