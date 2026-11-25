@@ -426,39 +426,19 @@ fn apply_section(
         ui.label("Accept a candidate before applying it.");
         return;
     };
-    let target = accepted_candidate_task(&office.snapshot.tasks, record)
-        .map(|task| (task.id.clone(), task.configuration.role));
     ui.label("Target branch");
     ui.text_edit_singleline(&mut office.delivery_branch);
     ui.checkbox(
         &mut office.delivery_apply_confirmed,
         "I inspected and verified this accepted candidate",
     );
-    ui.label("Applying is separate from acceptance and only fast-forwards the target branch.");
-    match &target {
-        Some((task_id, role)) => {
-            ui.add(
-                egui::Label::new(format!("Apply task: {task_id} ({})", role_label(*role)))
-                    .selectable(true),
-            );
-            ui.label(
-                "A delivery record has no task id; this task identifies the recorded worktree for the accepted revision.",
-            );
-        }
-        None => {
-            ui.label(
-                "No reviewer, tester, or builder task is recorded for this delivery, so no worktree can be bound.",
-            );
-        }
-    }
+    ui.label("Applying is separate from acceptance and only fast-forwards the target branch from the service-owned integration worktree.");
     let branch = office.delivery_branch.trim().to_owned();
-    let command = target.and_then(|(task_id, _)| {
-        (!branch.is_empty()).then(|| Command::ApplyCandidate {
-            task_id,
-            candidate_revision: acceptance.revision.clone(),
-            expected_branch: branch,
-            expected_head: record.base_revision.clone(),
-        })
+    let command = (!branch.is_empty()).then(|| Command::ApplyDelivery {
+        planner_task_id: record.planner_task_id.clone(),
+        candidate_revision: acceptance.revision.clone(),
+        expected_branch: branch,
+        expected_head: record.base_revision.clone(),
     });
     let ready = office.delivery_apply_confirmed && command.is_some();
     let clicked = ui
@@ -475,6 +455,7 @@ fn apply_section(
     }
 }
 
+#[cfg(test)]
 fn accepted_candidate_task<'a>(
     tasks: &'a [TaskRecord],
     record: &DeliveryRecord,
@@ -501,6 +482,7 @@ fn accepted_candidate_task<'a>(
         })
 }
 
+#[cfg(test)]
 fn role_priority(role: AgentRole) -> u8 {
     match role {
         AgentRole::Reviewer => 0,
@@ -693,6 +675,7 @@ mod tests {
             correction_limit: 2,
             evidence: Vec::new(),
             acceptance,
+            integration_worktree: None,
             created_sequence: 1,
         }
     }
