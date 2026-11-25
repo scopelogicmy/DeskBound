@@ -1,0 +1,14 @@
+# Verification record
+
+Executed on 2026-11-25 inside the DeskBound repository.
+
+- `cargo fmt --all --check`: passed.
+- `cargo clippy --workspace --all-targets -- -D warnings`: passed.
+- `cargo test --workspace`: passed two tests. The integration test creates a disposable Git project, executes two parallel builders in separate worktrees, observes a real failed test, repairs it, and verifies the integrated result. The fixture's two independent tests pass after integration.
+- `python3 scripts/check_boundaries.py`: passed. A temporary protocol-to-Bevy dependency was correctly rejected, then the original manifest was restored.
+- `cargo build --release -p deskbound-desktop -p deskbound-acceptance -j 4`: passed.
+- Release coding simulation: passed, with 25 real tool operations. Structured summary is retained in `measurements/coding-simulation.json`; full local artifacts are under `artifacts/coding-final` and `artifacts/coding-final-stream.jsonl`.
+- Codex initialize-only stdio handshake: passed, zero model turns. Sanitized response is retained in `codex-initialize.json`.
+- Native release memory: failed the 100 MB gate. The final measured desktop-only process peak was 131,956,736 bytes. No service was running. Reports and allocation summary are retained in `measurements`.
+
+The full service/MCP-connected coding simulation, live provider sessions, desk limits, approvals, cancellation/restart recovery, complete thread/settings persistence, and interactive native UI verification remain pending. These checks prove only the implemented feasibility scope.

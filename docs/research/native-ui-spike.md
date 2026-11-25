@@ -1,0 +1,34 @@
+# Native UI feasibility findings
+
+Measured on 2026-11-25, macOS 26.6.2, Apple M5 Pro, arm64, 24 GiB system RAM. The selected experimental pairing is Rust 1.87.0, Bevy 0.16.1, and bevy_egui 0.34.1. The application lockfile pins compatible transitive image and UUID versions. This pairing uses the installed compiler; newer framework versions have not been evaluated.
+
+## Outcome
+
+The native desktop does not satisfy the hard 100,000,000-byte app memory budget. The final release prototype peaked at **131,956,736 bytes** before adding a service. Stop native feature expansion at this gate. This is evidence about this prototype and configuration, not proof that every Bevy application must exceed the limit.
+
+The original prototype peaked at 125,517,824 bytes. A smaller window, a scale-factor override of 1, and disabled multisample antialiasing did not establish an improvement: subsequent animated and reduced-motion runs remained above the cap. Do not attribute normal run-to-run variation to a proven optimization.
+
+The final executable exited successfully after its timed native-window run. The measurement script uses OS high-water RSS and samples process RSS/CPU every 200 ms. It records the final binary SHA-256. Reports are retained in `measurements/`. GPU and driver memory are not separately attributed; some unified-memory graphics allocations may contribute to process RSS. A 15-second run does not prove settled-idle CPU, long-term memory stability, frame pacing, or the complete application budget.
+
+A separate `vmmap -summary` inspection succeeded on the timed reduced-motion process. Its raw summary is retained as `measurements/native-vmmap.txt`. It exposes sizable graphics allocations, but its region totals include shared mappings and are not interchangeable with the RSS acceptance metric. No allocation-level root cause or proven optimization is claimed.
+
+## Implemented scope
+
+The prototype contains four role sections and twelve desk/worker placeholders, selection controls, simple animation, incremental preview text, a bounded Unicode transcript, an unsaved instructions editor, and reduced motion. Rendering and UI code occupy separate modules. The preview text is generated locally and explicitly labeled; it does not claim tools actually ran.
+
+The executable compiles and its timed window runs complete. Unicode projection behavior is tested. Mouse interaction, clipboard, IME, accessibility, hidden-window behavior, full sprite art, and visual layout have not been interactively verified. The prototype is not a polished or complete office.
+
+No backend, persistent settings, native provider session, RPC/MCP connection, real desk occupancy, or queued child-agent rendering is wired into this window.
+
+## Reproduce
+
+```sh
+cargo build --release -p deskbound-desktop
+python3 scripts/measure_native.py --seconds 15 --output artifacts/native-memory.json
+```
+
+The script exits 1 when the memory gate fails even when the native executable exits 0. See the root README for the standalone coding simulation and other checks.
+
+## Decision
+
+Keep the Rust backend boundary and standalone simulator independent of rendering. Before building the full native UI, profile the renderer/startup footprint and select a rendering configuration or frontend architecture that can leave sufficient space for the service within 100 MB. No limit increase or framework replacement has been authorized by this result.

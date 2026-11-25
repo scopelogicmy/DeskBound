@@ -1,0 +1,409 @@
+{
+  "platform": "macOS-26.6.2-arm64-arm-64bit",
+  "architecture": "arm64",
+  "command": [
+    "/Users/moose/Desktop/Productivity/DeskBound/target/release/deskbound-desktop",
+    "--benchmark-seconds",
+    "15"
+  ],
+  "mode": "animated preview",
+  "exit_code": 0,
+  "wall_seconds": 15.956,
+  "peak_resident_bytes": 130678784,
+  "memory_limit_bytes": 100000000,
+  "desktop_alone_within_limit": false,
+  "user_cpu_seconds": 0.675457,
+  "system_cpu_seconds": 0.7768379999999999,
+  "scope": "Actual native desktop process only; no service exists yet. GPU/driver allocations are not separately attributed; unified-memory graphics may contribute to process RSS. This is a feasibility lower bound, not full app acceptance.",
+  "measurement": "OS wait4 process high-water RSS plus 200ms ps samples. macOS ru_maxrss is bytes; Linux is KiB.",
+  "samples": [
+    {
+      "elapsed_seconds": 0.005,
+      "resident_bytes": 32768,
+      "cpu_percent": 0.0
+    },
+    {
+      "elapsed_seconds": 0.212,
+      "resident_bytes": 32768,
+      "cpu_percent": 0.0
+    },
+    {
+      "elapsed_seconds": 0.42,
+      "resident_bytes": 32768,
+      "cpu_percent": 0.0
+    },
+    {
+      "elapsed_seconds": 0.628,
+      "resident_bytes": 32768,
+      "cpu_percent": 0.0
+    },
+    {
+      "elapsed_seconds": 0.835,
+      "resident_bytes": 32768,
+      "cpu_percent": 0.0
+    },
+    {
+      "elapsed_seconds": 1.042,
+      "resident_bytes": 58130432,
+      "cpu_percent": 4.4
+    },
+    {
+      "elapsed_seconds": 1.253,
+      "resident_bytes": 99123200,
+      "cpu_percent": 32.7
+    },
+    {
+      "elapsed_seconds": 1.461,
+      "resident_bytes": 118636544,
+      "cpu_percent": 34.1
+    },
+    {
+      "elapsed_seconds": 1.667,
+      "resident_bytes": 130039808,
+      "cpu_percent": 35.7
+    },
+    {
+      "elapsed_seconds": 1.875,
+      "resident_bytes": 130170880,
+      "cpu_percent": 22.0
+    },
+    {
+      "elapsed_seconds": 2.083,
+      "resident_bytes": 130236416,
+      "cpu_percent": 12.6
+    },
+    {
+      "elapsed_seconds": 2.287,
+      "resident_bytes": 130252800,
+      "cpu_percent": 10.7
+    },
+    {
+      "elapsed_seconds": 2.494,
+      "resident_bytes": 130367488,
+      "cpu_percent": 8.1
+    },
+    {
+      "elapsed_seconds": 2.704,
+      "resident_bytes": 130301952,
+      "cpu_percent": 7.1
+    },
+    {
+      "elapsed_seconds": 2.91,
+      "resident_bytes": 130301952,
+      "cpu_percent": 6.8
+    },
+    {
+      "elapsed_seconds": 3.118,
+      "resident_bytes": 130433024,
+      "cpu_percent": 7.3
+    },
+    {
+      "elapsed_seconds": 3.326,
+      "resident_bytes": 130367488,
+      "cpu_percent": 7.4
+    },
+    {
+      "elapsed_seconds": 3.534,
+      "resident_bytes": 130367488,
+      "cpu_percent": 7.8
+    },
+    {
+      "elapsed_seconds": 3.741,
+      "resident_bytes": 130400256,
+      "cpu_percent": 6.7
+    },
+    {
+      "elapsed_seconds": 3.949,
+      "resident_bytes": 130400256,
+      "cpu_percent": 6.6
+    },
+    {
+      "elapsed_seconds": 4.158,
+      "resident_bytes": 130465792,
+      "cpu_percent": 7.3
+    },
+    {
+      "elapsed_seconds": 4.366,
+      "resident_bytes": 130482176,
+      "cpu_percent": 8.0
+    },
+    {
+      "elapsed_seconds": 4.57,
+      "resident_bytes": 130514944,
+      "cpu_percent": 7.5
+    },
+    {
+      "elapsed_seconds": 4.776,
+      "resident_bytes": 130482176,
+      "cpu_percent": 6.9
+    },
+    {
+      "elapsed_seconds": 4.984,
+      "resident_bytes": 130514944,
+      "cpu_percent": 7.0
+    },
+    {
+      "elapsed_seconds": 5.192,
+      "resident_bytes": 130514944,
+      "cpu_percent": 6.7
+    },
+    {
+      "elapsed_seconds": 5.396,
+      "resident_bytes": 130482176,
+      "cpu_percent": 7.0
+    },
+    {
+      "elapsed_seconds": 5.604,
+      "resident_bytes": 130514944,
+      "cpu_percent": 6.3
+    },
+    {
+      "elapsed_seconds": 5.808,
+      "resident_bytes": 130482176,
+      "cpu_percent": 6.7
+    },
+    {
+      "elapsed_seconds": 6.013,
+      "resident_bytes": 130482176,
+      "cpu_percent": 6.0
+    },
+    {
+      "elapsed_seconds": 6.221,
+      "resident_bytes": 130514944,
+      "cpu_percent": 6.6
+    },
+    {
+      "elapsed_seconds": 6.429,
+      "resident_bytes": 130514944,
+      "cpu_percent": 6.9
+    },
+    {
+      "elapsed_seconds": 6.637,
+      "resident_bytes": 130433024,
+      "cpu_percent": 6.9
+    },
+    {
+      "elapsed_seconds": 6.845,
+      "resident_bytes": 130465792,
+      "cpu_percent": 6.0
+    },
+    {
+      "elapsed_seconds": 7.048,
+      "resident_bytes": 130433024,
+      "cpu_percent": 6.6
+    },
+    {
+      "elapsed_seconds": 7.256,
+      "resident_bytes": 130465792,
+      "cpu_percent": 6.5
+    },
+    {
+      "elapsed_seconds": 7.464,
+      "resident_bytes": 130433024,
+      "cpu_percent": 7.2
+    },
+    {
+      "elapsed_seconds": 7.667,
+      "resident_bytes": 130465792,
+      "cpu_percent": 7.3
+    },
+    {
+      "elapsed_seconds": 7.875,
+      "resident_bytes": 130531328,
+      "cpu_percent": 6.6
+    },
+    {
+      "elapsed_seconds": 8.082,
+      "resident_bytes": 130465792,
+      "cpu_percent": 7.0
+    },
+    {
+      "elapsed_seconds": 8.291,
+      "resident_bytes": 130433024,
+      "cpu_percent": 7.3
+    },
+    {
+      "elapsed_seconds": 8.499,
+      "resident_bytes": 129007616,
+      "cpu_percent": 8.9
+    },
+    {
+      "elapsed_seconds": 8.707,
+      "resident_bytes": 129007616,
+      "cpu_percent": 7.9
+    },
+    {
+      "elapsed_seconds": 8.915,
+      "resident_bytes": 128516096,
+      "cpu_percent": 7.8
+    },
+    {
+      "elapsed_seconds": 9.123,
+      "resident_bytes": 128516096,
+      "cpu_percent": 7.1
+    },
+    {
+      "elapsed_seconds": 9.327,
+      "resident_bytes": 128516096,
+      "cpu_percent": 7.4
+    },
+    {
+      "elapsed_seconds": 9.533,
+      "resident_bytes": 128548864,
+      "cpu_percent": 6.4
+    },
+    {
+      "elapsed_seconds": 9.741,
+      "resident_bytes": 128516096,
+      "cpu_percent": 6.9
+    },
+    {
+      "elapsed_seconds": 9.949,
+      "resident_bytes": 128516096,
+      "cpu_percent": 6.6
+    },
+    {
+      "elapsed_seconds": 10.152,
+      "resident_bytes": 128516096,
+      "cpu_percent": 6.8
+    },
+    {
+      "elapsed_seconds": 10.36,
+      "resident_bytes": 128516096,
+      "cpu_percent": 6.4
+    },
+    {
+      "elapsed_seconds": 10.568,
+      "resident_bytes": 128548864,
+      "cpu_percent": 7.1
+    },
+    {
+      "elapsed_seconds": 10.776,
+      "resident_bytes": 128614400,
+      "cpu_percent": 7.2
+    },
+    {
+      "elapsed_seconds": 10.979,
+      "resident_bytes": 128516096,
+      "cpu_percent": 6.3
+    },
+    {
+      "elapsed_seconds": 11.187,
+      "resident_bytes": 128614400,
+      "cpu_percent": 6.9
+    },
+    {
+      "elapsed_seconds": 11.391,
+      "resident_bytes": 128532480,
+      "cpu_percent": 6.8
+    },
+    {
+      "elapsed_seconds": 11.599,
+      "resident_bytes": 128630784,
+      "cpu_percent": 7.0
+    },
+    {
+      "elapsed_seconds": 11.805,
+      "resident_bytes": 128565248,
+      "cpu_percent": 7.0
+    },
+    {
+      "elapsed_seconds": 12.013,
+      "resident_bytes": 128614400,
+      "cpu_percent": 7.1
+    },
+    {
+      "elapsed_seconds": 12.221,
+      "resident_bytes": 128614400,
+      "cpu_percent": 6.5
+    },
+    {
+      "elapsed_seconds": 12.427,
+      "resident_bytes": 128581632,
+      "cpu_percent": 6.9
+    },
+    {
+      "elapsed_seconds": 12.635,
+      "resident_bytes": 128581632,
+      "cpu_percent": 6.8
+    },
+    {
+      "elapsed_seconds": 12.84,
+      "resident_bytes": 128581632,
+      "cpu_percent": 6.7
+    },
+    {
+      "elapsed_seconds": 13.048,
+      "resident_bytes": 128581632,
+      "cpu_percent": 6.1
+    },
+    {
+      "elapsed_seconds": 13.256,
+      "resident_bytes": 128614400,
+      "cpu_percent": 6.9
+    },
+    {
+      "elapsed_seconds": 13.464,
+      "resident_bytes": 128581632,
+      "cpu_percent": 7.2
+    },
+    {
+      "elapsed_seconds": 13.672,
+      "resident_bytes": 128581632,
+      "cpu_percent": 7.2
+    },
+    {
+      "elapsed_seconds": 13.88,
+      "resident_bytes": 128679936,
+      "cpu_percent": 6.7
+    },
+    {
+      "elapsed_seconds": 14.088,
+      "resident_bytes": 128581632,
+      "cpu_percent": 7.1
+    },
+    {
+      "elapsed_seconds": 14.296,
+      "resident_bytes": 128679936,
+      "cpu_percent": 7.6
+    },
+    {
+      "elapsed_seconds": 14.501,
+      "resident_bytes": 128679936,
+      "cpu_percent": 8.2
+    },
+    {
+      "elapsed_seconds": 14.709,
+      "resident_bytes": 128614400,
+      "cpu_percent": 7.9
+    },
+    {
+      "elapsed_seconds": 14.917,
+      "resident_bytes": 128581632,
+      "cpu_percent": 7.6
+    },
+    {
+      "elapsed_seconds": 15.122,
+      "resident_bytes": 128614400,
+      "cpu_percent": 7.3
+    },
+    {
+      "elapsed_seconds": 15.325,
+      "resident_bytes": 128581632,
+      "cpu_percent": 7.2
+    },
+    {
+      "elapsed_seconds": 15.531,
+      "resident_bytes": 128614400,
+      "cpu_percent": 7.3
+    },
+    {
+      "elapsed_seconds": 15.736,
+      "resident_bytes": 128581632,
+      "cpu_percent": 6.6
+    }
+  ],
+  "binary_sha256": "7b329dc7cf426b5224e90342976f67568055764d61d3e0debc7df6659899243e",
+  "cpu_model": "Apple M5 Pro",
+  "system_memory_bytes": 25769803776
+}

@@ -1,0 +1,15 @@
+{
+  "version": "codex-cli 0.170.0",
+  "transport": "stdio JSONL",
+  "initialize_response": {
+    "id": 1,
+    "result": {
+      "userAgent": "T3 Code/0.170.0 (Mac OS 26.6.2; arm64) dumb (deskbound_feasibility; 0.1.0)",
+      "platformFamily": "unix",
+      "platformOs": "macos"
+    }
+  },
+  "notifications_before_response": 0,
+  "model_turns_requested": 0,
+  "scope": "Initialize handshake only. No session, model, MCP registration, cancellation, or recovery verified."
+}

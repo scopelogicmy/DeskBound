@@ -1,0 +1,12 @@
+[package]
+name = "deskbound-desktop"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bevy = { version = "=0.16.1", default-features = false, features = ["std", "bevy_winit", "bevy_core_pipeline", "bevy_render", "bevy_sprite", "multi_threaded", "default_font", "x11"] }
+bevy_egui = { version = "=0.34.1", default-features = false, features = ["render", "default_fonts"] }
+
+[lints]
+workspace = true

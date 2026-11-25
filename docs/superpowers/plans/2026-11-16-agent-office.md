@@ -1,6 +1,6 @@
 # DeskBound implementation plan
 
-> **For agentic workers:** Implement this plan using Luna subagents for independent workstreams. Follow the parallel execution strategy below. The primary agent owns contracts, integration, and acceptance checks. This update authorizes the execution approach; it does not start implementation.
+> **For agentic workers:** Implement this plan using Luna subagents for independent workstreams. Follow the parallel execution strategy below. The primary agent owns contracts, integration, and acceptance checks. Implementation started 2026-11-25. Current evidence and blockers are recorded below.
 
 **Goal:** Build an efficient native Rust desktop application with a Bevy office where people represent real coding agents, their work is visible, and the user can assign, inspect, approve, and stop tasks.
 
@@ -9,6 +9,14 @@
 **Tech stack:** Rust Cargo workspace; Bevy for the desktop window, 2D office, sprites, input, and animation; egui through bevy_egui for application panels, transcripts, settings, and text editing; Tokio for backend asynchronous I/O; SQLite through rusqlite for persistence on a dedicated blocking database worker; Serde for protocol serialization. Use authenticated loopback WebSocket transport through a pinned compatible Rust implementation. No webview or JavaScript application runtime is required by DeskBound itself; externally installed agent runtimes may have their own runtime requirements.
 
 ---
+
+## Execution status as of 2026-11-25
+
+- Implemented the Cargo workspace, shared simulation event contract, bounded Unicode transcript preview, and native twelve-desk Bevy/egui prototype.
+- Implemented a standalone coding simulator with incremental text, two concurrent builder worktrees, real reads/writes/searches/Cargo tests, deliberate failure and repair, candidate commits, integrated diff, and independent tests. It is not yet connected through the planned service/MCP path. The starter fixture is currently a library; CLI acceptance remains pending.
+- Verified the installed Codex app-server initialize handshake without creating a thread or sending a model request. Session-scoped MCP, approvals, cancellation, and live coding remain unverified.
+- Native desktop measurements exceed the hard 100 MB cap before adding a service. See `docs/research/native-ui-spike.md` and its retained measurement records. Native feature expansion is stopped at this feasibility gate; no performance exception is granted.
+- Service storage/outbox, RPC/MCP transports, live providers, persisted history/settings, capacity scheduling, and the fully connected simulator remain unimplemented. Passing standalone tests does not complete these milestones.
 
 ## Repository setup
 

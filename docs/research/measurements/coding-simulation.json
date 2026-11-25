@@ -1,0 +1,9 @@
+{
+  "passed": true,
+  "deliberate_failure_observed": true,
+  "isolated_worktrees": true,
+  "integrated_revision": "4980af2f42405dd10d782fc18087356cac92748a",
+  "tool_calls": 25,
+  "elapsed_ms": 3998,
+  "scope": "Standalone scripted-model feasibility simulation with real tools/worktrees; service, MCP, capacity, live provider, and desktop integration are not yet exercised"
+}
