@@ -4,7 +4,7 @@ This contract adds revision-bound delivery state to the existing task/run workfl
 
 ## State and invariants
 
-Add these protocol types in `crates/protocol/src/application.rs`:
+Add these protocol types in `crates/protocol/src/application.rs`. An explicit desktop `StartDelivery { spec: PlannerTaskSpec }` creates the planner task, thread/run, preparation effect, and delivery in `Planning`. The planner submits a typed `DeliveryPlan` through `SubmitDeliveryPlan`. Validate role bindings, builder assignments, stable assignment IDs, dependency references and acyclicity, project scope, and frozen configuration revisions. Submission is only a pending proposal. Only after the planner run completes successfully and its workspace/effects finalize successfully does the delivery enter `AwaitingPlanApproval` with a validated, hashed plan. Missing/invalid plans and planner/finalization failures cannot become approvable. Approval schedules listed builders. Ordinary `DelegateTask` does not create or mutate a delivery.
 
 ```rust
 pub struct CandidateRevision(String); // private field; parse(String) accepts exactly 40 or 64 ASCII hex characters
@@ -16,6 +16,7 @@ impl CandidateRevision {
 pub struct DeliveryRecord {
     pub planner_task_id: String,
     pub state: DeliveryState,
+    pub plan: Option<ValidatedDeliveryPlan>,
     pub approved_plan_hash: Option<String>,
     pub correction_count: u8,
     pub correction_limit: u8, // fixed at creation; initially 2
@@ -25,6 +26,7 @@ pub struct DeliveryRecord {
 }
 
 pub enum DeliveryState {
+    Planning,
     AwaitingPlanApproval,
     Building,
     Reviewing { revision: CandidateRevision },
@@ -34,6 +36,11 @@ pub enum DeliveryState {
     Failed { reason: String },
     Cancelled,
 }
+
+pub struct DeliveryPlan { pub role_bindings: Vec<RoleBinding>, pub builders: Vec<BuildAssignment> }
+pub struct ValidatedDeliveryPlan { pub plan: DeliveryPlan, pub hash: String }
+pub struct RoleBinding { pub role: AgentRole, pub agent_id: String, pub configuration_revision: String }
+pub struct BuildAssignment { pub id: String, pub title: String, pub instructions: String, pub dependencies: Vec<String> }
 
 pub enum EvidenceSubmission {
     Review { decision: ReviewDecision, findings: Vec<ReviewFinding>, tool_call_ids: Vec<String> },
@@ -58,13 +65,15 @@ pub struct HumanAcceptance {
 }
 ```
 
-`Snapshot` gains `deliveries: Vec<DeliveryRecord>`. Evidence is append-only. It is recorded while the authorized reviewer/tester task is active, but counts only after that same task reaches `Completed` through `FinishTask { success: true }`; its run must match that task, its role must match the submission, its revision must equal the current candidate, and all referenced tool calls must belong to that run and have complete successful results. This lets the scoped agent submit structured evidence before ending its turn without treating the submission or provider-turn result as proof by itself. A test submission must reference at least one actual command execution with exit code zero; its command list must match those recorded calls. This proves the recorded command ran successfully, not that it exercised every relevant test or provided coverage. Reviewer/tester prose and `FinishTask { success: true }` establish provider-turn success only. Neither establishes review or test evidence. A failed or incomplete referenced tool call rejects the submission. Provider-turn failure, explicit cancellation, failed prerequisite, or workspace/checkpoint failure propagates to the delivery and prevents later roles from starting.
+Prefer a tagged aggregate with state-specific payloads (`Planning`, `AwaitingPlanApproval { plan }`, `Building { plan, attempt, prior_candidate }`, and revision-bearing review/acceptance states). If the flattened `DeliveryRecord` projection is retained, enforce these exact invariants on every load and transition: `plan` is absent only in `Planning`; `approved_plan_hash` is absent before approval and equals `plan.hash` afterward; `candidate_revision` is absent before the first successful integration and otherwise names the active candidate; `acceptance` is present only in `Accepted` and must name that state revision. Malformed persisted state requires reconciliation, never inference. The correction limit is a fixed policy constant of two retries, not per-delivery input.
+
+`Snapshot` gains `deliveries: Vec<DeliveryRecord>`. Evidence is append-only. It is recorded while the authorized reviewer/tester task is active, but counts only after that same task reaches `Completed` through `FinishTask { success: true }`; its run must match that task, its role must match the submission, its revision must equal the current candidate, and all referenced tool calls must belong to that run and have complete results; a passing test requires zero exits, while a failing test requires at least one nonzero test-command exit. This lets the scoped agent submit structured evidence before ending its turn without treating the submission or provider-turn result as proof by itself. A passing test submission must reference at least one actual completed test command observed by the trusted adapter/runner with exit code zero, and no failing test evidence for that run. Its command list must match recorded calls. A failing submission must be allowed to cite at least one actual completed test command with nonzero exit so it can trigger correction. Incomplete or model-asserted calls do not count. This establishes command outcome, not test coverage. Reviewer/tester prose and `FinishTask { success: true }` establish provider-turn success only, not review/test evidence. Provider-turn failure, explicit cancellation, failed prerequisite, or workspace/checkpoint failure propagates to the delivery and prevents later roles from starting.
 
 Candidate identity is the full immutable Git commit SHA produced after checkpointing the builder worktree. Reviewer and tester are separately admitted and receive `TaskSpec.base_revision = Some(candidate_sha)`; workspace preparation must resolve that exact SHA and persist it as `base_revision`. Both submissions must name the same current candidate. No shared reviewer/tester workspace is allowed. An evidence record for an old SHA remains in history but is stale and cannot satisfy current gates.
 
 ## Commands, authorization, and transitions
 
-Add the following `Command` variants and matching `Response::Delivery`/`Response::Accepted` outcomes. Existing commands stay unchanged.
+Add `StartDelivery { spec: PlannerTaskSpec }` and `SubmitDeliveryPlan { planner_task_id, plan: DeliveryPlan }`, plus the following commands and matching `Response::Delivery`/`Response::Accepted` outcomes. `StartDelivery` is desktop-only and atomically creates the Planning aggregate and planner task. `SubmitDeliveryPlan` is accepted only from that active planner credential and records a pending proposal, never approval. Existing commands stay unchanged.
 
 ```rust
 ApprovePlan { planner_task_id: String, expected_plan_hash: String }
@@ -73,17 +82,19 @@ SubmitDeliveryEvidence { task_id: String, candidate_revision: CandidateRevision,
 AcceptDelivery { planner_task_id: String, expected_revision: CandidateRevision }
 ```
 
-Plan approval and final acceptance are desktop-only commands (`scope == None`), never MCP capabilities. `ApprovePlan` succeeds only for an active planner delivery in `AwaitingPlanApproval`, with the current canonical plan hash equal to `expected_plan_hash`; it freezes that plan and schedules its approved builder tasks. Plan hash covers normalized task title, description/instructions, dependencies, role, and frozen configuration revisions. Later edits create a new pending plan and require approval again.
+Plan approval and final acceptance are desktop-only commands (`scope == None`), never MCP capabilities. `ApprovePlan` succeeds only in `AwaitingPlanApproval`, with the validated plan hash equal to `expected_plan_hash`; it freezes that plan and schedules assigned builders. Hash covers normalized assignment IDs, titles/instructions, dependencies, role bindings, and frozen configuration revisions. A plan change requires a new planning run and approval.
 
-`SubmitDeliveryEvidence` is authorized only for the matching active task credential; require task role Reviewer for `Review` and Tester for `Test`, and a matching active delivery/candidate. Submission remains provisional until `FinishTask { success: true }` records provider-turn success; a failed/cancelled turn leaves the evidence ineffective. Verify referenced tool-call records server-side. The current `ReportMessage` tool variant lacks complete-result and stable typed command evidence; extend stored tool records with `ToolExecutionEvidence { call_id, run_id, operation, command: Option<String>, exit_code: Option<i32>, complete: bool }`. Populate it only from observed provider/tool lifecycle events or the service tool runner, never from submitted model text. `FinishTask` must not synthesize any such record.
+`SubmitDeliveryEvidence` is authorized only for the matching active task credential; require task role Reviewer for `Review` and Tester for `Test`, and a matching active delivery/candidate. Submission remains provisional until `FinishTask { success: true }` records provider-turn success; a failed/cancelled turn leaves the evidence ineffective. Verify referenced tool-call records server-side. `ReportMessage` and `MessageKind::Tool` are model-callable display records, so they must never create execution evidence. Add `ToolExecutionEvidence { call_id, run_id, operation, command: Option<String>, exit_code: Option<i32>, complete: bool }`, written only by a trusted adapter/runner after observing native tool completion or waiting on the actual service-spawned process. Native completion belongs to that adapter/runner, never model `ReportMessage`. `FinishTask` must not synthesize execution evidence.
 
 `AcceptDelivery` is desktop-only and succeeds only in `AwaitingHumanAcceptance`, for the exact current revision, when a current reviewer `Approve` and current tester `Passed` record exist and all referenced calls validate. The transaction rechecks revision and gate state; stale acceptance returns a typed `Conflict { reason: StaleCandidate | EvidenceMissing | StateChanged }` and changes nothing. Acceptance marks delivery accepted but does not merge, cherry-pick, or alter the project branch. Integration remains a separate explicit user action.
 
-Transition rules: create planner delivery in `AwaitingPlanApproval`; approval schedules builder task(s); only successful builder completion plus successful checkpoint records a candidate and schedules reviewer and tester tasks pinned to that SHA. If review requests correction or tests fail, invalidate the current gate, increment `correction_count` once for that completed reviewer/tester pair, and schedule the next builder attempt only while `correction_count < correction_limit`. The new builder has a new run and isolated worktree based on the prior candidate. Its successful checkpoint replaces `candidate_revision`; previous evidence is retained but cannot gate acceptance. At the limit, enter `Failed { reason: "correction limit exhausted" }`. A current reviewer approval and tester pass move to `AwaitingHumanAcceptance`. Duplicate commands are idempotent through existing `command_id` receipts; each accepted evidence ID is also unique by `(task_id, run_id, candidate_revision, kind)`.
+Transition rules: `Planning` → valid plan submission + successful planner completion/finalization → `AwaitingPlanApproval`; approval schedules assigned builders. Only successful completion of all assigned builders and candidate integration/checkpoint records a candidate and schedules reviewer/tester tasks pinned to it. On a failing review/test, collect both completed outcomes for that candidate, then schedule a correction if `correction_count < 2`, incrementing once as that correction attempt is scheduled. This means initial build plus at most two correction attempts; after failure of the second correction cycle, enter `Failed`. Do not implement increment-then-compare logic. Each correction has a new run/worktree based on the prior candidate; successful integration creates a new candidate. Earlier evidence remains visible but stale. Reviewer approval plus tester pass moves to `AwaitingHumanAcceptance`. Evidence uniqueness is `(task_id, run_id, candidate_revision, kind)`.
+
+For parallel builders, retain each assignment’s immutable commit and run/worktree ownership. Once all assigned builders succeed, create a service-owned integration worktree from the approved base revision, apply commits in stable plan order, and create the candidate commit there. Conflicts fail delivery for resolution; never modify the original project branch. Correction integration starts from the prior candidate and applies correction commits. Persist integration worktree identity and candidate revision for recovery; reviewer/tester worktrees derive from that candidate.
 
 Failure/cancellation of the planner cancels or fails queued descendants according to the existing cascade flag. Active provider tasks remain `Cancelling` and retain their desk until the process/session is stopped and reaped; only then can cancellation become terminal and free capacity. A queued task never launches after cancellation. An accepted delivery cannot be accepted again or silently reopened; a new edit requires a new correction/build cycle and candidate revision.
 
-Same-role nesting uses existing three-desk role capacity, not a bypass. A parent that requests a same-role child while holding a desk must first yield: the provider turn must finish successfully or be safely suspended, its process/session must be confirmed stopped, and its desk released before the child is admitted. Resumption is a new run with the frozen configuration and reacquired slot. The current Codex adapter exposes no safe suspend/resume operation, so same-role autonomous delegation while the parent is active must be rejected with a typed `SameRoleCapacityUnavailable` outcome; never start an invisible child or wait while holding all needed capacity.
+After human approval, delivery orchestration may create its assigned builder/reviewer/tester children through a trusted internal scheduling path that records parentage and enforces role capacity. This internal path is not an MCP capability. Ordinary scoped `DelegateTask` remains subject to existing human approval policy and cannot create approved-plan children or bypass approval by selecting a role/parent ID. Same-role nesting uses existing three-desk role capacity, not a bypass. A parent that requests a same-role child while holding a desk must first yield: the provider turn must finish successfully or be safely suspended, its process/session must be confirmed stopped, and its desk released before the child is admitted. Resumption is a new run with the frozen configuration and reacquired slot. The current Codex adapter exposes no safe suspend/resume operation, so same-role autonomous delegation while the parent is active must be rejected with a typed `SameRoleCapacityUnavailable` outcome; never start an invisible child or wait while holding all needed capacity.
 
 ## Persistence and effects
 
@@ -149,6 +160,10 @@ Owned implementation map after primary review:
 | `crates/service/tests/delivery.rs` | Cross-boundary transition, migration, authorization, evidence and restart acceptance scenarios |
 | `crates/acceptance/src/connected.rs` and private connected scenario modules | Drive the connected workflow with actual Git revisions and actual tool outcomes |
 
+### Permission compatibility evidence required
+
+Do not assume configured role profiles enforce delivery permissions. Current `AgentConfiguration` has only `allow_edits`, `allow_shell`, and `require_approval`; seeded defaults permit shell for planner, builder, and tester, while reviewer is nominally read-only only through these booleans. Codex sandbox/approval configuration exists, but there is no demonstrated per-role proof that reviewer cannot write, planner cannot build, or completed test commands are captured. Worktrees do not sandbox arbitrary shell side effects. Before enabling this workflow for Codex, prove each role at the enforcement boundary: forbidden writes/commands are denied, permitted operations work, test exit status is captured by the trusted adapter/runner, and approvals bind to exact run/action. If Codex cannot enforce a required profile or expose trustworthy completed tool events, mark the workflow unsupported for Codex or require a service-owned constrained runner. Prompts and simulated profiles are not proof; scripted tests do not establish real-provider compatibility.
+
 All transport and desktop changes remain primary-owned. Keep the protocol/service dependency one-way; only desktop uses Bevy/egui. No new framework or dependency is needed.
 
 ## Acceptance scenarios
@@ -157,7 +172,7 @@ All transport and desktop changes remain primary-owned. Keep the protocol/servic
 2. A planner plan is edited after approval request; approval with the earlier hash is rejected. A current hash approval durably schedules builders once despite command retry.
 3. Builder A and builder B use separate worktrees. Their successful checkpoints produce candidate `C`; reviewer and tester worktrees both resolve exactly `C`, while the project branch remains unchanged.
 4. A successful provider turn emits “tests passed” but has no actual successful command evidence; test submission is rejected and human acceptance remains unavailable.
-5. Reviewer submits a finding or tester records a real nonzero test exit; the delivery schedules a bounded correction. A new candidate `D` leaves evidence for `C` visible but stale; acceptance of `C` is rejected.
+5. Reviewer submits a finding or tester submits a real completed nonzero command result; the delivery schedules a correction. Demonstrate initial attempt plus two correction attempts, then terminal failure if the second correction cycle fails. A new candidate `D` leaves evidence for `C` visible but stale; acceptance of `C` is rejected.
 6. Reviewer approval and tester pass for `D` permit human acceptance of `D`; a duplicate acceptance is idempotent, and no branch merge occurs.
 7. Reviewer/tester failure, parent cancellation, or service restart during an uncertain effect prevents false success, preserves thread/run/configuration attribution, stops/reaps owned processes before desk release, and reconciles the outbox without duplicate turns.
 8. A builder asks for a same-role child while occupying the last builder desk. The request is rejected as unsupported unless the parent is confirmed stopped/suspended and has released its slot; no capacity overrun occurs.
@@ -171,4 +186,4 @@ All transport and desktop changes remain primary-owned. Keep the protocol/servic
 
 ## Decision for primary review
 
-The contract fixes the correction limit at two retries after the initial builder attempt, requires at least one real successful command for a passing tester submission, and rejects same-role delegation while a parent cannot safely yield. Change these values or semantics in this contract before dispatching implementation; do not let workers infer them independently.
+The contract fixes the correction limit at two retries after the initial builder attempt, requires real completed command evidence for both passing and failing tester outcomes, and rejects same-role delegation while a parent cannot safely yield. Change these values or semantics in this contract before dispatching implementation; do not let workers infer them independently.
