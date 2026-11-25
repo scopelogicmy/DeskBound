@@ -156,7 +156,9 @@ fn create_repository(
 
 fn resolve_service_binary() -> Result<PathBuf, Failure> {
     if let Some(binary) = find_service_binary()? {
-        return Ok(binary);
+        if service_binary_is_fresh(&binary)? {
+            return Ok(binary);
+        }
     }
     let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
@@ -174,6 +176,18 @@ fn resolve_service_binary() -> Result<PathBuf, Failure> {
     find_service_binary()?.ok_or_else(|| {
         "deskbound-service was built but cannot be found above the test executable".into()
     })
+}
+
+fn service_binary_is_fresh(binary: &Path) -> Result<bool, Failure> {
+    let binary_modified = fs::metadata(binary)
+        .and_then(|metadata| metadata.modified())
+        .map_err(|error| format!("service binary metadata is unavailable: {error}"))?;
+    let executable = std::env::current_exe()
+        .map_err(|error| format!("test executable cannot be resolved: {error}"))?;
+    let executable_modified = fs::metadata(executable)
+        .and_then(|metadata| metadata.modified())
+        .map_err(|error| format!("test executable metadata is unavailable: {error}"))?;
+    Ok(binary_modified >= executable_modified)
 }
 
 fn find_service_binary() -> Result<Option<PathBuf>, Failure> {
@@ -618,28 +632,6 @@ fn wait_for_task_running(
     }
 }
 
-fn planner_worktree_path(
-    client: &Client,
-    endpoint: &str,
-    admin: &str,
-    task_id: &str,
-) -> Result<String, Failure> {
-    let snapshot = fetch_snapshot(client, endpoint, admin)?;
-    let task = snapshot
-        .tasks
-        .iter()
-        .find(|task| task.id == task_id)
-        .ok_or("planner task is missing")?;
-    let worktree = task
-        .worktree_path
-        .clone()
-        .ok_or("planner worktree is missing")?;
-    if !Path::new(&worktree).is_dir() {
-        return Err("planner worktree is missing from disk".into());
-    }
-    Ok(worktree)
-}
-
 struct DeliveryTaskSelector<'a> {
     planner_task_id: &'a str,
     role: AgentRole,
@@ -993,7 +985,6 @@ struct CorrectedDelivery {
     reviewer_task_id: String,
     reviewer_run_id: String,
     acceptance_revision: String,
-    planner_worktree: String,
 }
 
 fn start_approved_delivery(
@@ -1263,7 +1254,6 @@ fn run_corrected_delivery(
     base: &str,
 ) -> Result<CorrectedDelivery, Failure> {
     let (planner, plan_hash) = start_approved_delivery(client, endpoint, admin, repository, base)?;
-    let planner_worktree = planner_worktree_path(client, endpoint, admin, &planner.id)?;
 
     let initial_builders = vec![
         build_assignment(
@@ -1706,14 +1696,12 @@ fn run_corrected_delivery(
         reviewer_task_id: corrected_reviewer.id,
         reviewer_run_id: corrected_reviewer.run_id.as_str().to_owned(),
         acceptance_revision: correction_candidate.as_str().to_owned(),
-        planner_worktree,
     })
 }
 
 struct ApplicationTarget<'a> {
     repository: &'a Path,
     planner_task_id: &'a str,
-    planner_worktree: &'a Path,
     candidate: &'a CandidateRevision,
     expected_head: &'a str,
 }
@@ -1727,18 +1715,9 @@ fn apply_accepted_candidate(
     let ApplicationTarget {
         repository,
         planner_task_id,
-        planner_worktree,
         candidate,
         expected_head,
     } = target;
-    git_text(
-        planner_worktree,
-        &["checkout", "--detach", candidate.as_str()],
-    )?;
-    ensure(
-        git_text(planner_worktree, &["rev-parse", "HEAD"])? == candidate.as_str(),
-        "the candidate worktree does not hold the accepted revision".into(),
-    )?;
     ensure(
         git_text(repository, &["rev-parse", "main"])? == expected_head,
         "the target branch moved before explicit application".into(),
@@ -1748,8 +1727,8 @@ fn apply_accepted_candidate(
         endpoint,
         admin,
         &unique_id("apply-candidate"),
-        Command::ApplyCandidate {
-            task_id: planner_task_id.to_owned(),
+        Command::ApplyDelivery {
+            planner_task_id: planner_task_id.to_owned(),
             candidate_revision: candidate.clone(),
             expected_branch: "main".into(),
             expected_head: expected_head.to_owned(),
@@ -1825,7 +1804,6 @@ fn gate_b_complete_team_delivery_journey() -> Result<(), Failure> {
         ApplicationTarget {
             repository: &correction_repository,
             planner_task_id: &corrected.planner_task_id,
-            planner_worktree: Path::new(&corrected.planner_worktree),
             candidate: &acceptance_revision,
             expected_head: &correction_base,
         },

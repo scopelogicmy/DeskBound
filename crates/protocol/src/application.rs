@@ -344,6 +344,8 @@ pub struct DeliveryRecord {
     pub correction_limit: u8,
     pub evidence: Vec<DeliveryEvidence>,
     pub acceptance: Option<HumanAcceptance>,
+    #[serde(default)]
+    pub integration_worktree: Option<String>,
     pub created_sequence: u64,
 }
 
@@ -706,6 +708,13 @@ pub enum Command {
         planner_task_id: String,
         attempt: u8,
         candidate_revision: CandidateRevision,
+        worktree: String,
+    },
+    ApplyDelivery {
+        planner_task_id: String,
+        candidate_revision: CandidateRevision,
+        expected_branch: String,
+        expected_head: String,
     },
     FailDelivery {
         planner_task_id: String,

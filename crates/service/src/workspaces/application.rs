@@ -3,12 +3,21 @@ use crate::workspaces::{
     is_ancestor, recorded_worktree, target_is_clean,
 };
 use deskbound_protocol::application::{
-    CandidateApplication, CandidateRevision, Snapshot, TaskRecord,
+    CandidateApplication, CandidateRevision, DeliveryState, Snapshot, TaskRecord,
 };
 use rusqlite::{Connection, params};
 use std::path::Path;
 
 const APPLICATION_LOCK_FILE: &str = "deskbound-apply.lock";
+
+struct ApplySource<'a> {
+    task_id: &'a str,
+    project: std::path::PathBuf,
+    worktree: std::path::PathBuf,
+    base: String,
+    candidate: &'a CandidateRevision,
+    expected_branch: &'a str,
+}
 
 pub(crate) fn apply(
     database: &mut Connection,
@@ -38,28 +47,103 @@ pub(crate) fn apply(
     if expected_head != base.as_str() {
         return Err("Expected head does not match the recorded candidate base".into());
     }
-    let worktree = recorded_worktree(task)?;
-    let actual_candidate = CandidateRevision::parse(git_head(worktree)?)?;
-    if actual_candidate != *candidate_revision {
+    let worktree = recorded_worktree(task)?.to_path_buf();
+    let project = canonical_project_path(task)?;
+    apply_source(
+        database,
+        &ApplySource {
+            task_id: &task.id,
+            project,
+            worktree,
+            base: base.as_str().to_owned(),
+            candidate: candidate_revision,
+            expected_branch,
+        },
+    )
+}
+
+pub(crate) fn apply_delivery(
+    database: &mut Connection,
+    snapshot: &Snapshot,
+    planner_task_id: &str,
+    candidate_revision: &CandidateRevision,
+    expected_branch: &str,
+    expected_head: &str,
+) -> Result<CandidateApplication, String> {
+    let delivery = snapshot
+        .deliveries
+        .iter()
+        .find(|delivery| delivery.planner_task_id == planner_task_id)
+        .ok_or("Unknown delivery")?;
+    let DeliveryState::Accepted { candidate, .. } = &delivery.state else {
+        return Ok(CandidateApplication::Conflict {
+            reason: "Delivery is not accepted".into(),
+        });
+    };
+    if candidate != candidate_revision {
         return Ok(CandidateApplication::StaleCandidate {
             expected_candidate: candidate_revision.clone(),
+            actual_candidate: candidate.clone(),
+        });
+    }
+    if delivery
+        .acceptance
+        .as_ref()
+        .map(|acceptance| &acceptance.revision)
+        != Some(candidate_revision)
+    {
+        return Ok(CandidateApplication::Conflict {
+            reason: "Delivery acceptance does not bind the requested revision".into(),
+        });
+    }
+    if expected_head != delivery.base_revision {
+        return Err("Expected head does not match the delivery base".into());
+    }
+    let worktree = delivery
+        .integration_worktree
+        .as_deref()
+        .ok_or("Accepted delivery has no integration worktree")?;
+    let project = Path::new(&delivery.project_path)
+        .canonicalize()
+        .map_err(|error| error.to_string())?;
+    apply_source(
+        database,
+        &ApplySource {
+            task_id: planner_task_id,
+            project,
+            worktree: std::path::PathBuf::from(worktree),
+            base: delivery.base_revision.clone(),
+            candidate: candidate_revision,
+            expected_branch,
+        },
+    )
+}
+
+fn apply_source(
+    database: &mut Connection,
+    source: &ApplySource<'_>,
+) -> Result<CandidateApplication, String> {
+    let base = CandidateRevision::parse(source.base.clone())?;
+    let actual_candidate = CandidateRevision::parse(git_head(&source.worktree)?)?;
+    if actual_candidate != *source.candidate {
+        return Ok(CandidateApplication::StaleCandidate {
+            expected_candidate: source.candidate.clone(),
             actual_candidate,
         });
     }
-    if !is_ancestor(worktree, base.as_str(), candidate_revision.as_str())? {
+    if !is_ancestor(&source.worktree, base.as_str(), source.candidate.as_str())? {
         return Ok(CandidateApplication::Conflict {
             reason: format!(
                 "Candidate {} does not descend from base {}",
-                candidate_revision.as_str(),
+                source.candidate.as_str(),
                 base.as_str()
             ),
         });
     }
-    let project = canonical_project_path(task)?;
-    if git_common_directory(worktree)? != git_common_directory(&project)? {
+    if git_common_directory(&source.worktree)? != git_common_directory(&source.project)? {
         return Err("Recorded worktree does not belong to the target repository".into());
     }
-    let _lock = match lock_repository(&project) {
+    let _lock = match lock_repository(&source.project) {
         Ok(lock) => lock,
         Err(RepositoryLockFailure::Busy) => {
             return Ok(CandidateApplication::Conflict {
@@ -68,29 +152,30 @@ pub(crate) fn apply(
         }
         Err(RepositoryLockFailure::Unavailable(reason)) => return Err(reason),
     };
-    let rechecked_candidate = CandidateRevision::parse(git_head(worktree)?)?;
-    if rechecked_candidate != *candidate_revision {
+    let rechecked_candidate = CandidateRevision::parse(git_head(&source.worktree)?)?;
+    if rechecked_candidate != *source.candidate {
         return Ok(CandidateApplication::StaleCandidate {
-            expected_candidate: candidate_revision.clone(),
+            expected_candidate: source.candidate.clone(),
             actual_candidate: rechecked_candidate,
         });
     }
-    let actual_head = git_head(&project)?;
+    let actual_head = git_head(&source.project)?;
     if actual_head != base.as_str() {
         return Ok(CandidateApplication::StaleTarget {
             expected_head: base.as_str().to_owned(),
             actual_head,
         });
     }
-    let actual_branch = git_branch(&project)?;
-    if actual_branch != expected_branch {
+    let actual_branch = git_branch(&source.project)?;
+    if actual_branch != source.expected_branch {
         return Ok(CandidateApplication::Conflict {
             reason: format!(
-                "Target branch {actual_branch} does not match expected branch {expected_branch}"
+                "Target branch {actual_branch} does not match expected branch {}",
+                source.expected_branch
             ),
         });
     }
-    let dirty = dirty_paths(&project)?;
+    let dirty = dirty_paths(&source.project)?;
     if !dirty.is_empty() {
         return Ok(CandidateApplication::DirtyTarget { paths: dirty });
     }
@@ -98,22 +183,22 @@ pub(crate) fn apply(
     record_intent(
         database,
         &intent_id,
-        task,
-        &project,
-        expected_branch,
+        source.task_id,
+        &source.project,
+        source.expected_branch,
         base.as_str(),
-        candidate_revision.as_str(),
+        source.candidate.as_str(),
     )?;
     let merge_result = git_output(
-        &project,
-        &["merge", "--ff-only", candidate_revision.as_str()],
+        &source.project,
+        &["merge", "--ff-only", source.candidate.as_str()],
     );
-    match git_head(&project) {
-        Ok(head) if head == candidate_revision.as_str() => {
-            mark_applied(database, &intent_id, candidate_revision.as_str())?;
+    match git_head(&source.project) {
+        Ok(head) if head == source.candidate.as_str() => {
+            mark_applied(database, &intent_id, source.candidate.as_str())?;
             Ok(CandidateApplication::Applied {
-                revision: candidate_revision.clone(),
-                branch: expected_branch.to_owned(),
+                revision: source.candidate.clone(),
+                branch: source.expected_branch.to_owned(),
             })
         }
         Ok(_) => {
@@ -176,7 +261,7 @@ fn pending_intents(database: &Connection) -> Result<Vec<PendingIntent>, String> 
 fn record_intent(
     database: &mut Connection,
     intent_id: &str,
-    task: &TaskRecord,
+    task_id: &str,
     project: &Path,
     target_branch: &str,
     expected_head: &str,
@@ -200,7 +285,7 @@ fn record_intent(
              ) VALUES(?1,?2,?3,?4,?5,?6,'pending',NULL,?7)",
             params![
                 intent_id,
-                task.id,
+                task_id,
                 repository,
                 target_branch,
                 expected_head,

@@ -407,6 +407,7 @@ fn reviewing(
             Command::CompleteDeliveryIntegration {
                 planner_task_id: planner.id.clone(),
                 attempt,
+                worktree: "test-worktree".into(),
                 candidate_revision: CandidateRevision::parse(candidate.into())
                     .unwrap_or_else(|error| panic!("candidate: {error}")),
             },
@@ -724,6 +725,7 @@ fn builders_produce_integrating_effect_and_review_tasks() {
             Command::CompleteDeliveryIntegration {
                 planner_task_id: planner.id.clone(),
                 attempt,
+                worktree: "test-worktree".into(),
                 candidate_revision: CandidateRevision::parse(candidate.clone())
                     .unwrap_or_else(|error| panic!("{error}")),
             },
@@ -1167,6 +1169,7 @@ fn correction_creates_attempt_one_then_exhausts_after_second_correction() {
             Command::CompleteDeliveryIntegration {
                 planner_task_id: planner.id.clone(),
                 attempt,
+                worktree: "test-worktree".into(),
                 candidate_revision: CandidateRevision::parse(candidate_two.clone())
                     .unwrap_or_else(|error| panic!("{error}")),
             },
@@ -1288,6 +1291,7 @@ fn correction_creates_attempt_one_then_exhausts_after_second_correction() {
             Command::CompleteDeliveryIntegration {
                 planner_task_id: planner.id.clone(),
                 attempt,
+                worktree: "test-worktree".into(),
                 candidate_revision: CandidateRevision::parse(candidate_three.clone())
                     .unwrap_or_else(|error| panic!("{error}")),
             },
@@ -1460,6 +1464,7 @@ fn scoped_credentials_cannot_use_admin_delivery_commands() {
         Command::CompleteDeliveryIntegration {
             planner_task_id: planner.id.clone(),
             attempt: 0,
+            worktree: "test-worktree".into(),
             candidate_revision: revision,
         },
         Command::FailDelivery {

@@ -70,6 +70,7 @@ fn delivery_integration_is_rejected_without_recorded_delivery_state() -> Result<
             command: Command::CompleteDeliveryIntegration {
                 planner_task_id: "missing-planner".into(),
                 attempt: 0,
+                worktree: "test-worktree".into(),
                 candidate_revision: CandidateRevision::parse(base.clone())?,
             },
         },

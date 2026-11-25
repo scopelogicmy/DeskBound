@@ -161,12 +161,14 @@ pub(crate) fn mutate(
             planner_task_id,
             attempt,
             candidate_revision,
+            worktree,
         } => complete_integration(
             database,
             snapshot,
             &planner_task_id,
             attempt,
             candidate_revision,
+            worktree,
         ),
         Command::FailDelivery {
             planner_task_id,
@@ -243,6 +245,7 @@ fn execute_effect(
                     planner_task_id: delivery.planner_task_id.clone(),
                     attempt: *attempt,
                     candidate_revision: integrated.revision,
+                    worktree: integrated.worktree.to_string_lossy().into_owned(),
                 },
             },
         )
@@ -394,6 +397,7 @@ fn start_delivery(
         correction_limit: MAXIMUM_DELIVERY_CORRECTIONS,
         evidence: Vec::new(),
         acceptance: None,
+        integration_worktree: None,
         created_sequence: snapshot.sequence,
     };
     snapshot.deliveries.push(delivery.clone());
@@ -758,6 +762,7 @@ fn complete_integration(
     planner_task_id: &str,
     attempt: u8,
     candidate_revision: CandidateRevision,
+    worktree: String,
 ) -> Result<Response, String> {
     let index = delivery_index(snapshot, planner_task_id)?;
     let delivery = snapshot.deliveries[index].clone();
@@ -814,6 +819,7 @@ fn complete_integration(
         candidate: candidate_revision,
         attempt,
     };
+    snapshot.deliveries[index].integration_worktree = Some(worktree);
     Ok(delivery_response(&snapshot.deliveries[index]))
 }
 

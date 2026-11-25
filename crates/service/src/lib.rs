@@ -212,6 +212,34 @@ impl Service {
         if request.command_id.is_empty() || request.command_id.len() > 160 {
             return Err("Invalid command ID".into());
         }
+        if let Command::ApplyDelivery {
+            planner_task_id,
+            candidate_revision,
+            expected_branch,
+            expected_head,
+        } = &request.command
+        {
+            if hash(token) != self.admin_hash {
+                return Err("Delivery application requires desktop authorization".into());
+            }
+            let mut database = rusqlite::Connection::open(self.data_dir.join("deskbound.sqlite"))
+                .map_err(|error| error.to_string())?;
+            database
+                .busy_timeout(std::time::Duration::from_secs(5))
+                .map_err(|error| error.to_string())?;
+            let snapshot = self.snapshot()?;
+            let application = workspaces::application::apply_delivery(
+                &mut database,
+                &snapshot,
+                planner_task_id,
+                candidate_revision,
+                expected_branch,
+                expected_head,
+            )?;
+            return Ok(Response::CandidateApplication {
+                application: Box::new(application),
+            });
+        }
         if matches!(
             request.command,
             Command::RunVerification { .. }
