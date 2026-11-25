@@ -92,10 +92,43 @@ pub struct TaskSpec {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConfigurationSourceKind {
+    Instruction,
+    Skill,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConfigurationSourceScope {
+    Global,
+    Project,
+    Directory,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConfigurationSource {
+    pub path: String,
+    pub hash: String,
+    pub kind: ConfigurationSourceKind,
+    pub scope: ConfigurationSourceScope,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConfigurationProvenance {
+    pub adapter_version: String,
+    pub configuration_revision: String,
+    pub sources: Vec<ConfigurationSource>,
+    pub limitations: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TaskRecord {
     pub id: String,
     pub run_id: RunId,
     pub configuration_revision: String,
+    #[serde(default)]
+    pub configuration_provenance: Option<ConfigurationProvenance>,
     pub thread_id: String,
     pub spec: TaskSpec,
     pub state: TaskState,

@@ -211,6 +211,7 @@ pub(crate) fn mutate(
                 id: new_id(),
                 run_id: RunId::parse(new_id())?,
                 configuration_revision,
+                configuration_provenance: None,
                 thread_id: new_id(),
                 spec,
                 state: TaskState::Queued,

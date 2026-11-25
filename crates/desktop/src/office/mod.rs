@@ -377,6 +377,7 @@ mod tests {
             run_id: deskbound_protocol::application::RunId::parse(format!("run-{id}"))
                 .unwrap_or_else(|error| panic!("{error}")),
             configuration_revision: "0".repeat(64),
+            configuration_provenance: None,
             thread_id: format!("thread-{id}"),
             spec: TaskSpec {
                 base_revision: None,
