@@ -1,5 +1,7 @@
 # Verification record
 
+The original feasibility results below are historical. Current execution status is tracked in `../superpowers/plans/2026-11-25-luna-feature-completion.md`. The full product has not passed release acceptance.
+
 Executed on 2026-11-25 inside the DeskBound repository.
 
 - `cargo fmt --all --check`: passed.
@@ -11,7 +13,7 @@ Executed on 2026-11-25 inside the DeskBound repository.
 - Codex initialize-only stdio handshake: passed, zero model turns. Sanitized response is retained in `codex-initialize.json`.
 - Native release memory: failed the 100 MB gate. The final measured desktop-only process peak was 131,956,736 bytes. No service was running. Reports and allocation summary are retained in `measurements`.
 
-The full service/MCP-connected coding simulation, live provider sessions, desk limits, approvals, cancellation/restart recovery, complete thread/settings persistence, and interactive native UI verification remain pending. These checks prove only the implemented feasibility scope.
+At the original feasibility checkpoint, service/MCP integration, live provider sessions, scheduling, persistence, and interactive native verification were still pending. Later connected coding scenarios and a server-audited live MCP callback have passed. Complete recovery, provider lifecycle, graphical acceptance, and release benchmarking remain open.
 
 ## Budget revision
 

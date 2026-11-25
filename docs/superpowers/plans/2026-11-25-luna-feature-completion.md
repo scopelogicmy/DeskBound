@@ -20,7 +20,7 @@ The current code still has a task-centric history model, a mutex-owned SQLite co
 
 ## Execution checkpoint
 
-Wave 1 has integrated code, but its full acceptance gate remains open.
+Wave 1 has integrated code, but its full acceptance gate remains open. The user explicitly deferred visual verification after macOS denied screen capture. Preserve that gap while continuing independent automated checks and implementation.
 
 - Baseline workspace tests, formatting, all-target Clippy, and crate boundary checks passed.
 - Provider cleanup now stops and reaps the owned process before checkpoint/finalization, including session errors and cancellation. Real-process unit tests pass. Native approvals and live-provider lifecycle checks remain open.
