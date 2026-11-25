@@ -21,9 +21,13 @@ Implemented and checked:
 - A live Codex model turn executed DeskBound's read_task MCP tool. The server audit, not assistant text, supplies the proof. Native tool activity and session-specific MCP configuration are wired through the Rust adapter.
 - The authorized memory budget is 200 MB combined desktop/service. Final connected-app benchmarking is deferred until feature work is complete, per the user's latest instruction. Prior desktop-only results remain historical evidence.
 
-Still pending before completion: office names/role labels and richer animation, complete nested team/history UX and active-work close flow, push-driven desktop updates, full streamed-output/fault/recovery scenarios, native provider lifecycle coverage, packaging, and final combined-process workload/soak benchmarks. The full plan is not complete.
+Follow-on changes through `727b02f` add office role/occupancy labels, worker names/statuses, queue spacing, nested task history, and WebSocket-driven desktop updates. Compilation, Clippy, and a loopback socket test passed; full graphical and actual service-to-desktop verification remain open.
 
-Use Luna with default settings. New delegates must use prepared isolated worktrees and Conventional Commits. Worktree delegation is currently blocked by this conversation's Productivity project binding; the user is moving it to the DeskBound project. Do not create a Git repository in Productivity or create development-agent worktrees manually as a workaround.
+Still pending before completion: richer animation, complete identity/thread/run history and active-work close flow, bounded streaming/storage and fault/recovery scenarios, native provider lifecycle coverage, configuration provenance, revision-based delivery acceptance, packaging, and final combined-process workload/soak benchmarks. The full plan is not complete.
+
+Use [the remaining-feature Luna assignments](2026-11-25-luna-feature-completion.md) for current file ownership, execution waves, and acceptance gates. This product plan remains the requirements source.
+
+Use Luna with default settings. New delegates must use prepared isolated worktrees and Conventional Commits. The conversation is now attached to DeskBound and tool-prepared isolated worktree delegation succeeds. Some workers returned incomplete work; inspect and verify each returned change before integration. Do not create a Git repository in Productivity or create development-agent worktrees manually.
 
 ## Repository setup
 
