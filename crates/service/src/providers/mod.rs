@@ -212,6 +212,8 @@ pub(crate) async fn launch(
             } else {
                 None
             };
+            child.kill().await.map_err(|error| error.to_string())?;
+            let _ = child.wait().await;
             service.dispatch(
                 &admin,
                 Request {
@@ -227,8 +229,6 @@ pub(crate) async fn launch(
                     },
                 },
             );
-            child.kill().await.map_err(|error| error.to_string())?;
-            let _ = child.wait().await;
             return Ok(());
         }
     }
