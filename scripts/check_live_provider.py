@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import secrets
 import selectors
+import signal
 import sqlite3
 import subprocess
 import time
@@ -44,6 +45,18 @@ def process_tree(root_pid):
                     descendants[pid] = name
                     changed = True
     return descendants
+
+
+def process_identity(pid):
+    observed = subprocess.run(["ps", "-p", str(pid), "-o", "lstart=", "-o", "stat=", "-o", "comm="], capture_output=True, text=True)
+    fields = observed.stdout.strip().split(None, 6)
+    if observed.returncode or len(fields) != 7 or "Z" in fields[5]:
+        return None
+    return {"started": " ".join(fields[:5]), "command": fields[6]}
+
+
+def surviving_processes(tracked):
+    return {pid: identity for pid, identity in tracked.items() if identity is not None and process_identity(pid) == identity}
 
 
 def create_fixture(path):
@@ -168,8 +181,10 @@ def run_smoke(url, token, project, output, service, require_approval=False):
         raise RuntimeError(f"Live provider turn failed: {current['state']}")
     if tools.count("read_task") != 1:
         raise RuntimeError(f"Expected one audited read_task callback, observed {tools}")
-    if not native_commands:
-        raise RuntimeError("Provider completed without an observed native commandExecution event")
+    if not any(message.get("kind", {}).get("exit_code") == 0 for message in native_commands):
+        raise RuntimeError("Provider completed without a successful native commandExecution event")
+    if report["processes_after_completion"]:
+        raise RuntimeError("Provider descendants remained after normal completion")
     if not any("pwd" in message.get("text", "") for message in native_commands):
         raise RuntimeError("No native commandExecution event contained the requested pwd command")
     return report
@@ -204,7 +219,9 @@ def run_cancellation(url, token, project, output, service):
         time.sleep(0.25)
     else:
         raise TimeoutError(f"Did not observe active native sleep command: task={active}, processes={descendants}")
-    before_cancel = {"task": active, "service_descendant_processes": descendants, "native_tool_events": thread}
+    tracked = {pid: process_identity(pid) for pid in descendants}
+    service.deskbound_tracked_processes = tracked
+    before_cancel = {"tracked_process_identities": tracked, "task": active, "service_descendant_processes": descendants, "native_tool_events": thread}
     post(url, token, {"type": "cancel_task", "task_id": cancellation["id"], "cascade": True})
     cancelled, _ = wait_for_task(
         url,
@@ -214,10 +231,10 @@ def run_cancellation(url, token, project, output, service):
         lambda item, _: item["state"]["status"] in TERMINAL_STATES,
     )
     deadline = time.monotonic() + 10
-    after = process_tree(service.pid)
+    after = surviving_processes(tracked)
     while time.monotonic() < deadline and after:
         time.sleep(0.2)
-        after = process_tree(service.pid)
+        after = surviving_processes(tracked)
     evidence = {
         "active_cancellation": {
             "before_cancel": before_cancel,
@@ -285,9 +302,10 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--bin-dir", type=Path, default=Path("target/debug"))
-    parser.add_argument("--lifecycle", action="store_true")
-    parser.add_argument("--cancellation-only", action="store_true")
-    parser.add_argument("--acceptance-only", action="store_true")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--lifecycle", action="store_true")
+    modes.add_argument("--cancellation-only", action="store_true")
+    modes.add_argument("--acceptance-only", action="store_true")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=False)
     project = args.output / "project"
@@ -327,6 +345,8 @@ def main():
                 print(json.dumps({"state": report["task"]["state"], "messages": len(report["messages"])}, indent=2))
     finally:
         if service is not None:
+            tracked = getattr(service, "deskbound_tracked_processes", {})
+            tracked.update({pid: process_identity(pid) for pid in process_tree(service.pid)})
             service.terminate()
             try:
                 service.wait(timeout=5)
@@ -334,11 +354,24 @@ def main():
                 service.kill()
                 service.wait(timeout=5)
             deadline = time.monotonic() + 10
-            while time.monotonic() < deadline and process_tree(service.pid):
+            while time.monotonic() < deadline and surviving_processes(tracked):
                 time.sleep(0.2)
-            remaining = process_tree(service.pid)
+            remaining = surviving_processes(tracked)
             if remaining:
-                raise RuntimeError(f"Owned provider processes did not stop: {remaining}")
+                for pid in remaining:
+                    try:
+                        os.kill(pid, signal.SIGTERM)
+                    except ProcessLookupError:
+                        pass
+                cleanup_deadline = time.monotonic() + 2
+                while time.monotonic() < cleanup_deadline and surviving_processes(remaining):
+                    time.sleep(0.1)
+                for pid in surviving_processes(remaining):
+                    try:
+                        os.kill(pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                raise RuntimeError(f"Owned provider processes survived service shutdown and required explicit cleanup: {remaining}")
             if service.stdout:
                 service.stdout.close()
 
