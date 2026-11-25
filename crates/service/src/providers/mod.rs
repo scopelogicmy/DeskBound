@@ -1,10 +1,12 @@
+mod process;
+
 use crate::{Service, new_id};
 use deskbound_protocol::application::*;
 use serde_json::{Value, json};
 use std::{process::Stdio, sync::Arc, time::Duration};
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
-    process::Command as ProcessCommand,
+    process::{Child, Command as ProcessCommand},
 };
 
 pub(crate) async fn launch(
@@ -96,6 +98,91 @@ pub(crate) async fn launch(
         .kill_on_drop(true)
         .spawn()
         .map_err(|error| error.to_string())?;
+    let outcome = run_session(
+        &mut child,
+        &task,
+        &service,
+        &admin,
+        directory,
+        sandbox,
+        instructions,
+    )
+    .await;
+    process::stop_and_reap(&mut child).await?;
+    match outcome? {
+        SessionOutcome::Cancelled => {
+            service
+                .dispatch(
+                    &admin,
+                    Request {
+                        command_id: new_id(),
+                        command: Command::FinishTask {
+                            task_id: task.id,
+                            success: false,
+                            summary: "Provider cancelled".into(),
+                            revision: None,
+                        },
+                    },
+                )
+                .result
+                .map_err(|error| error.message)?;
+        }
+        SessionOutcome::Completed {
+            success,
+            native_thread,
+        } => {
+            let checkpoint_task = task.clone();
+            let revision = if success {
+                Some(
+                    tokio::task::spawn_blocking(move || {
+                        crate::workspaces::checkpoint(&checkpoint_task)
+                    })
+                    .await
+                    .map_err(|error| error.to_string())??,
+                )
+            } else {
+                None
+            };
+            service
+                .dispatch(
+                    &admin,
+                    Request {
+                        command_id: new_id(),
+                        command: Command::FinishTask {
+                            task_id: task.id,
+                            success,
+                            summary: format!(
+                                "Provider turn finished. Session {}",
+                                native_thread.as_deref().unwrap_or("unknown")
+                            ),
+                            revision,
+                        },
+                    },
+                )
+                .result
+                .map_err(|error| error.message)?;
+        }
+    }
+    Ok(())
+}
+
+enum SessionOutcome {
+    Cancelled,
+    Completed {
+        success: bool,
+        native_thread: Option<String>,
+    },
+}
+
+async fn run_session(
+    child: &mut Child,
+    task: &TaskRecord,
+    service: &Service,
+    admin: &str,
+    directory: &str,
+    sandbox: &str,
+    instructions: String,
+) -> Result<SessionOutcome, String> {
     let mut input = child.stdin.take().ok_or("Missing provider stdin")?;
     let output = child.stdout.take().ok_or("Missing provider stdout")?;
     let mut lines = BufReader::new(output).lines();
@@ -108,10 +195,7 @@ pub(crate) async fn launch(
             _=tokio::time::sleep(Duration::from_millis(100))=>{
                 let current=service.snapshot()?.tasks.into_iter().find(|current|current.id==task.id).ok_or("Task disappeared")?;
                 if service.shutting_down.load(std::sync::atomic::Ordering::Relaxed)||matches!(current.state,TaskState::Cancelling{..})||current.state.is_terminal(){
-                    child.kill().await.map_err(|error|error.to_string())?;
-                    let _=child.wait().await;
-                    service.dispatch(&admin,Request{command_id:new_id(),command:Command::FinishTask{task_id:task.id.clone(),success:false,summary:"Provider cancelled".into(),revision:None}});
-                    return Ok(());
+                    return Ok(SessionOutcome::Cancelled);
                 }
                 continue;
             }
@@ -157,79 +241,63 @@ pub(crate) async fn launch(
         if method == "item/agentMessage/delta" {
             let text = message["params"]["delta"].as_str().unwrap_or("");
             let id = message["params"]["itemId"].as_str().unwrap_or("assistant");
-            service.dispatch(
-                &admin,
-                Request {
-                    command_id: new_id(),
-                    command: Command::ReportMessage {
-                        task_id: task.id.clone(),
-                        message_id: format!("{}-{id}", task.id),
-                        kind: MessageKind::Assistant,
-                        text: text.into(),
-                        append: true,
+            service
+                .dispatch(
+                    admin,
+                    Request {
+                        command_id: new_id(),
+                        command: Command::ReportMessage {
+                            task_id: task.id.clone(),
+                            message_id: format!("{}-{id}", task.id),
+                            kind: MessageKind::Assistant,
+                            text: text.into(),
+                            append: true,
+                        },
                     },
-                },
-            );
+                )
+                .result
+                .map_err(|error| error.message)?;
         } else if matches!(method, "item/started" | "item/completed") {
             let item = &message["params"]["item"];
             if matches!(
                 item["type"].as_str(),
                 Some("commandExecution" | "fileChange" | "mcpToolCall")
             ) {
-                service.dispatch(
-                    &admin,
-                    Request {
-                        command_id: new_id(),
-                        command: Command::ReportMessage {
-                            task_id: task.id.clone(),
-                            message_id: format!(
-                                "{}-{}",
-                                task.id,
-                                item["id"].as_str().unwrap_or("native")
-                            ),
-                            kind: MessageKind::Tool {
-                                call_id: item["id"].as_str().unwrap_or("native").into(),
-                                operation: item["type"].as_str().unwrap_or("tool").into(),
-                                exit_code: item["exitCode"].as_i64().map(|code| code as i32),
+                service
+                    .dispatch(
+                        admin,
+                        Request {
+                            command_id: new_id(),
+                            command: Command::ReportMessage {
+                                task_id: task.id.clone(),
+                                message_id: format!(
+                                    "{}-{}",
+                                    task.id,
+                                    item["id"].as_str().unwrap_or("native")
+                                ),
+                                kind: MessageKind::Tool {
+                                    call_id: item["id"].as_str().unwrap_or("native").into(),
+                                    operation: item["type"].as_str().unwrap_or("tool").into(),
+                                    exit_code: item["exitCode"]
+                                        .as_i64()
+                                        .map(i32::try_from)
+                                        .transpose()
+                                        .map_err(|_| "Provider exit code is outside i32 range")?,
+                                },
+                                text: item.to_string().chars().take(32_000).collect(),
+                                append: false,
                             },
-                            text: item.to_string().chars().take(32_000).collect(),
-                            append: false,
                         },
-                    },
-                );
+                    )
+                    .result
+                    .map_err(|error| error.message)?;
             }
         } else if method == "turn/completed" && turn_started {
             let success = message["params"]["turn"]["status"] == "completed";
-            let checkpoint_task = task.clone();
-            let revision = if success {
-                Some(
-                    tokio::task::spawn_blocking(move || {
-                        crate::workspaces::checkpoint(&checkpoint_task)
-                    })
-                    .await
-                    .map_err(|error| error.to_string())??,
-                )
-            } else {
-                None
-            };
-            child.kill().await.map_err(|error| error.to_string())?;
-            let _ = child.wait().await;
-            service.dispatch(
-                &admin,
-                Request {
-                    command_id: new_id(),
-                    command: Command::FinishTask {
-                        task_id: task.id.clone(),
-                        success,
-                        summary: format!(
-                            "Provider turn finished. Session {}",
-                            native_thread.as_deref().unwrap_or("unknown")
-                        ),
-                        revision,
-                    },
-                },
-            );
-            return Ok(());
+            return Ok(SessionOutcome::Completed {
+                success,
+                native_thread,
+            });
         }
     }
 }
