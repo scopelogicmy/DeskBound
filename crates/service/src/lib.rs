@@ -140,6 +140,31 @@ impl Service {
             .map_err(|error| error.to_string())?
     }
 
+    pub(crate) fn continuation_context(
+        &self,
+        thread_id: &str,
+        current_request: &str,
+        selected_base: Option<String>,
+    ) -> Result<ContinuationContext, String> {
+        let database = rusqlite::Connection::open(self.data_dir.join("deskbound.sqlite"))
+            .map_err(|error| error.to_string())?;
+        database
+            .busy_timeout(std::time::Duration::from_secs(5))
+            .map_err(|error| error.to_string())?;
+        let snapshot = self.snapshot()?;
+        let conversation = snapshot
+            .conversations
+            .iter()
+            .find(|conversation| conversation.id == thread_id)
+            .ok_or("Continuation conversation is missing")?;
+        conversations::build_continuation_context(
+            &database,
+            conversation,
+            current_request,
+            selected_base,
+        )
+    }
+
     pub(crate) async fn record_configuration_provenance(
         self: &Arc<Self>,
         run_id: RunId,

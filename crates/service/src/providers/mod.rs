@@ -202,6 +202,34 @@ fn session_configuration(
     let resolved = crate::configuration::resolve(task)?;
     let mut instructions = task.configuration.instructions.clone();
     instructions.push_str(&format!("\nDeskBound task ID: {}. Original project: {}. Use DeskBound MCP tools for delegation; native subagents are disabled. Child TaskSpec parent_task_id must be this task ID and project_path must be the original project. Do not call finish_task before your actual work is complete.",task.id,task.spec.project_path));
+    if task.continuation.is_some() {
+        let context = service.continuation_context(
+            &task.thread_id,
+            &task.spec.title,
+            task.base_revision.clone(),
+        )?;
+        instructions.push_str(&format!(
+            "\nDeskBound continuation context. This is a fresh native session; prior messages are recorded below. truncated: {}; older history exists: {}.",
+            context.truncated, context.older_history
+        ));
+        for message in context
+            .messages
+            .iter()
+            .filter(|message| message.run_id != task.run_id)
+        {
+            instructions.push_str(&format!(
+                "\n[{}:{}] {}",
+                message.run_id.as_str(),
+                match &message.kind {
+                    MessageKind::User => "user",
+                    MessageKind::Assistant => "assistant",
+                    MessageKind::System => "system",
+                    MessageKind::Tool { operation, .. } => operation.as_str(),
+                },
+                message.text
+            ));
+        }
+    }
     for (path, text) in resolved.selected_skills {
         instructions.push_str(&format!("\nSelected skill {}:\n{}", path, text));
     }
