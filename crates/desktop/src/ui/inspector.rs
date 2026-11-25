@@ -38,6 +38,7 @@ pub(crate) fn inspector(
         .exact_width(240.)
         .show(context, |ui| {
             ui.heading("Office team");
+            let team_tasks = office.snapshot.tasks.clone();
             for (role, name) in [
                 (AgentRole::Planner, "Planning"),
                 (AgentRole::Builder, "Building"),
@@ -62,10 +63,14 @@ pub(crate) fn inspector(
                 ui.collapsing(format!("{name} {occupied}/3 · {queued} waiting"), |ui| {
                     let roots: Vec<_> = tasks
                         .iter()
-                        .filter(|task| task.spec.parent_task_id.is_none())
+                        .filter(|task| {
+                            task.spec.parent_task_id.as_ref().is_none_or(|parent| {
+                                !team_tasks.iter().any(|candidate| &candidate.id == parent)
+                            })
+                        })
                         .collect();
                     for task in roots {
-                        task_tree(ui, &tasks, task, 0, &mut office);
+                        task_tree(ui, &team_tasks, task, 0, &mut office);
                     }
                 });
             }
@@ -166,12 +171,14 @@ fn task_tree(
     ui.horizontal(|ui| {
         ui.add_space(depth as f32 * 12.0);
         if !children.is_empty() {
-            ui.collapsing(label, |ui| {
-                select_task(ui, task, selected, office);
-                for child in children {
-                    task_tree(ui, tasks, child, depth + 1, office);
-                }
-            });
+            egui::CollapsingHeader::new(label)
+                .id_salt(&task.id)
+                .show(ui, |ui| {
+                    select_task(ui, task, selected, office);
+                    for child in children {
+                        task_tree(ui, tasks, child, depth + 1, office);
+                    }
+                });
         } else {
             select_task(ui, task, selected, office);
         }
