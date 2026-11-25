@@ -254,6 +254,7 @@ mod tests {
             worktree_path: None,
             revision: None,
             base_revision: None,
+            continuation: None,
             created_sequence: sequence,
         }
     }

@@ -1,6 +1,200 @@
 use crate::AgentRole;
 use serde::{Deserialize, Serialize};
 
+pub const MAXIMUM_CANDIDATE_PATHS: usize = 200;
+pub const MAXIMUM_DIFF_PAGE_BYTES: usize = 64 * 1024;
+pub const MAXIMUM_CONTINUATION_MESSAGES: usize = 80;
+pub const MAXIMUM_CONTINUATION_BYTES: usize = 64 * 1024;
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
+#[serde(transparent)]
+pub struct CandidateRevision(String);
+
+impl CandidateRevision {
+    pub fn parse(value: String) -> Result<Self, String> {
+        if !matches!(value.len(), 40 | 64) || !value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return Err("Candidate revision must be a full 40 or 64 character commit SHA".into());
+        }
+        Ok(Self(value))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl<'de> Deserialize<'de> for CandidateRevision {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Self::parse(String::deserialize(deserializer)?).map_err(serde::de::Error::custom)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ServiceOwnership {
+    Owned,
+    Attached,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServiceInstance {
+    pub instance_id: String,
+    pub endpoint: String,
+    pub ownership: ServiceOwnership,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum ServiceLifecycle {
+    Stopped,
+    Starting,
+    Ready { instance: ServiceInstance },
+    Failed { reason: String },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ActiveWorkClose {
+    ReturnToApp,
+    ContinueInBackground,
+    CancelAndQuit,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ActiveWork {
+    pub queued: u32,
+    pub running: u32,
+    pub cancelling: u32,
+}
+
+impl ActiveWork {
+    pub fn is_active(&self) -> bool {
+        self.queued != 0 || self.running != 0 || self.cancelling != 0
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LaunchRecord {
+    pub instance_id: String,
+    pub endpoint: String,
+    pub service_pid: u32,
+    pub data_dir: String,
+    pub started_at_unix_seconds: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ServiceStartFailure {
+    MissingExecutable,
+    IncompatibleService,
+    EndpointOccupied,
+    ReadinessTimeout,
+    StaleLaunchRecord,
+    InstanceLocked,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CandidateIdentity {
+    pub task_id: String,
+    pub run_id: RunId,
+    pub repository: String,
+    pub base_revision: String,
+    pub candidate_revision: CandidateRevision,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum ChangedPathStatus {
+    Added,
+    Modified,
+    Deleted,
+    Renamed { from: String },
+    Copied { from: String },
+    TypeChanged,
+    Unmerged,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChangedPath {
+    pub path: String,
+    pub status: ChangedPathStatus,
+    pub binary: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CandidateChanges {
+    pub identity: CandidateIdentity,
+    pub paths: Vec<ChangedPath>,
+    pub has_more: bool,
+    pub incomplete: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CandidateDiff {
+    pub request_id: String,
+    pub identity: CandidateIdentity,
+    pub offset: u64,
+    pub next_offset: Option<u64>,
+    pub total_bytes: u64,
+    pub text: String,
+    pub unavailable: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum CandidateApplication {
+    Applied {
+        revision: CandidateRevision,
+        branch: String,
+    },
+    DirtyTarget {
+        paths: Vec<String>,
+    },
+    StaleTarget {
+        expected_head: String,
+        actual_head: String,
+    },
+    StaleCandidate {
+        expected_candidate: CandidateRevision,
+        actual_candidate: CandidateRevision,
+    },
+    Conflict {
+        reason: String,
+    },
+    Interrupted {
+        intent_id: String,
+        reason: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConversationRecord {
+    pub id: String,
+    pub project_path: String,
+    pub run_task_ids: Vec<String>,
+    pub created_sequence: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContinuationContext {
+    pub conversation_id: String,
+    pub current_request: String,
+    pub selected_base: Option<String>,
+    pub fresh_native_session: bool,
+    pub messages: Vec<ThreadMessage>,
+    pub truncated: bool,
+    pub older_history: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContinuationSummary {
+    pub fresh_native_session: bool,
+    pub included_messages: u32,
+    pub included_bytes: u64,
+    pub truncated: bool,
+    pub older_history: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
 #[serde(transparent)]
 pub struct RunId(String);
@@ -137,6 +331,8 @@ pub struct TaskRecord {
     pub revision: Option<String>,
     #[serde(default)]
     pub base_revision: Option<String>,
+    #[serde(default)]
+    pub continuation: Option<ContinuationSummary>,
     pub created_sequence: u64,
 }
 
@@ -185,6 +381,8 @@ pub struct Snapshot {
     pub agents: Vec<AgentConfiguration>,
     pub tasks: Vec<TaskRecord>,
     pub approvals: Vec<ApprovalRequest>,
+    #[serde(default)]
+    pub conversations: Vec<ConversationRecord>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -253,6 +451,27 @@ pub enum Command {
     ListDocuments {
         project_path: String,
     },
+    InspectCandidate {
+        task_id: String,
+        path_offset: usize,
+        path_limit: usize,
+    },
+    ReadCandidateDiff {
+        task_id: String,
+        offset: u64,
+        limit: usize,
+    },
+    ApplyCandidate {
+        task_id: String,
+        candidate_revision: CandidateRevision,
+        expected_branch: String,
+        expected_head: String,
+    },
+    ContinueConversation {
+        thread_id: String,
+        title: String,
+        base_revision: Option<String>,
+    },
     ProviderCapabilities,
 }
 
@@ -308,6 +527,15 @@ pub enum Response {
     Capabilities {
         description: String,
     },
+    CandidateChanges {
+        changes: Box<CandidateChanges>,
+    },
+    CandidateDiff {
+        diff: Box<CandidateDiff>,
+    },
+    CandidateApplication {
+        application: Box<CandidateApplication>,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -331,7 +559,11 @@ pub enum ServerFrame {
 
 #[cfg(test)]
 mod tests {
-    use super::RunId;
+    use super::{
+        ActiveWork, ActiveWorkClose, CandidateApplication, CandidateRevision, ChangedPath,
+        ChangedPathStatus, Command, ContinuationContext, ContinuationSummary, RunId,
+        ServiceInstance, ServiceLifecycle, ServiceOwnership,
+    };
 
     #[test]
     fn external_run_ids_reject_empty_or_invalid_values() {
@@ -340,5 +572,170 @@ mod tests {
         }
         assert!(RunId::parse("a".repeat(161)).is_err());
         assert!(RunId::parse("run-123_4".into()).is_ok());
+    }
+
+    #[test]
+    fn candidate_revisions_require_a_full_commit_sha() {
+        assert!(CandidateRevision::parse("a".repeat(39)).is_err());
+        assert!(CandidateRevision::parse("g".repeat(40)).is_err());
+        assert!(CandidateRevision::parse("A".repeat(64)).is_ok());
+        assert!(serde_json::from_str::<CandidateRevision>("\"short\"").is_err());
+    }
+
+    #[test]
+    fn lifecycle_distinguishes_owned_and_attached_readiness() {
+        for ownership in [ServiceOwnership::Owned, ServiceOwnership::Attached] {
+            let lifecycle = ServiceLifecycle::Ready {
+                instance: ServiceInstance {
+                    instance_id: "instance-1".into(),
+                    endpoint: "http://127.0.0.1:4379".into(),
+                    ownership,
+                },
+            };
+            let encoded = match serde_json::to_string(&lifecycle) {
+                Ok(encoded) => encoded,
+                Err(error) => panic!("lifecycle serialization failed: {error}"),
+            };
+            assert!(encoded.contains("instance-1"));
+            let decoded = match serde_json::from_str::<ServiceLifecycle>(&encoded) {
+                Ok(decoded) => decoded,
+                Err(error) => panic!("lifecycle deserialization failed: {error}"),
+            };
+            assert_eq!(decoded, lifecycle);
+        }
+        assert_eq!(
+            serde_json::to_string(&ActiveWorkClose::CancelAndQuit).unwrap_or_default(),
+            "\"cancel_and_quit\""
+        );
+        assert!(!ActiveWork::default().is_active());
+        assert!(
+            ActiveWork {
+                queued: 0,
+                running: 1,
+                cancelling: 0
+            }
+            .is_active()
+        );
+    }
+
+    #[test]
+    fn application_outcomes_stay_distinguishable_and_typed() {
+        let candidate = match CandidateRevision::parse("c".repeat(40)) {
+            Ok(candidate) => candidate,
+            Err(error) => panic!("fixture revision invalid: {error}"),
+        };
+        let outcomes = [
+            CandidateApplication::Applied {
+                revision: candidate.clone(),
+                branch: "main".into(),
+            },
+            CandidateApplication::DirtyTarget {
+                paths: vec!["src/main.rs".into()],
+            },
+            CandidateApplication::StaleTarget {
+                expected_head: "a".repeat(40),
+                actual_head: "b".repeat(40),
+            },
+            CandidateApplication::Conflict {
+                reason: "overlapping edits".into(),
+            },
+        ];
+        let mut tags = Vec::new();
+        for outcome in outcomes {
+            let encoded = match serde_json::to_string(&outcome) {
+                Ok(encoded) => encoded,
+                Err(error) => panic!("application outcome serialization failed: {error}"),
+            };
+            let decoded = match serde_json::from_str::<CandidateApplication>(&encoded) {
+                Ok(decoded) => decoded,
+                Err(error) => panic!("application outcome deserialization failed: {error}"),
+            };
+            assert_eq!(decoded, outcome);
+            tags.push(encoded);
+        }
+        assert_ne!(tags[0], tags[1]);
+        assert_ne!(tags[1], tags[2]);
+    }
+
+    #[test]
+    fn changed_paths_carry_rename_and_binary_notices() {
+        let path = ChangedPath {
+            path: "new name.rs".into(),
+            status: ChangedPathStatus::Renamed {
+                from: "old name.rs".into(),
+            },
+            binary: true,
+        };
+        let encoded = match serde_json::to_string(&path) {
+            Ok(encoded) => encoded,
+            Err(error) => panic!("changed path serialization failed: {error}"),
+        };
+        assert!(encoded.contains("old name.rs"));
+        assert!(encoded.contains("\"binary\":true"));
+        let decoded = match serde_json::from_str::<ChangedPath>(&encoded) {
+            Ok(decoded) => decoded,
+            Err(error) => panic!("changed path deserialization failed: {error}"),
+        };
+        assert_eq!(decoded, path);
+    }
+
+    #[test]
+    fn continuation_context_exposes_truncation_and_fresh_session() {
+        let summary = ContinuationSummary {
+            fresh_native_session: true,
+            included_messages: 80,
+            included_bytes: 64 * 1024,
+            truncated: true,
+            older_history: true,
+        };
+        let encoded = match serde_json::to_string(&summary) {
+            Ok(encoded) => encoded,
+            Err(error) => panic!("continuation summary serialization failed: {error}"),
+        };
+        assert!(encoded.contains("\"fresh_native_session\":true"));
+        let context = ContinuationContext {
+            conversation_id: "thread-1".into(),
+            current_request: "Continue the repair".into(),
+            selected_base: Some("d".repeat(40)),
+            fresh_native_session: true,
+            messages: Vec::new(),
+            truncated: true,
+            older_history: true,
+        };
+        let encoded = match serde_json::to_string(&context) {
+            Ok(encoded) => encoded,
+            Err(error) => panic!("continuation context serialization failed: {error}"),
+        };
+        let decoded = match serde_json::from_str::<ContinuationContext>(&encoded) {
+            Ok(decoded) => decoded,
+            Err(error) => panic!("continuation context deserialization failed: {error}"),
+        };
+        assert_eq!(decoded, context);
+    }
+
+    #[test]
+    fn human_commands_round_trip_with_typed_candidate_binding() {
+        let candidate = match CandidateRevision::parse("e".repeat(40)) {
+            Ok(candidate) => candidate,
+            Err(error) => panic!("fixture revision invalid: {error}"),
+        };
+        let command = Command::ApplyCandidate {
+            task_id: "task-1".into(),
+            candidate_revision: candidate.clone(),
+            expected_branch: "main".into(),
+            expected_head: "f".repeat(40),
+        };
+        let encoded = match serde_json::to_string(&command) {
+            Ok(encoded) => encoded,
+            Err(error) => panic!("apply command serialization failed: {error}"),
+        };
+        assert!(encoded.contains("\"apply_candidate\""));
+        let decoded = match serde_json::from_str::<Command>(&encoded) {
+            Ok(Command::ApplyCandidate {
+                candidate_revision, ..
+            }) => candidate_revision,
+            _ => panic!("apply command did not round trip"),
+        };
+        assert_eq!(decoded, candidate);
     }
 }

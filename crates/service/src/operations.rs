@@ -192,6 +192,23 @@ fn add_message(
     Ok(())
 }
 
+fn record_conversation(snapshot: &mut Snapshot, task: &TaskRecord) {
+    if let Some(conversation) = snapshot
+        .conversations
+        .iter_mut()
+        .find(|conversation| conversation.id == task.thread_id)
+    {
+        conversation.run_task_ids.push(task.id.clone());
+        return;
+    }
+    snapshot.conversations.push(ConversationRecord {
+        id: task.thread_id.clone(),
+        project_path: task.spec.project_path.clone(),
+        run_task_ids: vec![task.id.clone()],
+        created_sequence: task.created_sequence,
+    });
+}
+
 pub(crate) fn mutate(
     database: &Connection,
     snapshot: &mut Snapshot,
@@ -262,6 +279,7 @@ pub(crate) fn mutate(
                 worktree_path: None,
                 revision: None,
                 base_revision: None,
+                continuation: None,
                 created_sequence: snapshot.sequence,
             };
             let token = new_id() + &new_id();
@@ -272,6 +290,7 @@ pub(crate) fn mutate(
                 )
                 .map_err(|error| error.to_string())?;
             snapshot.tasks.push(task.clone());
+            record_conversation(snapshot, &task);
             add_message(
                 database,
                 snapshot,

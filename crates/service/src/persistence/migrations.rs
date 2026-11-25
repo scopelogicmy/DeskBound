@@ -5,9 +5,16 @@ use std::collections::HashMap;
 
 pub(super) fn apply(database: &Connection) -> Result<(), Failure> {
     let version: u32 = database.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-    if version >= 1 {
-        return Ok(());
+    if version < 1 {
+        migrate_run_attribution(database)?;
     }
+    if version < 2 {
+        migrate_conversations_and_application_intents(database)?;
+    }
+    Ok(())
+}
+
+fn migrate_run_attribution(database: &Connection) -> Result<(), Failure> {
     let transaction = database.unchecked_transaction()?;
     let has_run_id: bool = transaction.query_row(
         "SELECT EXISTS(SELECT 1 FROM pragma_table_info('messages') WHERE name='run_id')",
@@ -82,6 +89,70 @@ pub(super) fn apply(database: &Connection) -> Result<(), Failure> {
         return Err("Messages lack an owning run during migration".into());
     }
     transaction.execute_batch("PRAGMA user_version=1")?;
+    transaction.commit()?;
+    Ok(())
+}
+
+fn migrate_conversations_and_application_intents(database: &Connection) -> Result<(), Failure> {
+    let transaction = database.unchecked_transaction()?;
+    transaction.execute_batch(
+        "CREATE TABLE IF NOT EXISTS application_intents(
+            id TEXT PRIMARY KEY,
+            task_id TEXT NOT NULL,
+            repository TEXT NOT NULL,
+            target_branch TEXT NOT NULL,
+            expected_head TEXT NOT NULL,
+            candidate_revision TEXT NOT NULL,
+            state TEXT NOT NULL,
+            applied_revision TEXT,
+            created_sequence INTEGER NOT NULL
+        );",
+    )?;
+    let raw: String =
+        transaction.query_row("SELECT json FROM state WHERE id=1", [], |row| row.get(0))?;
+    let mut state: Value = serde_json::from_str(&raw)?;
+    if state.get("conversations").is_none() {
+        let tasks = state["tasks"].as_array().ok_or("State task list missing")?;
+        let mut conversations: Vec<deskbound_protocol::application::ConversationRecord> =
+            Vec::new();
+        let mut indices = HashMap::new();
+        for task in tasks {
+            let thread_id = task["thread_id"]
+                .as_str()
+                .ok_or("Task thread identity missing")?;
+            let task_id = task["id"].as_str().ok_or("Task ID missing")?;
+            let index = match indices.get(thread_id) {
+                Some(index) => *index,
+                None => {
+                    let index = conversations.len();
+                    indices.insert(thread_id.to_owned(), index);
+                    conversations.push(deskbound_protocol::application::ConversationRecord {
+                        id: thread_id.to_owned(),
+                        project_path: task["spec"]["project_path"]
+                            .as_str()
+                            .unwrap_or_default()
+                            .to_owned(),
+                        run_task_ids: Vec::new(),
+                        created_sequence: task["created_sequence"].as_u64().unwrap_or(0),
+                    });
+                    index
+                }
+            };
+            conversations[index].run_task_ids.push(task_id.to_owned());
+        }
+        conversations.sort_by(|left, right| {
+            left.created_sequence
+                .cmp(&right.created_sequence)
+                .then_with(|| left.id.cmp(&right.id))
+        });
+        state["conversations"] = serde_json::to_value(conversations)?;
+    }
+    serde_json::from_value::<deskbound_protocol::application::Snapshot>(state.clone())?;
+    transaction.execute(
+        "UPDATE state SET json=?1 WHERE id=1",
+        [serde_json::to_string(&state)?],
+    )?;
+    transaction.execute_batch("PRAGMA user_version=2")?;
     transaction.commit()?;
     Ok(())
 }
