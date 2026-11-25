@@ -265,12 +265,8 @@ enum RepositoryLockFailure {
 }
 
 fn lock_repository(project: &Path) -> Result<RepositoryLock, RepositoryLockFailure> {
-    let git_directory = project.join(".git");
-    if !git_directory.is_dir() {
-        return Err(RepositoryLockFailure::Unavailable(
-            "Target repository has no .git directory".into(),
-        ));
-    }
+    let git_directory = git_common_directory(project)
+        .map_err(|error| RepositoryLockFailure::Unavailable(error.to_string()))?;
     let file = std::fs::OpenOptions::new()
         .create(true)
         .truncate(false)

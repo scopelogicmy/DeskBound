@@ -6,14 +6,9 @@ use deskbound_protocol::application::{
     CandidateChanges, CandidateDiff, ChangedPath, ChangedPathStatus, MAXIMUM_CANDIDATE_PATHS,
     MAXIMUM_DIFF_PAGE_BYTES, TaskRecord,
 };
-use std::{
-    collections::HashSet,
-    io::Read,
-    path::Path,
-    process::{Command, Stdio},
-};
+use std::{collections::HashSet, path::Path, process::Command};
 
-const MAXIMUM_DIFF_INSPECTION_BYTES: usize = 4 * 1024 * 1024;
+const MAXIMUM_DIFF_FILE_BYTES: u64 = 256 * 1024 * 1024;
 
 pub(crate) fn inspect(
     task: &TaskRecord,
@@ -56,121 +51,148 @@ pub(crate) fn diff(task: &TaskRecord, offset: u64, limit: usize) -> Result<Candi
     let identity = candidate_identity(task)?;
     let worktree = recorded_worktree(task)?;
     let request_id = crate::new_id();
-    match read_bounded_diff(
+    let file = TempDiff::create(
         worktree,
         &identity.base_revision,
         identity.candidate_revision.as_str(),
-    )? {
-        BoundedDiff::Oversized => Ok(CandidateDiff {
+    )?;
+    let total_bytes = file.size()?;
+    if total_bytes > MAXIMUM_DIFF_FILE_BYTES {
+        return Ok(CandidateDiff {
             request_id,
             identity,
             offset,
             next_offset: None,
-            total_bytes: 0,
+            total_bytes,
             text: String::new(),
             unavailable: Some(format!(
-                "Candidate diff exceeds the {MAXIMUM_DIFF_INSPECTION_BYTES} byte inspection limit"
+                "Candidate diff exceeds the {MAXIMUM_DIFF_FILE_BYTES} byte inspection limit"
             )),
-        }),
-        BoundedDiff::Complete(bytes) => {
-            let text = match String::from_utf8(bytes) {
-                Ok(text) => text,
-                Err(_) => {
-                    return Ok(CandidateDiff {
-                        request_id,
-                        identity,
-                        offset,
-                        next_offset: None,
-                        total_bytes: 0,
-                        text: String::new(),
-                        unavailable: Some("Candidate diff is not valid UTF-8".into()),
-                    });
-                }
-            };
-            let total_bytes = text.len() as u64;
-            let (start, end) = page_bounds(&text, offset, page_limit)?;
-            let next_offset = (end < text.len()).then_some(end as u64);
+        });
+    }
+    match file.page(offset, page_limit) {
+        Ok(text) => {
+            let next_offset = offset
+                .checked_add(text.len() as u64)
+                .filter(|next| *next < total_bytes);
             Ok(CandidateDiff {
                 request_id,
                 identity,
                 offset,
                 next_offset,
                 total_bytes,
-                text: text
-                    .get(start..end)
-                    .ok_or("Invalid candidate diff cursor")?
-                    .to_owned(),
+                text,
                 unavailable: None,
             })
         }
+        Err(DiffPageError::InvalidCursor) => Err("Invalid candidate diff cursor".into()),
+        Err(DiffPageError::Encoded) => Ok(CandidateDiff {
+            request_id,
+            identity,
+            offset,
+            next_offset: None,
+            total_bytes,
+            text: String::new(),
+            unavailable: Some("Candidate diff is not valid UTF-8".into()),
+        }),
     }
 }
 
-enum BoundedDiff {
-    Complete(Vec<u8>),
-    Oversized,
+struct TempDiff {
+    path: std::path::PathBuf,
 }
 
-fn read_bounded_diff(directory: &Path, base: &str, candidate: &str) -> Result<BoundedDiff, String> {
-    let mut child = Command::new("git")
-        .args([
-            "-c",
-            "core.quotePath=false",
-            "diff",
-            "--no-color",
-            "--no-ext-diff",
-            "--find-renames",
-            base,
-            candidate,
-        ])
-        .current_dir(directory)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|error| error.to_string())?;
-    let stdout = child
-        .stdout
-        .take()
-        .ok_or("Candidate diff output is unavailable")?;
-    let mut reader = stdout.take(MAXIMUM_DIFF_INSPECTION_BYTES as u64 + 1);
-    let mut bytes = Vec::new();
-    reader
-        .read_to_end(&mut bytes)
-        .map_err(|error| error.to_string())?;
-    if bytes.len() > MAXIMUM_DIFF_INSPECTION_BYTES {
-        let _ = child.kill();
-        let _ = child.wait();
-        return Ok(BoundedDiff::Oversized);
+impl TempDiff {
+    fn create(directory: &Path, base: &str, candidate: &str) -> Result<Self, String> {
+        let path = std::env::temp_dir().join(format!("deskbound-diff-{}.patch", crate::new_id()));
+        let file = {
+            let mut options = std::fs::OpenOptions::new();
+            options.create_new(true).write(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                options.mode(0o600);
+            }
+            options.open(&path).map_err(|error| error.to_string())?
+        };
+        let guard = Self { path };
+        drop(file);
+        let output_argument = format!("--output={}", guard.path.display());
+        let output = Command::new("git")
+            .args([
+                "-c",
+                "core.quotePath=false",
+                "diff",
+                "--no-color",
+                "--no-ext-diff",
+                "--find-renames",
+                &output_argument,
+                base,
+                candidate,
+            ])
+            .current_dir(directory)
+            .output()
+            .map_err(|error| error.to_string())?;
+        if !output.status.success() {
+            return Err(String::from_utf8_lossy(&output.stderr).trim().to_owned());
+        }
+        Ok(guard)
     }
-    let output = child
-        .wait_with_output()
-        .map_err(|error| error.to_string())?;
-    if !output.status.success() {
-        return Err(String::from_utf8_lossy(&output.stderr).trim().to_owned());
+
+    fn size(&self) -> Result<u64, String> {
+        std::fs::metadata(&self.path)
+            .map(|metadata| metadata.len())
+            .map_err(|error| error.to_string())
     }
-    Ok(BoundedDiff::Complete(bytes))
+
+    fn page(&self, offset: u64, limit: usize) -> Result<String, DiffPageError> {
+        use std::io::{Read, Seek, SeekFrom};
+        let total = self.size().map_err(|_| DiffPageError::InvalidCursor)?;
+        if offset > total {
+            return Err(DiffPageError::InvalidCursor);
+        }
+        let mut file = std::fs::File::open(&self.path).map_err(|_| DiffPageError::InvalidCursor)?;
+        if offset < total {
+            file.seek(SeekFrom::Start(offset))
+                .map_err(|_| DiffPageError::InvalidCursor)?;
+            let mut current = [0_u8; 1];
+            file.read_exact(&mut current)
+                .map_err(|_| DiffPageError::InvalidCursor)?;
+            if current[0] & 0xc0 == 0x80 {
+                return Err(DiffPageError::InvalidCursor);
+            }
+        }
+        file.seek(SeekFrom::Start(offset))
+            .map_err(|_| DiffPageError::InvalidCursor)?;
+        let mut bytes = vec![0_u8; limit];
+        let read = file
+            .read(&mut bytes)
+            .map_err(|_| DiffPageError::InvalidCursor)?;
+        bytes.truncate(read);
+        let end = match std::str::from_utf8(&bytes) {
+            Ok(_) => bytes.len(),
+            Err(error) if error.error_len().is_none() => error.valid_up_to(),
+            Err(error) if error.valid_up_to() == 0 && !bytes.is_empty() => {
+                return Err(DiffPageError::Encoded);
+            }
+            Err(error) => error.valid_up_to(),
+        };
+        if end == 0 && offset < total {
+            return Err(DiffPageError::InvalidCursor);
+        }
+        String::from_utf8(bytes[..end].to_vec()).map_err(|_| DiffPageError::Encoded)
+    }
 }
 
-fn page_bounds(text: &str, offset: u64, limit: usize) -> Result<(usize, usize), String> {
-    let total_bytes = text.len() as u64;
-    if offset > total_bytes {
-        return Err("Invalid candidate diff cursor".into());
+impl Drop for TempDiff {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
     }
-    let start = offset as usize;
-    if !text.is_char_boundary(start) {
-        return Err("Invalid candidate diff cursor".into());
-    }
-    if start == text.len() {
-        return Ok((start, start));
-    }
-    let mut end = start.saturating_add(limit).min(text.len());
-    while end > start && !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    if end == start {
-        return Err("Candidate diff page limit is too small for the next UTF-8 character".into());
-    }
-    Ok((start, end))
+}
+
+enum DiffPageError {
+    InvalidCursor,
+    Encoded,
 }
 
 fn changed_paths(
@@ -500,10 +522,14 @@ mod tests {
         )?;
         let task = fixture_task(&repository, &base, Some(&candidate))?;
         let page = diff(&task, 0, MAXIMUM_DIFF_PAGE_BYTES)?;
-        assert!(page.unavailable.is_some());
-        assert_eq!(page.total_bytes, 0);
-        assert!(page.text.is_empty());
-        assert_eq!(page.next_offset, None);
+        assert!(page.unavailable.is_none());
+        assert!(page.total_bytes > 4 * 1024 * 1024);
+        assert_eq!(page.text.len(), MAXIMUM_DIFF_PAGE_BYTES);
+        assert_eq!(page.next_offset, Some(MAXIMUM_DIFF_PAGE_BYTES as u64));
+        let tail = diff(&task, page.total_bytes - 16, MAXIMUM_DIFF_PAGE_BYTES)?;
+        assert!(tail.unavailable.is_none());
+        assert_eq!(tail.next_offset, None);
+        assert!(!tail.text.is_empty());
         Ok(())
     }
 
