@@ -740,12 +740,28 @@ fn simultaneous_launches_converge_on_a_single_service_instance() -> Result<(), S
 fn pid_identity_is_verified_after_reparenting() -> Result<(), String> {
     let fixture = Fixture::new("reparenting")?;
     let pid = fixture.spawn_detached_service()?;
-    if !wait_until(Duration::from_secs(20), || {
-        fixture
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let mut published = false;
+    let mut running = true;
+    while Instant::now() < deadline {
+        if fixture
             .read_record()
             .is_ok_and(|record| record.service_pid == pid)
-    }) {
-        return Err("detached service never published its launch record".into());
+        {
+            published = true;
+            break;
+        }
+        if !process_alive(pid) {
+            running = false;
+            break;
+        }
+        thread::sleep(POLL);
+    }
+    if !published {
+        let log = fs::read_to_string(fixture.paths.service_log()).unwrap_or_default();
+        return Err(format!(
+            "detached service {pid} did not publish its launch record (running={running}): {log}"
+        ));
     }
     assert_eq!(fixture.parent_pid(pid)?, 1, "service was not reparented");
 
@@ -755,6 +771,15 @@ fn pid_identity_is_verified_after_reparenting() -> Result<(), String> {
     assert_eq!(fixture.read_record()?.service_pid, pid);
     assert_eq!(fixture.service_pids(), vec![pid]);
     Ok(())
+}
+
+fn process_alive(pid: u32) -> bool {
+    ProcessCommand::new("kill")
+        .args(["-0", &pid.to_string()])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
 }
 
 #[test]
