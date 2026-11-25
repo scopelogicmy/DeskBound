@@ -504,6 +504,12 @@ fn validate_plan(snapshot: &Snapshot, plan: DeliveryPlan) -> Result<ValidatedDel
         if agent.role != binding.role {
             return Err("Delivery binding agent has the wrong role".into());
         }
+        if agent.runtime == RuntimeKind::Codex {
+            return Err(
+                "Codex delivery roles are unavailable until live permission enforcement is verified; use the simulated runtime"
+                    .into(),
+            );
+        }
         bindings.push(ValidatedDeliveryRoleBinding {
             role: binding.role,
             agent_id: binding.agent_id.clone(),

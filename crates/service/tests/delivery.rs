@@ -1557,3 +1557,45 @@ fn restart_during_integration_fails_the_delivery_conservatively() {
         delivery.state
     );
 }
+
+#[test]
+fn codex_delivery_roles_are_rejected_until_live_enforcement_is_proven() {
+    let directory = ok(TemporaryDirectory::new("delivery-codex"), "directory");
+    let repository = ok(Repository::create("delivery-codex-repo"), "repository");
+    let service = ok(Service::open(&directory.path, TOKEN.into()), "service");
+    let (_delivery, planner, planner_token) = start_delivery(&service, &repository);
+    let snapshot = ok(service.snapshot(), "snapshot");
+    let mut builder = ok(
+        snapshot
+            .agents
+            .into_iter()
+            .find(|agent| agent.id == "builder")
+            .ok_or_else(|| "builder profile is missing".to_string()),
+        "builder profile",
+    );
+    builder.runtime = RuntimeKind::Codex;
+    ok(
+        admin(
+            &service,
+            Command::ConfigureAgent {
+                configuration: builder,
+            },
+        ),
+        "configure Codex builder",
+    );
+    let error = match dispatch(
+        &service,
+        &planner_token,
+        Command::SubmitDeliveryPlan {
+            planner_task_id: planner.id.clone(),
+            plan: valid_plan(),
+        },
+    ) {
+        Ok(_) => panic!("Codex delivery plan was accepted"),
+        Err(error) => error,
+    };
+    assert!(
+        error.contains("Codex delivery roles are unavailable"),
+        "unexpected error: {error}"
+    );
+}
