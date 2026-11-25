@@ -8,8 +8,6 @@ use deskbound_protocol::{
 use std::collections::HashSet;
 use std::time::Duration;
 
-const ARRIVAL_SECONDS: f32 = 0.38;
-const DEPARTURE_SECONDS: f32 = 0.32;
 const TERMINAL_RETENTION: Duration = Duration::from_secs(2);
 
 #[derive(Component)]
@@ -49,7 +47,7 @@ fn queue_position(task: &TaskRecord, tasks: &[&TaskRecord]) -> usize {
         .iter()
         .filter(|candidate| {
             candidate.configuration.role == task.configuration.role
-                && candidate.state.desk().is_none()
+                && candidate.state == TaskState::Queued
                 && candidate.created_sequence < task.created_sequence
         })
         .count()
@@ -70,8 +68,11 @@ fn target_for(task: &TaskRecord, tasks: &[&TaskRecord]) -> Vec3 {
     }
 }
 
-pub(crate) fn setup(mut commands: Commands) {
+pub(crate) fn setup(mut commands: Commands, office: Res<Office>) {
     commands.spawn((Camera2d, Msaa::Off));
+    if office.list_only {
+        return;
+    }
     for role in 0..4 {
         commands.spawn((
             Sprite::from_color(Color::srgb(0.75, 0.78, 0.66), Vec2::new(320., 210.)),
@@ -96,6 +97,9 @@ pub(crate) fn synchronize(
     office: Res<Office>,
     mut workers: Query<(Entity, &mut Worker, &mut Sprite, &mut Transform)>,
 ) {
+    if office.list_only {
+        return;
+    }
     let tasks: Vec<_> = office.snapshot.tasks.iter().collect();
     let mut represented = HashSet::new();
     for (entity, mut worker, mut sprite, transform) in &mut workers {
@@ -129,9 +133,6 @@ pub(crate) fn synchronize(
             commands.entity(entity).despawn();
             continue;
         }
-        if worker.phase == WorkerPhase::Departing && worker.elapsed >= DEPARTURE_SECONDS {
-            commands.entity(entity).despawn();
-        }
     }
     for task in tasks
         .iter()
@@ -163,17 +164,6 @@ pub(crate) fn synchronize(
                     Transform::from_xyz(0., 20., 1.),
                 ));
             });
-    }
-    let current_ids: HashSet<_> = office
-        .snapshot
-        .tasks
-        .iter()
-        .map(|task| task.id.as_str())
-        .collect();
-    for (entity, worker, _, _) in &workers {
-        if !current_ids.contains(worker.id.as_str()) {
-            commands.entity(entity).despawn();
-        }
     }
 }
 
@@ -207,7 +197,7 @@ pub(crate) fn animate_workers(
     for (mut worker, mut transform) in &mut workers {
         if office.reduced_motion {
             if worker.phase == WorkerPhase::Departing {
-                worker.elapsed = DEPARTURE_SECONDS;
+                worker.elapsed = TERMINAL_RETENTION.as_secs_f32();
             }
             transform.translation = worker.target;
             continue;
@@ -220,9 +210,7 @@ pub(crate) fn animate_workers(
         let distance = delta.length();
         transform.translation +=
             delta.normalize_or_zero() * (time.delta_secs() * 240.).min(distance);
-        if worker.phase == WorkerPhase::Arriving
-            && (distance < 2. || worker.elapsed >= ARRIVAL_SECONDS)
-        {
+        if worker.phase == WorkerPhase::Arriving && distance < 2. {
             worker.phase = WorkerPhase::Seated;
         }
     }
@@ -236,6 +224,9 @@ pub(crate) fn select_worker(
     mut contexts: EguiContexts,
     mut office: ResMut<Office>,
 ) {
+    if office.list_only {
+        return;
+    }
     if let (Ok(_window), Ok((camera, camera_transform)), Some(context)) =
         (windows.single(), camera.single(), contexts.try_ctx_mut())
     {
@@ -318,11 +309,18 @@ pub(crate) fn select_worker(
                 })
                 .map(|parent| format!("\n↳ {}", parent.configuration.name))
                 .unwrap_or_default();
-            let blocker = if task.state == TaskState::Queued && !task.spec.dependencies.is_empty() {
-                format!(
-                    "\nBlocked by {} prerequisite(s)",
-                    task.spec.dependencies.len()
-                )
+            let unfinished_dependencies = task
+                .spec
+                .dependencies
+                .iter()
+                .filter(|dependency| {
+                    !office.snapshot.tasks.iter().any(|candidate| {
+                        &candidate.id == *dependency && candidate.state == TaskState::Completed
+                    })
+                })
+                .count();
+            let blocker = if task.state == TaskState::Queued && unfinished_dependencies > 0 {
+                format!("\nBlocked by {unfinished_dependencies} prerequisite(s)")
             } else {
                 String::new()
             };
@@ -410,7 +408,8 @@ mod tests {
         let first = task("first", 1, TaskState::Queued);
         let second = task("second", 2, TaskState::Queued);
         let third = task("third", 3, TaskState::Queued);
-        let tasks = [&first, &second, &third];
+        let finished = task("finished", 0, TaskState::Completed);
+        let tasks = [&finished, &first, &second, &third];
         assert_eq!(
             [
                 queue_position(&first, &tasks),

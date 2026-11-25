@@ -32,6 +32,7 @@ struct Office {
     selected_task: Option<String>,
     selected_agent: String,
     reduced_motion: bool,
+    list_only: bool,
     started: Instant,
     benchmark: Option<Duration>,
     messages: Vec<ThreadMessage>,
@@ -99,6 +100,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             selected_task: None,
             selected_agent: "builder".into(),
             reduced_motion: args.iter().any(|arg| arg == "--idle"),
+            list_only: args.iter().any(|arg| arg == "--list-only"),
             started: Instant::now(),
             benchmark,
             messages: Vec::new(),
@@ -205,11 +207,12 @@ fn receive_updates(
         .tasks
         .iter()
         .any(|task| task.state.desk().is_some());
-    settings.focused_mode = UpdateMode::reactive_low_power(if office.reduced_motion || !active {
-        Duration::from_millis(250)
-    } else {
-        Duration::from_millis(33)
-    });
+    settings.focused_mode =
+        UpdateMode::reactive_low_power(if office.reduced_motion || office.list_only || !active {
+            Duration::from_millis(250)
+        } else {
+            Duration::from_millis(33)
+        });
 }
 
 fn benchmark_exit(office: Res<Office>, mut exit: EventWriter<AppExit>) {
