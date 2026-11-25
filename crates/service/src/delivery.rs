@@ -178,6 +178,48 @@ pub(crate) fn mutate(
     }
 }
 
+pub(crate) fn reconcile(service: &Arc<Service>, admin: &str) -> Result<(), String> {
+    let database = open_database(&service.data_dir)?;
+    let claimed: Vec<(String, String)> = {
+        let mut statement = database
+            .prepare("SELECT id,planner_task_id FROM delivery_effects WHERE state='running'")
+            .map_err(|error| error.to_string())?;
+        statement
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .map_err(|error| error.to_string())?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|error| error.to_string())?
+    };
+    for (id, _) in &claimed {
+        database
+            .execute(
+                "UPDATE delivery_effects SET state='interrupted' WHERE id=?1 AND state='running'",
+                [id],
+            )
+            .map_err(|error| error.to_string())?;
+    }
+    for (_, planner_task_id) in claimed {
+        let snapshot = service.snapshot()?;
+        let integrating = snapshot.deliveries.iter().any(|delivery| {
+            delivery.planner_task_id == planner_task_id
+                && matches!(delivery.state, DeliveryState::Integrating { .. })
+        });
+        if integrating {
+            let _ = service.dispatch(
+                admin,
+                Request {
+                    command_id: new_id(),
+                    command: Command::FailDelivery {
+                        planner_task_id,
+                        reason: "Delivery integration was interrupted by a service restart; the candidate was not accepted".into(),
+                    },
+                },
+            );
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn run_pending(service: &Arc<Service>, admin: &str) -> Result<(), String> {
     let Some(effect) = claim_delivery_effect(&service.data_dir)? else {
         return Ok(());

@@ -271,8 +271,9 @@ impl Service {
         Ok(response)
     }
 
-    fn recover(&self) -> Result<(), Failure> {
+    fn recover(self: &Arc<Self>) -> Result<(), Failure> {
         verification::reconcile(&self.data_dir)?;
+        delivery::reconcile(self, &self.admin_token)?;
         self.database.recover().map_err(|error| error.to_string())?;
         Ok(())
     }

@@ -1521,3 +1521,39 @@ fn cancellation_marks_the_delivery_and_stops_sibling_builders() {
         TaskState::Cancelling { .. } | TaskState::Cancelled
     ));
 }
+
+#[test]
+fn restart_during_integration_fails_the_delivery_conservatively() {
+    let directory = ok(TemporaryDirectory::new("delivery-restart"), "directory");
+    let repository = ok(Repository::create("delivery-restart-repo"), "repository");
+    let service = ok(Service::open(&directory.path, TOKEN.into()), "service");
+    let candidate = ok(
+        repository.commit("candidate.txt", "candidate"),
+        "candidate commit",
+    );
+    let (_delivery, planner, _, _) = integrating(&service, &repository, &candidate);
+    {
+        let database = ok(
+            Connection::open(directory.path.join("deskbound.sqlite")),
+            "database",
+        );
+        ok(
+            database.execute(
+                "UPDATE delivery_effects SET state='running' WHERE planner_task_id=?1",
+                [&planner.id],
+            ),
+            "mark integration effect running",
+        );
+    }
+    drop(service);
+    let reopened = ok(
+        Service::open(&directory.path, TOKEN.into()),
+        "reopened service",
+    );
+    let delivery = snapshot_delivery(&reopened, &planner.id);
+    assert!(
+        matches!(&delivery.state, DeliveryState::Failed { reason } if reason.contains("interrupted")),
+        "restart did not fail the interrupted integration: {:?}",
+        delivery.state
+    );
+}
