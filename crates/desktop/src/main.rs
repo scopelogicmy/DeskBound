@@ -52,6 +52,7 @@ struct Office {
     last_refresh: Instant,
     status: String,
     follow_live: bool,
+    output_viewer: ui::output::OutputViewer,
 }
 
 impl Office {
@@ -120,6 +121,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             last_refresh: Instant::now(),
             status: String::new(),
             follow_live: true,
+            output_viewer: ui::output::OutputViewer::default(),
         })
         .insert_resource(WinitSettings {
             focused_mode: UpdateMode::reactive_low_power(Duration::from_millis(33)),
@@ -177,6 +179,27 @@ fn receive_updates(
                     office.messages = messages;
                     office.has_more = has_more;
                 }
+            }
+            Ok(Response::MessageOutput {
+                message_id,
+                run_id,
+                offset,
+                next_offset,
+                total_bytes,
+                text,
+            }) => {
+                let selected_run = office.task().map(|task| task.run_id.clone());
+                office.output_viewer.accept_page(
+                    selected_run,
+                    ui::output::OutputPage {
+                        message_id,
+                        run_id,
+                        offset,
+                        next_offset,
+                        total_bytes,
+                        text,
+                    },
+                );
             }
             Ok(Response::Documents { paths }) => office.documents = paths,
             Ok(Response::Document { document }) => office.document = Some(document),

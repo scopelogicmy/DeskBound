@@ -195,6 +195,7 @@ fn select_task(
         .selectable_label(selected, format!("{} · {:?}", task.spec.title, task.state))
         .clicked()
     {
+        office.output_viewer.close();
         office.selected_task = Some(task.id.clone());
         office.messages.clear();
         office.tab = 0;
@@ -211,6 +212,7 @@ fn thread(ui: &mut egui::Ui, office: &mut Office, network: &Network) {
     ui.label(format!("{:?}", task.state));
     if let Some(parent) = &task.spec.parent_task_id {
         if ui.button("Go to parent").clicked() {
+            office.output_viewer.close();
             office.selected_task = Some(parent.clone());
             office.messages.clear();
         }
@@ -220,6 +222,31 @@ fn thread(ui: &mut egui::Ui, office: &mut Office, network: &Network) {
     }
     if let Some(revision) = &task.revision {
         ui.label(format!("Revision: {revision}"));
+    }
+    ui.label(format!("Run: {}", task.run_id.as_str()));
+    ui.label(format!(
+        "Frozen configuration revision: {}",
+        task.configuration_revision
+    ));
+    match &task.configuration_provenance {
+        Some(provenance) => {
+            ui.collapsing("Captured configuration provenance", |ui| {
+                ui.label(format!("Adapter: {}", provenance.adapter_version));
+                for source in &provenance.sources {
+                    ui.label(format!(
+                        "{} · {:?} · {:?}",
+                        source.path, source.kind, source.scope
+                    ));
+                    ui.label(format!("SHA: {}", source.hash));
+                }
+                for limitation in &provenance.limitations {
+                    ui.label(format!("Limitation: {limitation}"));
+                }
+            });
+        }
+        None => {
+            ui.label("Configuration provenance was not captured for this run.");
+        }
     }
     ui.horizontal(|ui| {
         if ui.button("Cancel task").clicked() {
@@ -265,12 +292,82 @@ fn thread(ui: &mut egui::Ui, office: &mut Office, network: &Network) {
         .id_salt(&task.thread_id)
         .max_height(350.)
         .show(ui, |ui| {
-            for message in &office.messages {
+            for message in office.messages.clone() {
                 ui.label(format!("{:?}", message.kind));
                 ui.add(egui::Label::new(&message.text).selectable(true));
+                if let Some(output) = message.output {
+                    ui.label(format!(
+                        "Preview truncated · {} bytes recorded",
+                        output.total_bytes
+                    ));
+                    if ui
+                        .button(format!("View recorded output · {}", message.id))
+                        .clicked()
+                    {
+                        office
+                            .output_viewer
+                            .open(message.id.clone(), message.run_id.clone(), 0);
+                        send(
+                            network,
+                            office,
+                            Command::ReadMessageOutput {
+                                message_id: message.id,
+                                offset: 0,
+                                limit: 65_536,
+                            },
+                        );
+                    }
+                }
                 ui.separator();
             }
         });
+    if office.output_viewer.open {
+        egui::Window::new("Recorded output")
+            .collapsible(false)
+            .show(ui.ctx(), |ui| {
+                if ui.button("Close output").clicked() {
+                    office.output_viewer.close();
+                }
+                if office.output_viewer.is_pending() {
+                    ui.label("Loading one bounded page…");
+                }
+                if let Some(page) = office.output_viewer.page.clone() {
+                    let end = page.next_offset.unwrap_or(page.total_bytes);
+                    ui.label(format!(
+                        "Bytes {}–{} of {}",
+                        page.offset, end, page.total_bytes
+                    ));
+                    ui.add(egui::Label::new(&page.text).selectable(true));
+                    if page.next_offset.is_some() && ui.button("Next page").clicked() {
+                        if let Some((message_id, _, offset)) = office.output_viewer.request_next() {
+                            send(
+                                network,
+                                office,
+                                Command::ReadMessageOutput {
+                                    message_id,
+                                    offset,
+                                    limit: 65_536,
+                                },
+                            );
+                        }
+                    }
+                    if page.offset > 0 && ui.button("Start").clicked() {
+                        let message_id = page.message_id;
+                        let run_id = page.run_id;
+                        office.output_viewer.open(message_id.clone(), run_id, 0);
+                        send(
+                            network,
+                            office,
+                            Command::ReadMessageOutput {
+                                message_id,
+                                offset: 0,
+                                limit: 65_536,
+                            },
+                        );
+                    }
+                }
+            });
+    }
     ui.text_edit_multiline(&mut office.composer);
     if ui.button("Send message").clicked() {
         let text = std::mem::take(&mut office.composer);
@@ -290,6 +387,7 @@ fn settings(ui: &mut egui::Ui, office: &mut Office, network: &Network) {
         ui.label("Choose an agent profile on the left.");
         return;
     };
+    ui.label("Profile changes apply to the next run. This run keeps its frozen settings.");
     ui.label("ID · change to create a new identity");
     ui.text_edit_singleline(&mut configuration.id);
     ui.label("Name");
