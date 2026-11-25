@@ -7,7 +7,6 @@ mod transport;
 mod workspaces;
 
 use deskbound_protocol::application::*;
-use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 use std::{
     path::{Path, PathBuf},
@@ -19,7 +18,7 @@ pub type Failure = Box<dyn std::error::Error + Send + Sync>;
 pub use transport::serve;
 
 pub struct Service {
-    database: Mutex<Connection>,
+    database: persistence::DatabaseWorker,
     _instance_lock: std::fs::File,
     pub(crate) shutting_down: std::sync::atomic::AtomicBool,
     admin_hash: String,
@@ -31,6 +30,7 @@ pub struct Service {
 
 impl Drop for Service {
     fn drop(&mut self) {
+        self.database.shutdown();
         let _ = fs2::FileExt::unlock(&self._instance_lock);
     }
 }
@@ -69,13 +69,12 @@ impl Service {
         instance_lock
             .try_lock_exclusive()
             .map_err(|_| "Another service already owns this data directory")?;
-        let database = Connection::open(data_dir.join("deskbound.sqlite"))?;
-        persistence::initialize(&database)?;
+        let database = persistence::DatabaseWorker::open(data_dir.join("deskbound.sqlite"))?;
         let (changes, _) = broadcast::channel(128);
         let service = Arc::new(Self {
             _instance_lock: instance_lock,
             shutting_down: std::sync::atomic::AtomicBool::new(false),
-            database: Mutex::new(database),
+            database,
             admin_hash: hash(&admin_token),
             admin_token,
             data_dir: data_dir.canonicalize()?,
@@ -87,40 +86,15 @@ impl Service {
     }
 
     pub(crate) fn record_mcp_call(&self, token: &str, tool: &str) -> Result<(), String> {
-        let database = self.database.lock().map_err(|_| "Database lock poisoned")?;
-        let task_id = if hash(token) == self.admin_hash {
-            "desktop".to_owned()
-        } else {
-            database
-                .query_row(
-                    "SELECT task_id FROM principals WHERE hash=?1",
-                    [hash(token)],
-                    |row| row.get::<_, String>(0),
-                )
-                .map_err(|error| error.to_string())?
-        };
-        database
-            .execute(
-                "INSERT INTO mcp_calls(task_id,tool) VALUES(?1,?2)",
-                rusqlite::params![task_id, tool],
-            )
-            .map_err(|error| error.to_string())?;
-        Ok(())
+        self.database
+            .record_mcp_call(token.into(), self.admin_hash.clone(), tool.into())
+            .map_err(|error| error.to_string())
     }
 
     pub(crate) fn task_credential(&self, task_id: &str) -> Result<String, String> {
-        let database = self.database.lock().map_err(|_| "Database lock poisoned")?;
-        let response: String = database
-            .query_row(
-                "SELECT response FROM receipts WHERE json_extract(response,'$.task.id')=?1 LIMIT 1",
-                [task_id],
-                |row| row.get(0),
-            )
-            .map_err(|error| error.to_string())?;
-        match serde_json::from_str::<Response>(&response).map_err(|error| error.to_string())? {
-            Response::TaskCreated { token, .. } => Ok(token),
-            _ => Err("Task credential unavailable".into()),
-        }
+        self.database
+            .task_credential(task_id.into())
+            .map_err(|error| error.to_string())
     }
 
     pub(crate) fn mcp_url(&self) -> Result<String, String> {
@@ -132,8 +106,7 @@ impl Service {
     }
 
     pub fn snapshot(&self) -> Result<Snapshot, String> {
-        let database = self.database.lock().map_err(|_| "Database lock poisoned")?;
-        persistence::snapshot(&database).map_err(|error| error.to_string())
+        self.database.snapshot().map_err(|error| error.to_string())
     }
 
     pub fn dispatch(&self, token: &str, request: Request) -> Reply {
@@ -148,103 +121,29 @@ impl Service {
         if request.command_id.is_empty() || request.command_id.len() > 160 {
             return Err("Invalid command ID".into());
         }
-        let mut database = self.database.lock().map_err(|_| "Database lock poisoned")?;
-        let scope = if hash(token) == self.admin_hash {
-            None
-        } else {
-            Some(
-                database
-                    .query_row(
-                        "SELECT task_id FROM principals WHERE hash=?1",
-                        [hash(token)],
-                        |row| row.get::<_, String>(0),
-                    )
-                    .map_err(|_| "Unauthorized")?,
-            )
-        };
-        let mut snapshot = persistence::snapshot(&database).map_err(|error| error.to_string())?;
-        operations::authorize(&snapshot, scope.as_deref(), &request.command)?;
         if matches!(
             request.command,
             Command::ReadDocument { .. }
                 | Command::WriteDocument { .. }
                 | Command::ListDocuments { .. }
         ) {
-            if scope.is_some() {
+            if hash(token) != self.admin_hash {
                 return Err("Document configuration requires desktop authorization".into());
             }
-            drop(database);
             return documents::execute(&request.command).map_err(|error| error.message);
         }
-        if let Some(response) =
-            operations::query(&database, &snapshot, scope.as_deref(), &request.command)?
-        {
-            return Ok(response);
-        }
-        let receipt_key = format!("{}:{}", hash(token), request.command_id);
-        let fingerprint =
-            serde_json::to_string(&request.command).map_err(|error| error.to_string())?;
-        if let Ok((stored_fingerprint, reply)) = database.query_row(
-            "SELECT fingerprint,response FROM receipts WHERE id=?1",
-            [&receipt_key],
-            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
-        ) {
-            if stored_fingerprint != fingerprint {
-                return Err("Command ID reused with different input".into());
-            }
-            return serde_json::from_str(&reply).map_err(|error| error.to_string());
-        }
-        let transaction = database.transaction().map_err(|error| error.to_string())?;
-        snapshot.sequence += 1;
-        let response = operations::mutate(&transaction, &mut snapshot, request.command)?;
-        let admitted = execution::scheduler::admit(&mut snapshot.tasks);
-        for task_id in admitted {
-            transaction
-                .execute(
-                    "INSERT OR IGNORE INTO outbox(task_id,state) VALUES(?1,'pending')",
-                    [&task_id],
-                )
-                .map_err(|error| error.to_string())?;
-        }
-        persistence::save(&transaction, &snapshot).map_err(|error| error.to_string())?;
-        transaction
-            .execute(
-                "INSERT INTO events(sequence,kind) VALUES(?1,'state.changed')",
-                [snapshot.sequence],
-            )
+        let (response, sequence) = self
+            .database
+            .dispatch(token.into(), self.admin_hash.clone(), request)
             .map_err(|error| error.to_string())?;
-        transaction
-            .execute(
-                "INSERT INTO receipts(id,fingerprint,response) VALUES(?1,?2,?3)",
-                rusqlite::params![
-                    receipt_key,
-                    fingerprint,
-                    serde_json::to_string(&response).map_err(|error| error.to_string())?
-                ],
-            )
-            .map_err(|error| error.to_string())?;
-        transaction.commit().map_err(|error| error.to_string())?;
-        let _ = self.changes.send(snapshot.sequence);
+        if let Some(sequence) = sequence {
+            let _ = self.changes.send(sequence);
+        }
         Ok(response)
     }
 
     fn recover(&self) -> Result<(), Failure> {
-        let mut database = self.database.lock().map_err(|_| "Database lock poisoned")?;
-        let transaction = database.transaction()?;
-        let mut snapshot = persistence::snapshot(&transaction)?;
-        for task in &mut snapshot.tasks {
-            if task.state.desk().is_some() {
-                task.state = TaskState::Interrupted;
-            }
-        }
-        snapshot.approvals.clear();
-        snapshot.sequence += 1;
-        persistence::save(&transaction, &snapshot)?;
-        transaction.execute(
-            "UPDATE outbox SET state='interrupted' WHERE state IN ('pending','running')",
-            [],
-        )?;
-        transaction.commit()?;
+        self.database.recover().map_err(|error| error.to_string())?;
         Ok(())
     }
 
@@ -257,19 +156,9 @@ impl Service {
                 break;
             }
             let pending = {
-                let database = self.database.lock().map_err(|_| "Database lock poisoned")?;
-                let mut statement = database
-                    .prepare(
-                        "SELECT task_id FROM outbox WHERE state='pending' ORDER BY rowid LIMIT 1",
-                    )
-                    .map_err(|error| error.to_string())?;
-                let task = statement.query_row([], |row| row.get::<_, String>(0)).ok();
-                if let Some(id) = &task {
-                    database
-                        .execute("UPDATE outbox SET state='running' WHERE task_id=?1", [id])
-                        .map_err(|error| error.to_string())?;
-                }
-                task
+                self.database
+                    .claim_pending()
+                    .map_err(|error| error.to_string())?
             };
             let Some(task_id) = pending else {
                 break;
@@ -306,30 +195,13 @@ impl Service {
             let prepared = workspaces::prepare(task, &self.data_dir, preferred);
             match prepared {
                 Ok((path, base)) => {
-                    let mut database =
-                        self.database.lock().map_err(|_| "Database lock poisoned")?;
-                    let mut snapshot =
-                        persistence::snapshot(&database).map_err(|error| error.to_string())?;
-                    if let Some(current) = snapshot
-                        .tasks
-                        .iter_mut()
-                        .find(|current| current.id == task_id && current.state.desk().is_some())
+                    if let Some(sequence) = self
+                        .database
+                        .save_prepared(task_id.clone(), path.to_string_lossy().into(), base)
+                        .map_err(|error| error.to_string())?
                     {
-                        current.worktree_path = Some(path.to_string_lossy().into());
-                        current.base_revision = Some(base);
+                        let _ = self.changes.send(sequence);
                     }
-                    snapshot.sequence += 1;
-                    let transaction = database.transaction().map_err(|error| error.to_string())?;
-                    persistence::save(&transaction, &snapshot)
-                        .map_err(|error| error.to_string())?;
-                    transaction
-                        .execute(
-                            "UPDATE outbox SET state='complete' WHERE task_id=?1",
-                            [&task_id],
-                        )
-                        .map_err(|error| error.to_string())?;
-                    transaction.commit().map_err(|error| error.to_string())?;
-                    let _ = self.changes.send(snapshot.sequence);
                 }
                 Err(reason) => {
                     self.dispatch(
@@ -344,12 +216,8 @@ impl Service {
                             },
                         },
                     );
-                    let database = self.database.lock().map_err(|_| "Database lock poisoned")?;
-                    database
-                        .execute(
-                            "UPDATE outbox SET state='failed' WHERE task_id=?1",
-                            [&task_id],
-                        )
+                    self.database
+                        .set_outbox(task_id, "failed".into())
                         .map_err(|error| error.to_string())?;
                 }
             }

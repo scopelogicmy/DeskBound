@@ -1,6 +1,8 @@
 use crate::Failure;
 use deskbound_protocol::{AgentRole, application::*};
 use rusqlite::Connection;
+mod worker;
+pub(crate) use worker::DatabaseWorker;
 
 pub(crate) fn initialize(database: &Connection) -> Result<(), Failure> {
     database.execute_batch("CREATE TABLE IF NOT EXISTS mcp_calls(id INTEGER PRIMARY KEY, task_id TEXT NOT NULL, tool TEXT NOT NULL); PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS state(id INTEGER PRIMARY KEY,json TEXT NOT NULL); CREATE TABLE IF NOT EXISTS receipts(id TEXT PRIMARY KEY,fingerprint TEXT NOT NULL,response TEXT NOT NULL); CREATE TABLE IF NOT EXISTS principals(hash TEXT PRIMARY KEY,task_id TEXT NOT NULL); CREATE TABLE IF NOT EXISTS messages(id TEXT PRIMARY KEY,thread_id TEXT NOT NULL,task_id TEXT NOT NULL,sequence INTEGER NOT NULL,kind TEXT NOT NULL,text TEXT NOT NULL); CREATE INDEX IF NOT EXISTS message_thread_sequence ON messages(thread_id,sequence); CREATE TABLE IF NOT EXISTS events(sequence INTEGER PRIMARY KEY,kind TEXT NOT NULL); CREATE TABLE IF NOT EXISTS outbox(task_id TEXT PRIMARY KEY,state TEXT NOT NULL);")?;
