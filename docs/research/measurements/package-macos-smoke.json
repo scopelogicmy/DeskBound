@@ -1,6 +1,6 @@
 {
   "scope": "Launch and bundle smoke check; not an installed-package Gate A/B pass.",
-  "started_at": "2026-11-25T16:47:21+0800",
+  "started_at": "2026-11-25T16:55:34+0800",
   "limitations": [
     "Signing and notarization were not performed.",
     "The desktop runs briefly with --benchmark-seconds 2 --list-only; this is not a full user journey.",
@@ -8,65 +8,55 @@
   ],
   "status": "passed",
   "failures": [],
-  "workspace": "/var/folders/wc/blyzb2mx43sft3qzg0cwmf4c0000gn/T/deskbound package smoke vnpdhcau",
+  "workspace": "/var/folders/wc/blyzb2mx43sft3qzg0cwmf4c0000gn/T/deskbound package smoke w9ftvqzw",
   "launch": {
     "performed": true,
     "command": [
-      "/var/folders/wc/blyzb2mx43sft3qzg0cwmf4c0000gn/T/deskbound package smoke vnpdhcau/DeskBound package/DeskBound.app/Contents/MacOS/deskbound-desktop",
+      "/var/folders/wc/blyzb2mx43sft3qzg0cwmf4c0000gn/T/deskbound package smoke w9ftvqzw/DeskBound package/DeskBound.app/Contents/MacOS/deskbound-desktop",
       "--benchmark-seconds",
       "2",
       "--list-only"
     ],
     "first": {
-      "desktop_pid": 26007,
+      "desktop_pid": 55996,
       "exit_code": 0,
-      "service_pid": 26025,
-      "instance_id": "9c88991c-dd17-42a8-b166-a3ccd5432d05",
+      "service_pid": 55998,
+      "instance_id": "67396f16-50d3-4b86-a779-73cc0d3e4b51",
       "endpoint": "http://127.0.0.1:4379",
       "service_is_bundled": true,
-      "service_command": "S    /var/folders/wc/blyzb2mx43sft3qzg0cwmf4c0000gn/T/deskbound package smoke vnpdhcau/DeskBound package/DeskBound.app/Contents/MacOS/deskbound-service --data-dir /var/folders/wc/blyzb2mx43sft3qzg0cwmf4c0000gn/T/deskbound package smoke vnpdhcau/application data home/Library/Application Support/DeskBound --port 4379",
+      "service_command": "S    /var/folders/wc/blyzb2mx43sft3qzg0cwmf4c0000gn/T/deskbound package smoke w9ftvqzw/DeskBound package/DeskBound.app/Contents/MacOS/deskbound-service --data-dir /var/folders/wc/blyzb2mx43sft3qzg0cwmf4c0000gn/T/deskbound package smoke w9ftvqzw/application data home/Library/Application Support/DeskBound --port 4379",
       "owned_service_terminated": true,
       "launch_record_removed": true
     },
     "second": {
-      "desktop_pid": 26146,
+      "desktop_pid": 56151,
       "exit_code": 0,
-      "service_pid": 26144,
-      "instance_id": "8e1e4a61-d13d-4697-91b4-1d5ea6137087",
+      "service_pid": 56150,
+      "instance_id": "aa2b9662-74ad-435f-a783-571760c82177",
       "attached_to_existing_service": true,
       "service_survived_desktop_exit": true,
       "service_exit_code": 0,
       "launch_record_removed": true
     }
   },
-  "data_dir": "/var/folders/wc/blyzb2mx43sft3qzg0cwmf4c0000gn/T/deskbound package smoke vnpdhcau/application data home/Library/Application Support/DeskBound",
+  "data_dir": "/var/folders/wc/blyzb2mx43sft3qzg0cwmf4c0000gn/T/deskbound package smoke w9ftvqzw/application data home/Library/Application Support/DeskBound",
   "data_dir_outside_bundle": true,
-  "bundle_path": "/var/folders/wc/blyzb2mx43sft3qzg0cwmf4c0000gn/T/deskbound package smoke vnpdhcau/DeskBound package/DeskBound.app",
+  "bundle_path": "/var/folders/wc/blyzb2mx43sft3qzg0cwmf4c0000gn/T/deskbound package smoke w9ftvqzw/DeskBound package/DeskBound.app",
   "bundle_identifier": "com.deskbound.desktop",
   "version": "0.1.0",
   "binaries": {
-    "deskbound-desktop": "/var/folders/wc/blyzb2mx43sft3qzg0cwmf4c0000gn/T/deskbound package smoke vnpdhcau/DeskBound package/DeskBound.app/Contents/MacOS/deskbound-desktop",
-    "deskbound-service": "/var/folders/wc/blyzb2mx43sft3qzg0cwmf4c0000gn/T/deskbound package smoke vnpdhcau/DeskBound package/DeskBound.app/Contents/MacOS/deskbound-service"
+    "deskbound-desktop": "/var/folders/wc/blyzb2mx43sft3qzg0cwmf4c0000gn/T/deskbound package smoke w9ftvqzw/DeskBound package/DeskBound.app/Contents/MacOS/deskbound-desktop",
+    "deskbound-service": "/var/folders/wc/blyzb2mx43sft3qzg0cwmf4c0000gn/T/deskbound package smoke w9ftvqzw/DeskBound package/DeskBound.app/Contents/MacOS/deskbound-service"
   },
   "build": {
-    "performed": true,
-    "command": [
-      "cargo",
-      "build",
-      "--release",
-      "--target-dir",
-      "/Users/moose/Desktop/Productivity/DeskBound/target",
-      "-p",
-      "deskbound-desktop",
-      "-p",
-      "deskbound-service"
-    ],
+    "performed": false,
+    "command": null,
     "offline": false
   },
   "signing": {
     "bundle_signed": false,
     "bundle_verification_exit_code": 1,
-    "bundle_verification_detail": "/var/folders/wc/blyzb2mx43sft3qzg0cwmf4c0000gn/T/deskbound package smoke vnpdhcau/DeskBound package/DeskBound.app: code has no resources but signature indicates they must be present",
+    "bundle_verification_detail": "/var/folders/wc/blyzb2mx43sft3qzg0cwmf4c0000gn/T/deskbound package smoke w9ftvqzw/DeskBound package/DeskBound.app: code has no resources but signature indicates they must be present",
     "binaries": {
       "deskbound-desktop": {
         "kind": "adhoc",
@@ -91,13 +81,13 @@
   "layout": {
     "executables": {
       "deskbound-desktop": {
-        "path": "/var/folders/wc/blyzb2mx43sft3qzg0cwmf4c0000gn/T/deskbound package smoke vnpdhcau/DeskBound package/DeskBound.app/Contents/MacOS/deskbound-desktop",
+        "path": "/var/folders/wc/blyzb2mx43sft3qzg0cwmf4c0000gn/T/deskbound package smoke w9ftvqzw/DeskBound package/DeskBound.app/Contents/MacOS/deskbound-desktop",
         "mode": "755",
         "file": "Mach-O 64-bit executable arm64",
         "size_bytes": 35823264
       },
       "deskbound-service": {
-        "path": "/var/folders/wc/blyzb2mx43sft3qzg0cwmf4c0000gn/T/deskbound package smoke vnpdhcau/DeskBound package/DeskBound.app/Contents/MacOS/deskbound-service",
+        "path": "/var/folders/wc/blyzb2mx43sft3qzg0cwmf4c0000gn/T/deskbound package smoke w9ftvqzw/DeskBound package/DeskBound.app/Contents/MacOS/deskbound-service",
         "mode": "755",
         "file": "Mach-O 64-bit executable arm64",
         "size_bytes": 5377296
@@ -124,14 +114,14 @@
     "force_replaced": true
   },
   "environment": {
-    "home": "/var/folders/wc/blyzb2mx43sft3qzg0cwmf4c0000gn/T/deskbound package smoke vnpdhcau/application data home",
+    "home": "/var/folders/wc/blyzb2mx43sft3qzg0cwmf4c0000gn/T/deskbound package smoke w9ftvqzw/application data home",
     "deskbound_token_set": false,
-    "cwd": "/var/folders/wc/blyzb2mx43sft3qzg0cwmf4c0000gn/T/deskbound package smoke vnpdhcau/launch directory"
+    "cwd": "/var/folders/wc/blyzb2mx43sft3qzg0cwmf4c0000gn/T/deskbound package smoke w9ftvqzw/launch directory"
   },
   "gui_session_available": true,
   "port_4379_available": true,
   "token": {
-    "path": "/var/folders/wc/blyzb2mx43sft3qzg0cwmf4c0000gn/T/deskbound package smoke vnpdhcau/application data home/Library/Application Support/DeskBound/token",
+    "path": "/var/folders/wc/blyzb2mx43sft3qzg0cwmf4c0000gn/T/deskbound package smoke w9ftvqzw/application data home/Library/Application Support/DeskBound/token",
     "mode": "600",
     "length": 64,
     "bundle_contains_token": false,
@@ -141,5 +131,5 @@
   },
   "bundle_unchanged": true,
   "workspace_retained": true,
-  "finished_at": "2026-11-25T16:49:21+0800"
+  "finished_at": "2026-11-25T16:55:40+0800"
 }

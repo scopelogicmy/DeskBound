@@ -19,7 +19,7 @@
       "path": "/Users/moose/Desktop/Productivity/DeskBound/target/release/deskbound-service",
       "exists": true,
       "size_bytes": 5377296,
-      "sha256": "e610f7731fb535bebbef406aaef4ffc972065ae185944eedfc01dc203eb9c4f2"
+      "sha256": "23f551513322c5d77d674e1b4fd3a3e280dd53e96bdaf5498cabaf52780a62c3"
     }
   },
   "scenario": {
@@ -29,380 +29,391 @@
     "interval_seconds": 0.25,
     "idle": false,
     "list_only": true,
-    "data_dir": "/var/folders/wc/blyzb2mx43sft3qzg0cwmf4c0000gn/T/deskbound-combined-data-gm1qjb2h"
+    "data_dir": "/var/folders/wc/blyzb2mx43sft3qzg0cwmf4c0000gn/T/deskbound-combined-data-utloijpd"
   },
   "processes": {
     "desktop": {
-      "pid": 54058,
-      "command": "target/release/deskbound-desktop --service-url http://127.0.0.1:49599 --benchmark-seconds 15 --list-only"
+      "pid": 57549,
+      "command": "target/release/deskbound-desktop --service-url http://127.0.0.1:51407 --benchmark-seconds 15 --list-only"
     },
     "service": {
-      "pid": 54057,
-      "command": "target/release/deskbound-service --data-dir /var/folders/wc/blyzb2mx43sft3qzg0cwmf4c0000gn/T/deskbound-combined-data-gm1qjb2h --port 0"
+      "pid": 57546,
+      "command": "target/release/deskbound-service --data-dir /var/folders/wc/blyzb2mx43sft3qzg0cwmf4c0000gn/T/deskbound-combined-data-utloijpd --port 0"
     }
   },
   "samples": [
     {
-      "timestamp": "2026-11-25T16:54:37+0800",
-      "elapsed_seconds": 0.066,
-      "desktop_pid": 54058,
-      "desktop_resident_bytes": 95354880,
-      "desktop_cpu_percent": 17.8,
-      "service_pid": 54057,
-      "service_resident_bytes": 5996544,
-      "service_cpu_percent": 1.3,
-      "combined_resident_bytes": 101351424
-    },
-    {
-      "timestamp": "2026-11-25T16:54:38+0800",
-      "elapsed_seconds": 0.391,
-      "desktop_pid": 54058,
-      "desktop_resident_bytes": 131710976,
-      "desktop_cpu_percent": 52.9,
-      "service_pid": 54057,
-      "service_resident_bytes": 5996544,
-      "service_cpu_percent": 0.4,
-      "combined_resident_bytes": 137707520
-    },
-    {
-      "timestamp": "2026-11-25T16:54:38+0800",
-      "elapsed_seconds": 0.701,
-      "desktop_pid": 54058,
-      "desktop_resident_bytes": 131891200,
-      "desktop_cpu_percent": 50.7,
-      "service_pid": 54057,
-      "service_resident_bytes": 5996544,
-      "service_cpu_percent": 0.0,
-      "combined_resident_bytes": 137887744
-    },
-    {
-      "timestamp": "2026-11-25T16:54:38+0800",
-      "elapsed_seconds": 1.007,
-      "desktop_pid": 54058,
-      "desktop_resident_bytes": 132005888,
-      "desktop_cpu_percent": 48.1,
-      "service_pid": 54057,
-      "service_resident_bytes": 5996544,
-      "service_cpu_percent": 0.0,
-      "combined_resident_bytes": 138002432
-    },
-    {
-      "timestamp": "2026-11-25T16:54:39+0800",
-      "elapsed_seconds": 1.323,
-      "desktop_pid": 54058,
-      "desktop_resident_bytes": 131956736,
-      "desktop_cpu_percent": 36.6,
-      "service_pid": 54057,
-      "service_resident_bytes": 5996544,
-      "service_cpu_percent": 0.0,
-      "combined_resident_bytes": 137953280
-    },
-    {
-      "timestamp": "2026-11-25T16:54:39+0800",
-      "elapsed_seconds": 1.633,
-      "desktop_pid": 54058,
-      "desktop_resident_bytes": 131973120,
-      "desktop_cpu_percent": 44.0,
-      "service_pid": 54057,
-      "service_resident_bytes": 5996544,
-      "service_cpu_percent": 0.0,
-      "combined_resident_bytes": 137969664
-    },
-    {
-      "timestamp": "2026-11-25T16:54:39+0800",
-      "elapsed_seconds": 1.931,
-      "desktop_pid": 54058,
-      "desktop_resident_bytes": 132005888,
-      "desktop_cpu_percent": 21.9,
-      "service_pid": 54057,
-      "service_resident_bytes": 5996544,
-      "service_cpu_percent": 0.0,
-      "combined_resident_bytes": 138002432
-    },
-    {
-      "timestamp": "2026-11-25T16:54:40+0800",
-      "elapsed_seconds": 2.238,
-      "desktop_pid": 54058,
-      "desktop_resident_bytes": 130138112,
-      "desktop_cpu_percent": 10.8,
-      "service_pid": 54057,
-      "service_resident_bytes": 5996544,
-      "service_cpu_percent": 0.0,
-      "combined_resident_bytes": 136134656
-    },
-    {
-      "timestamp": "2026-11-25T16:54:40+0800",
-      "elapsed_seconds": 2.546,
-      "desktop_pid": 54058,
-      "desktop_resident_bytes": 130138112,
-      "desktop_cpu_percent": 36.1,
-      "service_pid": 54057,
-      "service_resident_bytes": 5996544,
-      "service_cpu_percent": 0.0,
-      "combined_resident_bytes": 136134656
-    },
-    {
-      "timestamp": "2026-11-25T16:54:40+0800",
-      "elapsed_seconds": 2.85,
-      "desktop_pid": 54058,
-      "desktop_resident_bytes": 130351104,
-      "desktop_cpu_percent": 38.0,
-      "service_pid": 54057,
-      "service_resident_bytes": 5996544,
-      "service_cpu_percent": 0.0,
-      "combined_resident_bytes": 136347648
-    },
-    {
-      "timestamp": "2026-11-25T16:54:40+0800",
-      "elapsed_seconds": 3.151,
-      "desktop_pid": 54058,
-      "desktop_resident_bytes": 130433024,
-      "desktop_cpu_percent": 10.2,
-      "service_pid": 54057,
-      "service_resident_bytes": 5996544,
-      "service_cpu_percent": 0.0,
-      "combined_resident_bytes": 136429568
-    },
-    {
-      "timestamp": "2026-11-25T16:54:41+0800",
-      "elapsed_seconds": 3.454,
-      "desktop_pid": 54058,
-      "desktop_resident_bytes": 130351104,
-      "desktop_cpu_percent": 4.6,
-      "service_pid": 54057,
-      "service_resident_bytes": 5996544,
-      "service_cpu_percent": 0.0,
-      "combined_resident_bytes": 136347648
-    },
-    {
-      "timestamp": "2026-11-25T16:54:41+0800",
-      "elapsed_seconds": 3.777,
-      "desktop_pid": 54058,
-      "desktop_resident_bytes": 130367488,
-      "desktop_cpu_percent": 2.1,
-      "service_pid": 54057,
-      "service_resident_bytes": 5996544,
-      "service_cpu_percent": 0.0,
-      "combined_resident_bytes": 136364032
-    },
-    {
-      "timestamp": "2026-11-25T16:54:41+0800",
-      "elapsed_seconds": 4.082,
-      "desktop_pid": 54058,
-      "desktop_resident_bytes": 130039808,
-      "desktop_cpu_percent": 2.3,
-      "service_pid": 54057,
-      "service_resident_bytes": 5586944,
-      "service_cpu_percent": 0.0,
-      "combined_resident_bytes": 135626752
-    },
-    {
-      "timestamp": "2026-11-25T16:54:42+0800",
-      "elapsed_seconds": 4.395,
-      "desktop_pid": 54058,
-      "desktop_resident_bytes": 129990656,
+      "timestamp": "2026-11-25T16:55:58+0800",
+      "elapsed_seconds": 0.077,
+      "desktop_pid": 57549,
+      "desktop_resident_bytes": 96976896,
       "desktop_cpu_percent": 27.1,
-      "service_pid": 54057,
-      "service_resident_bytes": 5586944,
-      "service_cpu_percent": 0.0,
-      "combined_resident_bytes": 135577600
+      "service_pid": 57546,
+      "service_resident_bytes": 5947392,
+      "service_cpu_percent": 0.8,
+      "combined_resident_bytes": 102924288
     },
     {
-      "timestamp": "2026-11-25T16:54:42+0800",
-      "elapsed_seconds": 4.694,
-      "desktop_pid": 54058,
-      "desktop_resident_bytes": 129957888,
-      "desktop_cpu_percent": 26.0,
-      "service_pid": 54057,
-      "service_resident_bytes": 5586944,
-      "service_cpu_percent": 0.0,
-      "combined_resident_bytes": 135544832
+      "timestamp": "2026-11-25T16:55:58+0800",
+      "elapsed_seconds": 0.401,
+      "desktop_pid": 57549,
+      "desktop_resident_bytes": 126812160,
+      "desktop_cpu_percent": 46.0,
+      "service_pid": 57546,
+      "service_resident_bytes": 5947392,
+      "service_cpu_percent": 0.2,
+      "combined_resident_bytes": 132759552
     },
     {
-      "timestamp": "2026-11-25T16:54:42+0800",
-      "elapsed_seconds": 4.999,
-      "desktop_pid": 54058,
-      "desktop_resident_bytes": 130105344,
-      "desktop_cpu_percent": 25.7,
-      "service_pid": 54057,
-      "service_resident_bytes": 5586944,
+      "timestamp": "2026-11-25T16:55:58+0800",
+      "elapsed_seconds": 0.704,
+      "desktop_pid": 57549,
+      "desktop_resident_bytes": 126910464,
+      "desktop_cpu_percent": 15.0,
+      "service_pid": 57546,
+      "service_resident_bytes": 5947392,
       "service_cpu_percent": 0.0,
-      "combined_resident_bytes": 135692288
+      "combined_resident_bytes": 132857856
     },
     {
-      "timestamp": "2026-11-25T16:54:43+0800",
-      "elapsed_seconds": 5.309,
-      "desktop_pid": 54058,
-      "desktop_resident_bytes": 130187264,
-      "desktop_cpu_percent": 41.7,
-      "service_pid": 54057,
-      "service_resident_bytes": 5586944,
+      "timestamp": "2026-11-25T16:55:59+0800",
+      "elapsed_seconds": 1.019,
+      "desktop_pid": 57549,
+      "desktop_resident_bytes": 126943232,
+      "desktop_cpu_percent": 29.6,
+      "service_pid": 57546,
+      "service_resident_bytes": 5947392,
       "service_cpu_percent": 0.0,
-      "combined_resident_bytes": 135774208
+      "combined_resident_bytes": 132890624
     },
     {
-      "timestamp": "2026-11-25T16:54:43+0800",
-      "elapsed_seconds": 5.614,
-      "desktop_pid": 54058,
-      "desktop_resident_bytes": 129286144,
-      "desktop_cpu_percent": 43.6,
-      "service_pid": 54057,
-      "service_resident_bytes": 4603904,
+      "timestamp": "2026-11-25T16:55:59+0800",
+      "elapsed_seconds": 1.344,
+      "desktop_pid": 57549,
+      "desktop_resident_bytes": 126943232,
+      "desktop_cpu_percent": 12.2,
+      "service_pid": 57546,
+      "service_resident_bytes": 5947392,
       "service_cpu_percent": 0.0,
-      "combined_resident_bytes": 133890048
+      "combined_resident_bytes": 132890624
     },
     {
-      "timestamp": "2026-11-25T16:54:43+0800",
-      "elapsed_seconds": 5.936,
-      "desktop_pid": 54058,
-      "desktop_resident_bytes": 119619584,
-      "desktop_cpu_percent": 11.6,
-      "service_pid": 54057,
-      "service_resident_bytes": 3358720,
+      "timestamp": "2026-11-25T16:55:59+0800",
+      "elapsed_seconds": 1.657,
+      "desktop_pid": 57549,
+      "desktop_resident_bytes": 126369792,
+      "desktop_cpu_percent": 32.8,
+      "service_pid": 57546,
+      "service_resident_bytes": 5947392,
       "service_cpu_percent": 0.0,
-      "combined_resident_bytes": 122978304
+      "combined_resident_bytes": 132317184
     },
     {
-      "timestamp": "2026-11-25T16:54:44+0800",
-      "elapsed_seconds": 6.321,
-      "desktop_pid": 54058,
-      "desktop_resident_bytes": 111345664,
-      "desktop_cpu_percent": 6.0,
-      "service_pid": 54057,
-      "service_resident_bytes": 3325952,
+      "timestamp": "2026-11-25T16:56:00+0800",
+      "elapsed_seconds": 1.976,
+      "desktop_pid": 57549,
+      "desktop_resident_bytes": 126337024,
+      "desktop_cpu_percent": 46.3,
+      "service_pid": 57546,
+      "service_resident_bytes": 5947392,
       "service_cpu_percent": 0.0,
-      "combined_resident_bytes": 114671616
+      "combined_resident_bytes": 132284416
     },
     {
-      "timestamp": "2026-11-25T16:54:44+0800",
-      "elapsed_seconds": 6.617,
-      "desktop_pid": 54058,
-      "desktop_resident_bytes": 111214592,
-      "desktop_cpu_percent": 4.4,
-      "service_pid": 54057,
-      "service_resident_bytes": 3325952,
+      "timestamp": "2026-11-25T16:56:00+0800",
+      "elapsed_seconds": 2.293,
+      "desktop_pid": 57549,
+      "desktop_resident_bytes": 126451712,
+      "desktop_cpu_percent": 51.7,
+      "service_pid": 57546,
+      "service_resident_bytes": 5947392,
       "service_cpu_percent": 0.0,
-      "combined_resident_bytes": 114540544
+      "combined_resident_bytes": 132399104
     },
     {
-      "timestamp": "2026-11-25T16:54:44+0800",
-      "elapsed_seconds": 7.165,
-      "desktop_pid": 54058,
-      "desktop_resident_bytes": 112214016,
-      "desktop_cpu_percent": 5.0,
-      "service_pid": 54057,
-      "service_resident_bytes": 3325952,
+      "timestamp": "2026-11-25T16:56:00+0800",
+      "elapsed_seconds": 2.601,
+      "desktop_pid": 57549,
+      "desktop_resident_bytes": 126369792,
+      "desktop_cpu_percent": 49.0,
+      "service_pid": 57546,
+      "service_resident_bytes": 5947392,
       "service_cpu_percent": 0.0,
-      "combined_resident_bytes": 115539968
+      "combined_resident_bytes": 132317184
     },
     {
-      "timestamp": "2026-11-25T16:54:45+0800",
-      "elapsed_seconds": 7.472,
-      "desktop_pid": 54058,
-      "desktop_resident_bytes": 111673344,
-      "desktop_cpu_percent": 1.4,
-      "service_pid": 54057,
-      "service_resident_bytes": 3325952,
+      "timestamp": "2026-11-25T16:56:01+0800",
+      "elapsed_seconds": 2.907,
+      "desktop_pid": 57549,
+      "desktop_resident_bytes": 126402560,
+      "desktop_cpu_percent": 47.8,
+      "service_pid": 57546,
+      "service_resident_bytes": 5947392,
       "service_cpu_percent": 0.0,
-      "combined_resident_bytes": 114999296
+      "combined_resident_bytes": 132349952
     },
     {
-      "timestamp": "2026-11-25T16:54:45+0800",
-      "elapsed_seconds": 7.831,
-      "desktop_pid": 54058,
-      "desktop_resident_bytes": 111673344,
-      "desktop_cpu_percent": 1.4,
-      "service_pid": 54057,
-      "service_resident_bytes": 3325952,
+      "timestamp": "2026-11-25T16:56:01+0800",
+      "elapsed_seconds": 3.217,
+      "desktop_pid": 57549,
+      "desktop_resident_bytes": 126468096,
+      "desktop_cpu_percent": 44.1,
+      "service_pid": 57546,
+      "service_resident_bytes": 5947392,
       "service_cpu_percent": 0.0,
-      "combined_resident_bytes": 114999296
+      "combined_resident_bytes": 132415488
     },
     {
-      "timestamp": "2026-11-25T16:54:45+0800",
-      "elapsed_seconds": 8.187,
-      "desktop_pid": 54058,
-      "desktop_resident_bytes": 111673344,
-      "desktop_cpu_percent": 1.4,
-      "service_pid": 54057,
-      "service_resident_bytes": 3325952,
+      "timestamp": "2026-11-25T16:56:01+0800",
+      "elapsed_seconds": 3.531,
+      "desktop_pid": 57549,
+      "desktop_resident_bytes": 126484480,
+      "desktop_cpu_percent": 22.2,
+      "service_pid": 57546,
+      "service_resident_bytes": 5947392,
       "service_cpu_percent": 0.0,
-      "combined_resident_bytes": 114999296
+      "combined_resident_bytes": 132431872
     },
     {
-      "timestamp": "2026-11-25T16:54:46+0800",
-      "elapsed_seconds": 8.493,
-      "desktop_pid": 54058,
-      "desktop_resident_bytes": 111755264,
-      "desktop_cpu_percent": 17.2,
-      "service_pid": 54057,
-      "service_resident_bytes": 3325952,
+      "timestamp": "2026-11-25T16:56:02+0800",
+      "elapsed_seconds": 3.845,
+      "desktop_pid": 57549,
+      "desktop_resident_bytes": 126730240,
+      "desktop_cpu_percent": 21.3,
+      "service_pid": 57546,
+      "service_resident_bytes": 5947392,
       "service_cpu_percent": 0.0,
-      "combined_resident_bytes": 115081216
+      "combined_resident_bytes": 132677632
     },
     {
-      "timestamp": "2026-11-25T16:54:46+0800",
-      "elapsed_seconds": 8.858,
-      "desktop_pid": 54058,
-      "desktop_resident_bytes": 111099904,
-      "desktop_cpu_percent": 13.4,
-      "service_pid": 54057,
-      "service_resident_bytes": 3325952,
+      "timestamp": "2026-11-25T16:56:02+0800",
+      "elapsed_seconds": 4.154,
+      "desktop_pid": 57549,
+      "desktop_resident_bytes": 126730240,
+      "desktop_cpu_percent": 18.2,
+      "service_pid": 57546,
+      "service_resident_bytes": 5947392,
       "service_cpu_percent": 0.0,
-      "combined_resident_bytes": 114425856
+      "combined_resident_bytes": 132677632
     },
     {
-      "timestamp": "2026-11-25T16:54:46+0800",
-      "elapsed_seconds": 9.159,
-      "desktop_pid": 54058,
-      "desktop_resident_bytes": 111067136,
-      "desktop_cpu_percent": 11.3,
-      "service_pid": 54057,
-      "service_resident_bytes": 3325952,
+      "timestamp": "2026-11-25T16:56:02+0800",
+      "elapsed_seconds": 4.468,
+      "desktop_pid": 57549,
+      "desktop_resident_bytes": 126730240,
+      "desktop_cpu_percent": 24.4,
+      "service_pid": 57546,
+      "service_resident_bytes": 5947392,
       "service_cpu_percent": 0.0,
-      "combined_resident_bytes": 114393088
+      "combined_resident_bytes": 132677632
     },
     {
-      "timestamp": "2026-11-25T16:54:47+0800",
-      "elapsed_seconds": 9.475,
-      "desktop_pid": 54058,
-      "desktop_resident_bytes": 110936064,
-      "desktop_cpu_percent": 26.8,
-      "service_pid": 54057,
-      "service_resident_bytes": 3325952,
+      "timestamp": "2026-11-25T16:56:02+0800",
+      "elapsed_seconds": 4.776,
+      "desktop_pid": 57549,
+      "desktop_resident_bytes": 126730240,
+      "desktop_cpu_percent": 34.6,
+      "service_pid": 57546,
+      "service_resident_bytes": 5947392,
       "service_cpu_percent": 0.0,
-      "combined_resident_bytes": 114262016
+      "combined_resident_bytes": 132677632
     },
     {
-      "timestamp": "2026-11-25T16:54:47+0800",
-      "elapsed_seconds": 9.856,
-      "desktop_pid": 54058,
-      "desktop_resident_bytes": 106397696,
+      "timestamp": "2026-11-25T16:56:03+0800",
+      "elapsed_seconds": 5.088,
+      "desktop_pid": 57549,
+      "desktop_resident_bytes": 126730240,
+      "desktop_cpu_percent": 34.6,
+      "service_pid": 57546,
+      "service_resident_bytes": 5947392,
+      "service_cpu_percent": 0.0,
+      "combined_resident_bytes": 132677632
+    },
+    {
+      "timestamp": "2026-11-25T16:56:03+0800",
+      "elapsed_seconds": 5.397,
+      "desktop_pid": 57549,
+      "desktop_resident_bytes": 126730240,
+      "desktop_cpu_percent": 37.2,
+      "service_pid": 57546,
+      "service_resident_bytes": 5947392,
+      "service_cpu_percent": 0.0,
+      "combined_resident_bytes": 132677632
+    },
+    {
+      "timestamp": "2026-11-25T16:56:03+0800",
+      "elapsed_seconds": 5.705,
+      "desktop_pid": 57549,
+      "desktop_resident_bytes": 126746624,
+      "desktop_cpu_percent": 39.8,
+      "service_pid": 57546,
+      "service_resident_bytes": 5947392,
+      "service_cpu_percent": 0.0,
+      "combined_resident_bytes": 132694016
+    },
+    {
+      "timestamp": "2026-11-25T16:56:04+0800",
+      "elapsed_seconds": 6.019,
+      "desktop_pid": 57549,
+      "desktop_resident_bytes": 126697472,
+      "desktop_cpu_percent": 36.2,
+      "service_pid": 57546,
+      "service_resident_bytes": 5947392,
+      "service_cpu_percent": 0.0,
+      "combined_resident_bytes": 132644864
+    },
+    {
+      "timestamp": "2026-11-25T16:56:04+0800",
+      "elapsed_seconds": 6.336,
+      "desktop_pid": 57549,
+      "desktop_resident_bytes": 126746624,
+      "desktop_cpu_percent": 37.5,
+      "service_pid": 57546,
+      "service_resident_bytes": 5947392,
+      "service_cpu_percent": 0.0,
+      "combined_resident_bytes": 132694016
+    },
+    {
+      "timestamp": "2026-11-25T16:56:04+0800",
+      "elapsed_seconds": 6.645,
+      "desktop_pid": 57549,
+      "desktop_resident_bytes": 126664704,
+      "desktop_cpu_percent": 42.9,
+      "service_pid": 57546,
+      "service_resident_bytes": 5947392,
+      "service_cpu_percent": 0.0,
+      "combined_resident_bytes": 132612096
+    },
+    {
+      "timestamp": "2026-11-25T16:56:05+0800",
+      "elapsed_seconds": 6.95,
+      "desktop_pid": 57549,
+      "desktop_resident_bytes": 126648320,
+      "desktop_cpu_percent": 44.3,
+      "service_pid": 57546,
+      "service_resident_bytes": 5947392,
+      "service_cpu_percent": 0.0,
+      "combined_resident_bytes": 132595712
+    },
+    {
+      "timestamp": "2026-11-25T16:56:05+0800",
+      "elapsed_seconds": 7.262,
+      "desktop_pid": 57549,
+      "desktop_resident_bytes": 126648320,
+      "desktop_cpu_percent": 43.8,
+      "service_pid": 57546,
+      "service_resident_bytes": 5947392,
+      "service_cpu_percent": 0.0,
+      "combined_resident_bytes": 132595712
+    },
+    {
+      "timestamp": "2026-11-25T16:56:05+0800",
+      "elapsed_seconds": 7.574,
+      "desktop_pid": 57549,
+      "desktop_resident_bytes": 126615552,
+      "desktop_cpu_percent": 42.1,
+      "service_pid": 57546,
+      "service_resident_bytes": 5947392,
+      "service_cpu_percent": 0.0,
+      "combined_resident_bytes": 132562944
+    },
+    {
+      "timestamp": "2026-11-25T16:56:06+0800",
+      "elapsed_seconds": 7.889,
+      "desktop_pid": 57549,
+      "desktop_resident_bytes": 126697472,
+      "desktop_cpu_percent": 44.1,
+      "service_pid": 57546,
+      "service_resident_bytes": 5947392,
+      "service_cpu_percent": 0.0,
+      "combined_resident_bytes": 132644864
+    },
+    {
+      "timestamp": "2026-11-25T16:56:06+0800",
+      "elapsed_seconds": 8.198,
+      "desktop_pid": 57549,
+      "desktop_resident_bytes": 125829120,
       "desktop_cpu_percent": 43.0,
-      "service_pid": 54057,
-      "service_resident_bytes": 3325952,
+      "service_pid": 57546,
+      "service_resident_bytes": 5652480,
       "service_cpu_percent": 0.0,
-      "combined_resident_bytes": 109723648
+      "combined_resident_bytes": 131481600
     },
     {
-      "timestamp": "2026-11-25T16:54:47+0800",
-      "elapsed_seconds": 10.08,
-      "desktop_pid": 54058,
-      "desktop_resident_bytes": 105070592,
-      "desktop_cpu_percent": 17.4,
-      "service_pid": 54057,
+      "timestamp": "2026-11-25T16:56:06+0800",
+      "elapsed_seconds": 8.509,
+      "desktop_pid": 57549,
+      "desktop_resident_bytes": 125714432,
+      "desktop_cpu_percent": 45.0,
+      "service_pid": 57546,
+      "service_resident_bytes": 5603328,
+      "service_cpu_percent": 0.0,
+      "combined_resident_bytes": 131317760
+    },
+    {
+      "timestamp": "2026-11-25T16:56:07+0800",
+      "elapsed_seconds": 8.821,
+      "desktop_pid": 57549,
+      "desktop_resident_bytes": 123748352,
+      "desktop_cpu_percent": 19.7,
+      "service_pid": 57546,
       "service_resident_bytes": 3833856,
       "service_cpu_percent": 0.0,
-      "combined_resident_bytes": 108904448
+      "combined_resident_bytes": 127582208
+    },
+    {
+      "timestamp": "2026-11-25T16:56:07+0800",
+      "elapsed_seconds": 9.126,
+      "desktop_pid": 57549,
+      "desktop_resident_bytes": 123846656,
+      "desktop_cpu_percent": 36.1,
+      "service_pid": 57546,
+      "service_resident_bytes": 3833856,
+      "service_cpu_percent": 0.0,
+      "combined_resident_bytes": 127680512
+    },
+    {
+      "timestamp": "2026-11-25T16:56:07+0800",
+      "elapsed_seconds": 9.442,
+      "desktop_pid": 57549,
+      "desktop_resident_bytes": 123764736,
+      "desktop_cpu_percent": 44.2,
+      "service_pid": 57546,
+      "service_resident_bytes": 3833856,
+      "service_cpu_percent": 0.0,
+      "combined_resident_bytes": 127598592
+    },
+    {
+      "timestamp": "2026-11-25T16:56:07+0800",
+      "elapsed_seconds": 9.756,
+      "desktop_pid": 57549,
+      "desktop_resident_bytes": 123846656,
+      "desktop_cpu_percent": 45.2,
+      "service_pid": 57546,
+      "service_resident_bytes": 3833856,
+      "service_cpu_percent": 0.0,
+      "combined_resident_bytes": 127680512
+    },
+    {
+      "timestamp": "2026-11-25T16:56:08+0800",
+      "elapsed_seconds": 10.069,
+      "desktop_pid": 57549,
+      "desktop_resident_bytes": 123797504,
+      "desktop_cpu_percent": 46.7,
+      "service_pid": 57546,
+      "service_resident_bytes": 4194304,
+      "service_cpu_percent": 0.0,
+      "combined_resident_bytes": 127991808
     }
   ],
-  "sample_count": 32,
-  "sampled_seconds": 10.08,
-  "combined_peak_bytes": 138002432,
+  "sample_count": 33,
+  "sampled_seconds": 10.069,
+  "combined_peak_bytes": 132890624,
   "individual_peak_bytes": {
-    "desktop_resident_bytes": 132005888,
-    "service_resident_bytes": 5996544
+    "desktop_resident_bytes": 126943232,
+    "service_resident_bytes": 5947392
   },
-  "sum_of_individual_peaks_bytes": 138002432,
+  "sum_of_individual_peaks_bytes": 132890624,
   "thresholds": {
     "combined_limit_bytes": 200000000,
     "within_limit": true,
@@ -427,19 +438,19 @@
     "External provider, tool, and workload processes are reported separately and excluded from the app combined peak.",
     "Provider or tool processes that start and exit between samples, or that are reparented without naming the application-data directory, are not observed.",
     "GPU allocations are unattributed; no GPU residency is subtracted from either app process.",
-    "Launch logs are retained at /var/folders/wc/blyzb2mx43sft3qzg0cwmf4c0000gn/T/deskbound-combined-logs-5xjq_8pk."
+    "Launch logs are retained at /var/folders/wc/blyzb2mx43sft3qzg0cwmf4c0000gn/T/deskbound-combined-logs-gpmeat7c."
   ],
   "measurement": "One process-table snapshot per sample pairs desktop and service RSS at the same instant; the peak is the maximum of those paired sums. macOS uses ps RSS (KiB) and macOS ru_maxrss is not used. Linux reads /proc VmRSS.",
   "result": {
     "passed": true,
     "reasons": [
-      "combined sampled peak 138002432 bytes is within 200000000 bytes"
+      "combined sampled peak 132890624 bytes is within 200000000 bytes"
     ]
   },
   "logs": {
-    "directory": "/var/folders/wc/blyzb2mx43sft3qzg0cwmf4c0000gn/T/deskbound-combined-logs-5xjq_8pk",
-    "service": "/var/folders/wc/blyzb2mx43sft3qzg0cwmf4c0000gn/T/deskbound-combined-logs-5xjq_8pk/service.log",
-    "desktop": "/var/folders/wc/blyzb2mx43sft3qzg0cwmf4c0000gn/T/deskbound-combined-logs-5xjq_8pk/desktop.log"
+    "directory": "/var/folders/wc/blyzb2mx43sft3qzg0cwmf4c0000gn/T/deskbound-combined-logs-gpmeat7c",
+    "service": "/var/folders/wc/blyzb2mx43sft3qzg0cwmf4c0000gn/T/deskbound-combined-logs-gpmeat7c/service.log",
+    "desktop": "/var/folders/wc/blyzb2mx43sft3qzg0cwmf4c0000gn/T/deskbound-combined-logs-gpmeat7c/desktop.log"
   },
   "runtime_cleanup": {
     "desktop_exit_code": -15,
