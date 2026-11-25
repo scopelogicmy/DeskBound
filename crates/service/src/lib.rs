@@ -117,6 +117,26 @@ impl Service {
         Reply { command_id, result }
     }
 
+    pub(crate) async fn dispatch_async(self: &Arc<Self>, token: &str, request: Request) -> Reply {
+        let command_id = request.command_id.clone();
+        let service = self.clone();
+        let token = token.to_owned();
+        match tokio::task::spawn_blocking(move || service.dispatch(&token, request)).await {
+            Ok(reply) => reply,
+            Err(failure) => Reply {
+                command_id,
+                result: Err(error("internal", failure.to_string())),
+            },
+        }
+    }
+
+    pub(crate) async fn snapshot_async(self: &Arc<Self>) -> Result<Snapshot, String> {
+        let service = self.clone();
+        tokio::task::spawn_blocking(move || service.snapshot())
+            .await
+            .map_err(|error| error.to_string())?
+    }
+
     fn apply(&self, token: &str, request: Request) -> Result<Response, String> {
         if request.command_id.is_empty() || request.command_id.len() > 160 {
             return Err("Invalid command ID".into());
@@ -222,6 +242,52 @@ impl Service {
                 }
             }
         }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[tokio::test]
+    async fn database_write_wait_does_not_block_async_timer() -> Result<(), Failure> {
+        let directory = std::env::temp_dir().join(format!("deskbound-async-db-{}", new_id()));
+        let token = "database-async-boundary-test-token";
+        let service = Service::open(&directory, token.into())?;
+        let mut configuration = service
+            .snapshot()?
+            .agents
+            .into_iter()
+            .next()
+            .ok_or("No default agent")?;
+        configuration.name = "Async boundary verification".into();
+        let external = rusqlite::Connection::open(directory.join("deskbound.sqlite"))?;
+        external.execute_batch("BEGIN IMMEDIATE")?;
+        let writer = service.clone();
+        let task = tokio::spawn(async move {
+            writer
+                .dispatch_async(
+                    token,
+                    Request {
+                        command_id: "async-write-boundary".into(),
+                        command: Command::ConfigureAgent { configuration },
+                    },
+                )
+                .await
+        });
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(
+            !task.is_finished(),
+            "Database wait blocked the executor until the write failed"
+        );
+        external.execute_batch("ROLLBACK")?;
+        let reply = tokio::time::timeout(Duration::from_secs(2), task).await??;
+        assert!(reply.result.is_ok());
+        drop(external);
+        drop(service);
+        std::fs::remove_dir_all(directory)?;
         Ok(())
     }
 }

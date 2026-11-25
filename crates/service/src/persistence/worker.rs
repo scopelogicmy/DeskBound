@@ -1,7 +1,7 @@
 use super::{initialize, snapshot};
 use crate::{Failure, execution, hash, operations};
 use deskbound_protocol::application::*;
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use std::{
     path::PathBuf,
     sync::mpsc::{self, SyncSender, TrySendError},
@@ -129,23 +129,14 @@ impl DatabaseWorker {
         admin_hash: String,
         request: deskbound_protocol::application::Request,
     ) -> Result<(Response, Option<u64>), DatabaseError> {
-        let (reply, receive) = mpsc::sync_channel(1);
-        self.sender
-            .try_send(DatabaseRequest::Dispatch {
-                token,
-                admin_hash,
-                request,
-                reply,
-            })
-            .map_err(|error| match error {
-                TrySendError::Full(_) => DatabaseError::Overloaded,
-                TrySendError::Disconnected(_) => DatabaseError::Stopped,
-            })?;
-        receive
-            .recv()
-            .map_err(|_| DatabaseError::Stopped)?
-            .map_err(DatabaseError::Failed)
+        self.request(|reply| DatabaseRequest::Dispatch {
+            token,
+            admin_hash,
+            request,
+            reply,
+        })
     }
+
     pub(crate) fn record_mcp_call(
         &self,
         token: String,
@@ -390,7 +381,8 @@ fn claim_pending(database: &Connection) -> Result<Option<String>, String> {
             [],
             |row| row.get::<_, String>(0),
         )
-        .ok();
+        .optional()
+        .map_err(|error| error.to_string())?;
     if let Some(task_id) = &task {
         database
             .execute(
@@ -465,9 +457,15 @@ mod tests {
         let external = Connection::open(&path)?;
         let worker = std::sync::Arc::new(DatabaseWorker::open(path)?);
         external.execute_batch("BEGIN IMMEDIATE")?;
-        let waiting_worker = worker.clone();
-        let first =
-            thread::spawn(move || waiting_worker.set_outbox("blocked".into(), "running".into()));
+        let (first_reply, first_result) = mpsc::sync_channel(1);
+        worker
+            .sender
+            .try_send(DatabaseRequest::SetOutbox {
+                task_id: "blocked".into(),
+                state: "running".into(),
+                reply: first_reply,
+            })
+            .map_err(|_| "Unable to queue initial database write")?;
         let (mut replies, mut full) = (Vec::new(), false);
         for _ in 0..=QUEUE_CAPACITY {
             let (reply, receive) = mpsc::sync_channel(1);
@@ -485,7 +483,7 @@ mod tests {
         assert!(full);
         assert!(matches!(worker.snapshot(), Err(DatabaseError::Overloaded)));
         external.execute_batch("ROLLBACK")?;
-        assert!(first.join().map_err(|_| "worker request panicked")?.is_ok());
+        assert!(first_result.recv()?.is_ok());
         for reply in replies {
             let _ = reply.recv()?;
         }

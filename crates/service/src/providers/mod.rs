@@ -19,22 +19,25 @@ pub(crate) async fn launch(
         .as_deref()
         .ok_or("Workspace not prepared")?;
     if task.configuration.require_approval {
-        let reply = service.dispatch(
-            &admin,
-            Request {
-                command_id: new_id(),
-                command: Command::RequestApproval {
-                    task_id: task.id.clone(),
-                    action: format!(
-                        "Start Codex in {directory} with the configured role permissions"
-                    ),
+        let reply = service
+            .dispatch_async(
+                &admin,
+                Request {
+                    command_id: new_id(),
+                    command: Command::RequestApproval {
+                        task_id: task.id.clone(),
+                        action: format!(
+                            "Start Codex in {directory} with the configured role permissions"
+                        ),
+                    },
                 },
-            },
-        );
+            )
+            .await;
         reply.result.map_err(|error| error.message)?;
         loop {
             let current = service
-                .snapshot()?
+                .snapshot_async()
+                .await?
                 .tasks
                 .into_iter()
                 .find(|current| current.id == task.id)
@@ -51,23 +54,17 @@ pub(crate) async fn launch(
     if !task.configuration.allow_shell {
         return Err("Disabling native shell tools is not verified for this provider; choose a supported profile".into());
     }
-    let credential = service.task_credential(&task.id)?;
-    let endpoint = service.mcp_url()?;
-    let mut instructions = task.configuration.instructions.clone();
-    instructions.push_str(&format!("\nDeskBound task ID: {}. Original project: {}. Use DeskBound MCP tools for delegation; native subagents are disabled. Child TaskSpec parent_task_id must be this task ID and project_path must be the original project. Do not call finish_task before your actual work is complete.",task.id,task.spec.project_path));
-    for skill in &task.configuration.skills {
-        match crate::documents::execute(&Command::ReadDocument {
-            project_path: directory.into(),
-            relative_path: skill.clone(),
-        }) {
-            Ok(Response::Document { document }) => instructions.push_str(&format!(
-                "\nSkill {} revision {}:\n{}",
-                document.relative_path, document.hash, document.text
-            )),
-            Ok(_) => return Err("Invalid skill response".into()),
-            Err(error) => return Err(format!("Cannot load selected skill: {}", error.message)),
-        }
-    }
+    let metadata_task = task.clone();
+    let metadata_service = service.clone();
+    let SessionConfiguration {
+        credential,
+        endpoint,
+        instructions,
+    } = tokio::task::spawn_blocking(move || {
+        session_configuration(&metadata_service, &metadata_task)
+    })
+    .await
+    .map_err(|error| error.to_string())??;
     let sandbox = if task.configuration.allow_edits {
         "workspace-write"
     } else {
@@ -115,7 +112,7 @@ pub(crate) async fn launch(
     match outcome? {
         SessionOutcome::Cancelled => {
             service
-                .dispatch(
+                .dispatch_async(
                     &admin,
                     Request {
                         command_id: new_id(),
@@ -127,6 +124,7 @@ pub(crate) async fn launch(
                         },
                     },
                 )
+                .await
                 .result
                 .map_err(|error| error.message)?;
         }
@@ -147,7 +145,7 @@ pub(crate) async fn launch(
                 None
             };
             service
-                .dispatch(
+                .dispatch_async(
                     &admin,
                     Request {
                         command_id: new_id(),
@@ -162,11 +160,50 @@ pub(crate) async fn launch(
                         },
                     },
                 )
+                .await
                 .result
                 .map_err(|error| error.message)?;
         }
     }
     Ok(())
+}
+
+struct SessionConfiguration {
+    credential: String,
+    endpoint: String,
+    instructions: String,
+}
+
+fn session_configuration(
+    service: &Service,
+    task: &TaskRecord,
+) -> Result<SessionConfiguration, String> {
+    let credential = service.task_credential(&task.id)?;
+    let endpoint = service.mcp_url()?;
+    let mut instructions = task.configuration.instructions.clone();
+    instructions.push_str(&format!("\nDeskBound task ID: {}. Original project: {}. Use DeskBound MCP tools for delegation; native subagents are disabled. Child TaskSpec parent_task_id must be this task ID and project_path must be the original project. Do not call finish_task before your actual work is complete.",task.id,task.spec.project_path));
+    for skill in &task.configuration.skills {
+        match crate::documents::execute(&Command::ReadDocument {
+            project_path: task
+                .worktree_path
+                .as_deref()
+                .ok_or("Workspace not prepared")?
+                .into(),
+            relative_path: skill.clone(),
+        }) {
+            Ok(Response::Document { document }) => instructions.push_str(&format!(
+                "\nSkill {} revision {}:\n{}",
+                document.relative_path, document.hash, document.text
+            )),
+            Ok(_) => return Err("Invalid skill response".into()),
+            Err(error) => return Err(format!("Cannot load selected skill: {}", error.message)),
+        }
+    }
+    Ok(SessionConfiguration {
+        credential,
+        endpoint,
+        instructions,
+    })
 }
 
 enum SessionOutcome {
@@ -180,7 +217,7 @@ enum SessionOutcome {
 async fn run_session(
     child: &mut Child,
     task: &TaskRecord,
-    service: &Service,
+    service: &Arc<Service>,
     admin: &str,
     directory: &str,
     sandbox: &str,
@@ -196,7 +233,7 @@ async fn run_session(
         let line = tokio::select! {
             line=lines.next_line()=>line.map_err(|error|error.to_string())?,
             _=tokio::time::sleep(Duration::from_millis(100))=>{
-                let current=service.snapshot()?.tasks.into_iter().find(|current|current.id==task.id).ok_or("Task disappeared")?;
+                let current=service.snapshot_async().await?.tasks.into_iter().find(|current|current.id==task.id).ok_or("Task disappeared")?;
                 if service.shutting_down.load(std::sync::atomic::Ordering::Relaxed)||matches!(current.state,TaskState::Cancelling{..})||current.state.is_terminal(){
                     return Ok(SessionOutcome::Cancelled);
                 }
@@ -245,7 +282,7 @@ async fn run_session(
             let text = message["params"]["delta"].as_str().unwrap_or("");
             let id = message["params"]["itemId"].as_str().unwrap_or("assistant");
             service
-                .dispatch(
+                .dispatch_async(
                     admin,
                     Request {
                         command_id: new_id(),
@@ -258,6 +295,7 @@ async fn run_session(
                         },
                     },
                 )
+                .await
                 .result
                 .map_err(|error| error.message)?;
         } else if matches!(method, "item/started" | "item/completed") {
@@ -267,7 +305,7 @@ async fn run_session(
                 Some("commandExecution" | "fileChange" | "mcpToolCall")
             ) {
                 service
-                    .dispatch(
+                    .dispatch_async(
                         admin,
                         Request {
                             command_id: new_id(),
@@ -292,6 +330,7 @@ async fn run_session(
                             },
                         },
                     )
+                    .await
                     .result
                     .map_err(|error| error.message)?;
             }

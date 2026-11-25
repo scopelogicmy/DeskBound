@@ -22,14 +22,7 @@ fn token(headers: &HeaderMap) -> &str {
 }
 
 async fn dispatch(service: Arc<Service>, token: String, request: Request) -> Reply {
-    let command_id = request.command_id.clone();
-    match tokio::task::spawn_blocking(move || service.dispatch(&token, request)).await {
-        Ok(reply) => reply,
-        Err(error) => Reply {
-            command_id,
-            result: Err(crate::error("internal", error.to_string())),
-        },
-    }
+    service.dispatch_async(&token, request).await
 }
 
 async fn rpc(
@@ -161,8 +154,17 @@ async fn mcp(
                         let mut reply =
                             dispatch(service.clone(), credential.clone(), request).await;
                         if reply.result.is_ok() {
-                            if let Err(error) = service.record_mcp_call(&credential, name) {
-                                eprintln!("MCP audit failed: {error}");
+                            let audit_service = service.clone();
+                            let audit_credential = credential.clone();
+                            let audit_tool = name.to_owned();
+                            match tokio::task::spawn_blocking(move || {
+                                audit_service.record_mcp_call(&audit_credential, &audit_tool)
+                            })
+                            .await
+                            {
+                                Ok(Ok(())) => {}
+                                Ok(Err(error)) => eprintln!("MCP audit failed: {error}"),
+                                Err(error) => eprintln!("MCP audit worker failed: {error}"),
                             }
                         }
                         if let Ok(Response::TaskCreated { token, .. }) = &mut reply.result {
@@ -212,7 +214,7 @@ pub async fn serve(
             {
                 eprintln!("Effect worker failed: {error}");
             }
-            if let Ok(snapshot) = effects.snapshot() {
+            if let Ok(snapshot) = effects.snapshot_async().await {
                 for task in snapshot.tasks.into_iter().filter(|task| {
                     task.configuration.runtime == RuntimeKind::Codex
                         && task.worktree_path.is_some()
@@ -226,18 +228,20 @@ pub async fn serve(
                             if let Err(error) =
                                 crate::providers::launch(task, service.clone(), admin.clone()).await
                             {
-                                service.dispatch(
-                                    &admin,
-                                    Request {
-                                        command_id: crate::new_id(),
-                                        command: Command::FinishTask {
-                                            task_id: id,
-                                            success: false,
-                                            summary: error,
-                                            revision: None,
+                                service
+                                    .dispatch_async(
+                                        &admin,
+                                        Request {
+                                            command_id: crate::new_id(),
+                                            command: Command::FinishTask {
+                                                task_id: id,
+                                                success: false,
+                                                summary: error,
+                                                revision: None,
+                                            },
                                         },
-                                    },
-                                );
+                                    )
+                                    .await;
                             }
                         });
                     }
