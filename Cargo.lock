@@ -1798,6 +1798,8 @@ dependencies = [
  "bevy_egui",
  "deskbound-protocol",
  "reqwest",
+ "serde_json",
+ "tungstenite",
 ]
 
 [[package]]
