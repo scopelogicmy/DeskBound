@@ -1,6 +1,7 @@
 use crate::Failure;
 use deskbound_protocol::{AgentRole, application::*};
 use rusqlite::Connection;
+mod migrations;
 mod worker;
 pub(crate) use worker::DatabaseWorker;
 
@@ -37,6 +38,7 @@ pub(crate) fn initialize(database: &Connection) -> Result<(), Failure> {
             },
         )?;
     }
+    migrations::apply(database)?;
     Ok(())
 }
 

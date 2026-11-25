@@ -105,6 +105,9 @@ mod tests {
     fn task(id: &str, agent: &str, role: AgentRole, sequence: u64) -> TaskRecord {
         TaskRecord {
             id: id.into(),
+            run_id: deskbound_protocol::application::RunId::parse(format!("run-{id}"))
+                .unwrap_or_else(|error| panic!("{error}")),
+            configuration_revision: "0".repeat(64),
             thread_id: format!("thread-{id}"),
             spec: TaskSpec {
                 base_revision: None,

@@ -85,12 +85,12 @@ pub(crate) fn query(
         }
         Command::ReadThread{thread_id,before,limit,search}=>{
             let limit=(*limit).clamp(1,100);
-            let mut statement=database.prepare("SELECT id,thread_id,task_id,sequence,kind,text FROM messages WHERE thread_id=?1 AND sequence<?2 AND instr(text,?3)>0 ORDER BY sequence DESC LIMIT ?4").map_err(|error|error.to_string())?;
-            let rows=statement.query_map(params![thread_id,before.unwrap_or(i64::MAX as u64),search,limit+1],|row|Ok((row.get::<_,String>(0)?,row.get::<_,String>(1)?,row.get::<_,String>(2)?,row.get::<_,u64>(3)?,row.get::<_,String>(4)?,row.get::<_,String>(5)?))).map_err(|error|error.to_string())?;
+            let mut statement=database.prepare("SELECT id,thread_id,task_id,sequence,kind,text,run_id FROM messages WHERE thread_id=?1 AND sequence<?2 AND instr(text,?3)>0 ORDER BY sequence DESC LIMIT ?4").map_err(|error|error.to_string())?;
+            let rows=statement.query_map(params![thread_id,before.unwrap_or(i64::MAX as u64),search,limit+1],|row|Ok((row.get::<_,String>(0)?,row.get::<_,String>(1)?,row.get::<_,String>(2)?,row.get::<_,u64>(3)?,row.get::<_,String>(4)?,row.get::<_,String>(5)?,row.get::<_,String>(6)?))).map_err(|error|error.to_string())?;
             let mut messages=Vec::new();
             for row in rows {
-                let (id,thread_id,task_id,sequence,kind,text)=row.map_err(|error|error.to_string())?;
-                messages.push(ThreadMessage{id,thread_id,task_id,sequence,kind:serde_json::from_str(&kind).map_err(|error|error.to_string())?,text});
+                let (id,thread_id,task_id,sequence,kind,text,run_id)=row.map_err(|error|error.to_string())?;
+                messages.push(ThreadMessage{id,run_id:RunId::parse(run_id)?,thread_id,task_id,sequence,kind:serde_json::from_str(&kind).map_err(|error|error.to_string())?,text});
             }
             let has_more=messages.len()>limit;messages.truncate(limit);messages.reverse();
             Ok(Some(Response::Messages{messages,has_more}))
@@ -144,7 +144,7 @@ fn add_message(
             )
             .map_err(|error| error.to_string())?;
     } else {
-        database.execute("INSERT INTO messages(id,thread_id,task_id,sequence,kind,text) VALUES(?1,?2,?3,?4,?5,?6)",params![id,task.thread_id,task_id,snapshot.sequence,serde_json::to_string(&kind).map_err(|error|error.to_string())?,text]).map_err(|error|error.to_string())?;
+        database.execute("INSERT INTO messages(id,thread_id,task_id,sequence,kind,text,run_id) VALUES(?1,?2,?3,?4,?5,?6,?7)",params![id,task.thread_id,task_id,snapshot.sequence,serde_json::to_string(&kind).map_err(|error|error.to_string())?,text,task.run_id.as_str()]).map_err(|error|error.to_string())?;
     }
     Ok(())
 }
@@ -205,8 +205,12 @@ pub(crate) fn mutate(
             if spec.parent_task_id.is_some() {
                 spec.agent_id = format!("{}:{}", spec.agent_id, new_id());
             }
+            let configuration_revision =
+                hash(&serde_json::to_string(&configuration).map_err(|error| error.to_string())?);
             let task = TaskRecord {
                 id: new_id(),
+                run_id: RunId::parse(new_id())?,
+                configuration_revision,
                 thread_id: new_id(),
                 spec,
                 state: TaskState::Queued,

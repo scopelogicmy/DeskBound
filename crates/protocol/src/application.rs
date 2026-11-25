@@ -1,6 +1,34 @@
 use crate::AgentRole;
 use serde::{Deserialize, Serialize};
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
+#[serde(transparent)]
+pub struct RunId(String);
+
+impl RunId {
+    pub fn parse(value: String) -> Result<Self, String> {
+        if value.is_empty()
+            || value.len() > 160
+            || !value
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+        {
+            return Err("Invalid run ID".into());
+        }
+        Ok(Self(value))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl<'de> Deserialize<'de> for RunId {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Self::parse(String::deserialize(deserializer)?).map_err(serde::de::Error::custom)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RuntimeKind {
@@ -66,6 +94,8 @@ pub struct TaskSpec {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TaskRecord {
     pub id: String,
+    pub run_id: RunId,
+    pub configuration_revision: String,
     pub thread_id: String,
     pub spec: TaskSpec,
     pub state: TaskState,
@@ -93,6 +123,7 @@ pub enum MessageKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ThreadMessage {
     pub id: String,
+    pub run_id: RunId,
     pub thread_id: String,
     pub task_id: String,
     pub sequence: u64,
@@ -241,4 +272,18 @@ pub struct Reply {
 pub enum ServerFrame {
     Reply { reply: Reply },
     Changed { sequence: u64 },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::RunId;
+
+    #[test]
+    fn external_run_ids_reject_empty_or_invalid_values() {
+        for text in ["", "contains space", "run/escape", "世界"] {
+            assert!(serde_json::from_str::<RunId>(&format!("\"{text}\"")).is_err());
+        }
+        assert!(RunId::parse("a".repeat(161)).is_err());
+        assert!(RunId::parse("run-123_4".into()).is_ok());
+    }
 }
