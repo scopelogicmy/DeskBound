@@ -32,6 +32,14 @@ Wave 1 has integrated code, but its full acceptance gate remains open. The user 
 - Partial-output interruption remains a scripted notice, not a verified native stream failure. Raw HTTP transport faults and stable run attribution now have tests. Native model-stream faults, multi-run conversation history, and graphical acceptance still require work.
 - A global Codex `low` reasoning override was removed during delegation troubleshooting. A fresh default-setting Luna worker then completed an actual edit/check/commit. Keep subsequent worker options empty and verify their artifacts.
 
+### Output and provenance integration checkpoint
+
+- Paged output is exposed through MCP and the desktop. Each page carries its RPC request ID. The desktop rejects replies from a closed request even after reopening the same message, retains one page of at most 64 KiB, and clears it on run selection changes. Regression tests and service output authorization/persistence tests passed.
+- Native scoped agents cannot call `FinishTask` to free their desk before the adapter stops the process. A service workflow test verifies the rejected command preserves desk occupancy.
+- The connected coding scenario passed against the integrated service at `artifacts/paging-request-correlation-20261125/scenario`. The actual desktop Connection/service restart check also passed. Desktop tests, workspace Clippy, formatting, and boundary checks passed for this integration.
+- The live provenance checker is integrated. The observed Codex run at `/tmp/deskbound-live-provider-provenance-20261125-a/smoke.json` completed with matching frozen configuration revision and selected-skill file hash, reported limitations, and no remaining service descendants. The marker is inconclusive for skill delivery because the task prompt also requests it. This evidence does not establish final prompt inclusion or global skill isolation.
+- The delivery contract remains a proposal. Its planning/approval transitions, correction count, negative test evidence, candidate integration, and trusted evidence ownership need revision before implementation. Visual verification and the final combined memory gate remain pending.
+
 ### Wave 2 contract checkpoint
 
 The first storage unit is integrated. SQLite has one owned blocking worker and a 64-request queue. Provider and transport database waits use blocking-safe async entry points. Service tests, overload/shutdown checks, a contended-write async-timer test, actual desktop/service restart, and the connected coding scenario passed.
