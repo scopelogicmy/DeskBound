@@ -330,6 +330,7 @@ pub(crate) fn mutate(
             snapshot
                 .approvals
                 .retain(|request| !cancelled.contains(&request.task_id));
+            crate::delivery::task_cancelled(database, snapshot, &task_id)?;
             Ok(Response::Accepted)
         }
         Command::ReportMessage {

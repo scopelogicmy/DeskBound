@@ -1470,3 +1470,49 @@ fn scoped_credentials_cannot_use_admin_delivery_commands() {
         assert!(scoped(&service, &reviewer_token, command).is_err());
     }
 }
+
+#[test]
+fn cancellation_marks_the_delivery_and_stops_sibling_builders() {
+    let directory = ok(TemporaryDirectory::new("delivery-cancel"), "directory");
+    let repository = ok(Repository::create("delivery-cancel-repo"), "repository");
+    let service = ok(Service::open(&directory.path, TOKEN.into()), "service");
+
+    let (_, planner, _) = start_delivery(&service, &repository);
+    ok(
+        admin(
+            &service,
+            Command::CancelTask {
+                task_id: planner.id.clone(),
+                cascade: true,
+            },
+        ),
+        "cancel planner",
+    );
+    assert!(matches!(
+        snapshot_delivery(&service, &planner.id).state,
+        DeliveryState::Cancelled
+    ));
+
+    let (_, planner, _, _) = building(&service, &repository);
+    let builders = approved_builders(&service, &planner.id);
+    assert_eq!(builders.len(), 2);
+    ok(
+        admin(
+            &service,
+            Command::CancelTask {
+                task_id: builders[0].id.clone(),
+                cascade: false,
+            },
+        ),
+        "cancel first builder",
+    );
+    assert!(matches!(
+        snapshot_delivery(&service, &planner.id).state,
+        DeliveryState::Failed { .. }
+    ));
+    let sibling = snapshot_task(&service, &builders[1].id);
+    assert!(matches!(
+        sibling.state,
+        TaskState::Cancelling { .. } | TaskState::Cancelled
+    ));
+}

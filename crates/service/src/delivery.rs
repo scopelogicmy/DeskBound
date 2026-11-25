@@ -59,6 +59,80 @@ pub(crate) fn task_finished(
     }
 }
 
+pub(crate) fn task_cancelled(
+    _database: &Connection,
+    snapshot: &mut Snapshot,
+    task_id: &str,
+) -> Result<(), String> {
+    let Some(task) = snapshot
+        .tasks
+        .iter()
+        .find(|task| task.id == task_id)
+        .cloned()
+    else {
+        return Ok(());
+    };
+    let planner_task_id = if let Some(link) = &task.delivery {
+        link.planner_task_id.clone()
+    } else if snapshot
+        .deliveries
+        .iter()
+        .any(|delivery| delivery.planner_task_id == task_id)
+    {
+        task_id.to_owned()
+    } else {
+        return Ok(());
+    };
+    let Some(index) = snapshot
+        .deliveries
+        .iter()
+        .position(|delivery| delivery.planner_task_id == planner_task_id)
+    else {
+        return Ok(());
+    };
+    if delivery_is_terminal(&snapshot.deliveries[index].state) {
+        return Ok(());
+    }
+    if planner_task_id == task_id {
+        snapshot.deliveries[index].state = DeliveryState::Cancelled;
+        return Ok(());
+    }
+    let role = task
+        .delivery
+        .as_ref()
+        .map(|link| link.role)
+        .unwrap_or(AgentRole::Builder);
+    snapshot.deliveries[index].state = DeliveryState::Failed {
+        reason: format!("{} task was cancelled", role_label(role)),
+    };
+    if let Some(link) = &task.delivery {
+        if link.role == AgentRole::Builder {
+            cancel_sibling_builders(snapshot, link, task_id);
+        }
+    }
+    Ok(())
+}
+
+fn cancel_sibling_builders(snapshot: &mut Snapshot, link: &DeliveryTaskLink, keep: &str) {
+    let siblings: Vec<String> = snapshot
+        .tasks
+        .iter()
+        .filter(|task| {
+            task.id != keep
+                && !task.state.is_terminal()
+                && task.delivery.as_ref().is_some_and(|candidate| {
+                    candidate.planner_task_id == link.planner_task_id
+                        && candidate.attempt == link.attempt
+                        && candidate.role == AgentRole::Builder
+                })
+        })
+        .map(|task| task.id.clone())
+        .collect();
+    for sibling in siblings {
+        let _ = crate::execution::scheduler::cancel(&mut snapshot.tasks, &sibling, false);
+    }
+}
+
 pub(crate) fn mutate(
     database: &Connection,
     snapshot: &mut Snapshot,
@@ -839,12 +913,14 @@ fn builder_finished(
             snapshot.deliveries[index].state = DeliveryState::Failed {
                 reason: format!("Builder failed: {reason}"),
             };
+            cancel_sibling_builders(snapshot, link, &task.id);
             return Ok(());
         }
         TaskState::Cancelled | TaskState::Interrupted => {
             snapshot.deliveries[index].state = DeliveryState::Failed {
                 reason: "Builder turn was cancelled or interrupted".into(),
             };
+            cancel_sibling_builders(snapshot, link, &task.id);
             return Ok(());
         }
         _ => return Ok(()),
