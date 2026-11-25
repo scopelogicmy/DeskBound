@@ -29,6 +29,12 @@ pub struct Service {
     endpoint: Mutex<Option<String>>,
 }
 
+impl Drop for Service {
+    fn drop(&mut self) {
+        let _ = fs2::FileExt::unlock(&self._instance_lock);
+    }
+}
+
 pub(crate) fn error(code: &str, message: impl Into<String>) -> RpcError {
     RpcError {
         code: code.into(),

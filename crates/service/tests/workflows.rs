@@ -251,3 +251,14 @@ async fn mcp_delegation_uses_real_authorized_command_path() -> Result<(), Failur
     server.abort();
     Ok(())
 }
+
+#[test]
+fn instance_lock_excludes_concurrent_service_and_releases_on_drop() -> Result<(), Failure> {
+    let directory = Project::new()?;
+    let service = Service::open(&directory.0, TOKEN.into())?;
+    assert!(Service::open(&directory.0, TOKEN.into()).is_err());
+    drop(service);
+    let reopened = Service::open(&directory.0, TOKEN.into())?;
+    assert!(!reopened.snapshot()?.agents.is_empty());
+    Ok(())
+}
