@@ -135,20 +135,39 @@ fn create_repository(root: &Path) -> Result<(PathBuf, String), Failure> {
 }
 
 fn resolve_service_binary() -> Result<PathBuf, Failure> {
+    if let Some(binary) = find_service_binary()? {
+        return Ok(binary);
+    }
+    let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+    let output = ProcessCommand::new(cargo)
+        .args(["build", "-p", "deskbound-service"])
+        .current_dir(&workspace)
+        .output()
+        .map_err(|error| format!("deskbound-service cannot be built: {error}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "deskbound-service build failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        ));
+    }
+    find_service_binary()?.ok_or_else(|| {
+        "deskbound-service was built but cannot be found above the test executable".into()
+    })
+}
+
+fn find_service_binary() -> Result<Option<PathBuf>, Failure> {
     let executable = std::env::current_exe()
         .map_err(|error| format!("test executable cannot be resolved: {error}"))?;
     let mut directory = executable.parent();
     while let Some(current) = directory {
         let candidate = current.join("deskbound-service");
         if candidate.is_file() {
-            return Ok(candidate);
+            return Ok(Some(candidate));
         }
         directory = current.parent();
     }
-    Err(format!(
-        "deskbound-service was not found above {}; build it before running this journey",
-        executable.display()
-    ))
+    Ok(None)
 }
 
 struct ServiceProcess {
