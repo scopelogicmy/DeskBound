@@ -23,7 +23,9 @@ DEFAULT_SECONDS = 15.0
 DEFAULT_INTERVAL_SECONDS = 0.2
 MINIMUM_SECONDS = 1.0
 MINIMUM_INTERVAL_SECONDS = 0.05
-PROCESS_TABLE_TIMEOUT_SECONDS = 10
+PROCESS_TABLE_TIMEOUT_SECONDS = 30
+APP_PROCESS_TIMEOUT_SECONDS = 5
+EXTERNAL_SAMPLE_INTERVAL_SECONDS = 15.0
 STARTUP_TIMEOUT_SECONDS = 20
 READY_TIMEOUT_SECONDS = 10
 SHUTDOWN_TIMEOUT_SECONDS = 10
@@ -48,20 +50,9 @@ def process_table():
     return ps_process_table()
 
 
-def ps_process_table():
-    completed = subprocess.run(
-        ["ps", "-axo", "pid=,ppid=,rss=,pcpu=,command="],
-        capture_output=True,
-        text=True,
-        timeout=PROCESS_TABLE_TIMEOUT_SECONDS,
-        env={**os.environ, "LC_ALL": "C"},
-    )
-    if completed.returncode != 0:
-        raise MeasureError(
-            f"process table could not be read: {completed.stderr.strip()}"
-        )
+def parse_ps_rows(text):
     table = {}
-    for line in completed.stdout.splitlines():
+    for line in text.splitlines():
         fields = line.split(None, 4)
         if len(fields) < 4:
             continue
@@ -79,6 +70,36 @@ def ps_process_table():
             "command": fields[4] if len(fields) > 4 else "",
         }
     return table
+
+
+def ps_process_table():
+    completed = subprocess.run(
+        ["ps", "-axo", "pid=,ppid=,rss=,pcpu=,command="],
+        capture_output=True,
+        text=True,
+        timeout=PROCESS_TABLE_TIMEOUT_SECONDS,
+        env={**os.environ, "LC_ALL": "C"},
+    )
+    if completed.returncode != 0:
+        raise MeasureError(
+            f"process table could not be read: {completed.stderr.strip()}"
+        )
+    return parse_ps_rows(completed.stdout)
+
+
+def app_process_rows(pids):
+    completed = subprocess.run(
+        ["ps", "-p", ",".join(str(pid) for pid in pids), "-o", "pid=,ppid=,rss=,pcpu=,command="],
+        capture_output=True,
+        text=True,
+        timeout=APP_PROCESS_TIMEOUT_SECONDS,
+        env={**os.environ, "LC_ALL": "C"},
+    )
+    if completed.returncode != 0:
+        raise MeasureError(
+            f"app process rows could not be read: {completed.stderr.strip()}"
+        )
+    return parse_ps_rows(completed.stdout)
 
 
 def linux_process_table():
@@ -156,6 +177,8 @@ def sample_window(
     seconds,
     interval,
     read_table=process_table,
+    read_app=None,
+    external_interval=EXTERNAL_SAMPLE_INTERVAL_SECONDS,
     monotonic=time.monotonic,
     sleep=time.sleep,
     data_directory=None,
@@ -166,15 +189,46 @@ def sample_window(
         raise ValueError("sampling interval is outside the bounded range")
     samples = []
     gaps = []
+    sampling_errors = []
     external = {}
     external_peak_bytes = 0
     started = monotonic()
     ended_early = False
+    table = None
+    next_external = 0.0
+    consecutive_app_errors = 0
     while True:
-        table = read_table()
         elapsed = monotonic() - started
-        desktop_row = table.get(desktop_pid)
-        service_row = table.get(service_pid)
+        refresh_external = True
+        if read_app is None:
+            table = read_table()
+            rows = table
+        else:
+            try:
+                rows = read_app((desktop_pid, service_pid))
+                consecutive_app_errors = 0
+            except MeasureError as error:
+                consecutive_app_errors += 1
+                sampling_errors.append(
+                    {"elapsed_seconds": round(elapsed, 3), "reason": str(error)}
+                )
+                if consecutive_app_errors >= 5:
+                    raise
+                sleep(min(interval, seconds - elapsed))
+                continue
+            if table is None or elapsed >= next_external:
+                try:
+                    table = read_table()
+                    next_external = elapsed + external_interval
+                except MeasureError as error:
+                    sampling_errors.append(
+                        {"elapsed_seconds": round(elapsed, 3), "reason": str(error)}
+                    )
+                    table = None
+            else:
+                refresh_external = False
+        desktop_row = rows.get(desktop_pid)
+        service_row = rows.get(service_pid)
         missing = [
             name
             for name, row in (("desktop", desktop_row), ("service", service_row))
@@ -205,22 +259,23 @@ def sample_window(
             if len(missing) == 2:
                 ended_early = True
                 break
-        external_total = 0
-        for root_pid, role in ((desktop_pid, "desktop"), (service_pid, "service")):
-            if table.get(root_pid) is None:
-                continue
-            for pid, depth in descendants(table, root_pid):
-                row = table[pid]
-                merge_external(
-                    external,
-                    pid,
-                    row,
-                    f"{role}_descendant",
-                    depth,
-                    data_directory,
-                )
-                external_total += row["resident_bytes"]
-        external_peak_bytes = max(external_peak_bytes, external_total)
+        if table is not None and refresh_external:
+            external_total = 0
+            for root_pid, role in ((desktop_pid, "desktop"), (service_pid, "service")):
+                if table.get(root_pid) is None:
+                    continue
+                for pid, depth in descendants(table, root_pid):
+                    row = table[pid]
+                    merge_external(
+                        external,
+                        pid,
+                        row,
+                        f"{role}_descendant",
+                        depth,
+                        data_directory,
+                    )
+                    external_total += row["resident_bytes"]
+            external_peak_bytes = max(external_peak_bytes, external_total)
         if elapsed >= seconds:
             break
         sleep(min(interval, seconds - elapsed))
@@ -238,6 +293,7 @@ def sample_window(
             external.values(), key=lambda entry: entry["pid"]
         ),
         "external_peak_sampled_bytes": external_peak_bytes,
+        "sampling_errors": sampling_errors,
         "sampled_seconds": samples[-1]["elapsed_seconds"],
     }
 
@@ -344,6 +400,7 @@ def measure_pids(
         seconds,
         interval,
         read_table=read_table,
+        read_app=app_process_rows if read_table is process_table else None,
         monotonic=monotonic,
         sleep=sleep,
         data_directory=data_directory,
@@ -464,7 +521,11 @@ def measure_pids(
             "method": "unavailable_standard_library",
             "notes": list(GPU_NOTES),
         },
-        "attribution_gaps": gaps,
+        "attribution_gaps": gaps
+        + [
+            {"reason": error["reason"], "elapsed_seconds": error["elapsed_seconds"]}
+            for error in window.get("sampling_errors", [])
+        ],
         "limitations": limitations,
         "measurement": "One process-table snapshot per sample pairs desktop and service RSS at the same instant; the peak is the maximum of those paired sums. macOS uses ps RSS (KiB) and macOS ru_maxrss is not used. Linux reads /proc VmRSS.",
         "result": {"passed": passed, "reasons": reasons},
