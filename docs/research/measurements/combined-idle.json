@@ -1,0 +1,471 @@
+{
+  "scope": "Combined desktop and service resident memory for one DeskBound application; external workloads and GPU allocations are reported separately.",
+  "status": "passed",
+  "host": {
+    "platform": "macOS-26.6.2-arm64-arm-64bit",
+    "machine": "arm64",
+    "python": "3.11.8",
+    "logical_cores": 15,
+    "physical_memory_bytes": 25769803776
+  },
+  "binaries": {
+    "desktop": {
+      "path": "/Users/moose/Desktop/Productivity/DeskBound/target/release/deskbound-desktop",
+      "exists": true,
+      "size_bytes": 35823264,
+      "sha256": "a7ea84e38a18ae7882c3046f910ba6fcf9399de29adbf89cfe97f28c2fa84556"
+    },
+    "service": {
+      "path": "/Users/moose/Desktop/Productivity/DeskBound/target/release/deskbound-service",
+      "exists": true,
+      "size_bytes": 5377296,
+      "sha256": "e610f7731fb535bebbef406aaef4ffc972065ae185944eedfc01dc203eb9c4f2"
+    }
+  },
+  "scenario": {
+    "mode": "launch",
+    "label": "sample",
+    "seconds": 10.0,
+    "interval_seconds": 0.25,
+    "idle": true,
+    "list_only": false,
+    "data_dir": "/var/folders/wc/blyzb2mx43sft3qzg0cwmf4c0000gn/T/deskbound-combined-data-dkutxdrx"
+  },
+  "processes": {
+    "desktop": {
+      "pid": 53717,
+      "command": "target/release/deskbound-desktop --service-url http://127.0.0.1:49570 --benchmark-seconds 15 --idle"
+    },
+    "service": {
+      "pid": 53714,
+      "command": "target/release/deskbound-service --data-dir /var/folders/wc/blyzb2mx43sft3qzg0cwmf4c0000gn/T/deskbound-combined-data-dkutxdrx --port 0"
+    }
+  },
+  "samples": [
+    {
+      "timestamp": "2026-11-25T16:54:22+0800",
+      "elapsed_seconds": 0.046,
+      "desktop_pid": 53717,
+      "desktop_resident_bytes": 32768,
+      "desktop_cpu_percent": 0.0,
+      "service_pid": 53714,
+      "service_resident_bytes": 5324800,
+      "service_cpu_percent": 1.1,
+      "combined_resident_bytes": 5357568
+    },
+    {
+      "timestamp": "2026-11-25T16:54:22+0800",
+      "elapsed_seconds": 0.361,
+      "desktop_pid": 53717,
+      "desktop_resident_bytes": 32768,
+      "desktop_cpu_percent": 0.0,
+      "service_pid": 53714,
+      "service_resident_bytes": 5324800,
+      "service_cpu_percent": 0.3,
+      "combined_resident_bytes": 5357568
+    },
+    {
+      "timestamp": "2026-11-25T16:54:23+0800",
+      "elapsed_seconds": 0.686,
+      "desktop_pid": 53717,
+      "desktop_resident_bytes": 32768,
+      "desktop_cpu_percent": 0.0,
+      "service_pid": 53714,
+      "service_resident_bytes": 5324800,
+      "service_cpu_percent": 0.0,
+      "combined_resident_bytes": 5357568
+    },
+    {
+      "timestamp": "2026-11-25T16:54:23+0800",
+      "elapsed_seconds": 0.99,
+      "desktop_pid": 53717,
+      "desktop_resident_bytes": 32768,
+      "desktop_cpu_percent": 0.0,
+      "service_pid": 53714,
+      "service_resident_bytes": 5324800,
+      "service_cpu_percent": 0.0,
+      "combined_resident_bytes": 5357568
+    },
+    {
+      "timestamp": "2026-11-25T16:54:23+0800",
+      "elapsed_seconds": 1.296,
+      "desktop_pid": 53717,
+      "desktop_resident_bytes": 42303488,
+      "desktop_cpu_percent": 7.1,
+      "service_pid": 53714,
+      "service_resident_bytes": 5816320,
+      "service_cpu_percent": 0.0,
+      "combined_resident_bytes": 48119808
+    },
+    {
+      "timestamp": "2026-11-25T16:54:24+0800",
+      "elapsed_seconds": 1.632,
+      "desktop_pid": 53717,
+      "desktop_resident_bytes": 92962816,
+      "desktop_cpu_percent": 15.8,
+      "service_pid": 53714,
+      "service_resident_bytes": 5816320,
+      "service_cpu_percent": 0.0,
+      "combined_resident_bytes": 98779136
+    },
+    {
+      "timestamp": "2026-11-25T16:54:24+0800",
+      "elapsed_seconds": 1.955,
+      "desktop_pid": 53717,
+      "desktop_resident_bytes": 118079488,
+      "desktop_cpu_percent": 24.3,
+      "service_pid": 53714,
+      "service_resident_bytes": 5816320,
+      "service_cpu_percent": 0.0,
+      "combined_resident_bytes": 123895808
+    },
+    {
+      "timestamp": "2026-11-25T16:54:24+0800",
+      "elapsed_seconds": 2.253,
+      "desktop_pid": 53717,
+      "desktop_resident_bytes": 118685696,
+      "desktop_cpu_percent": 11.7,
+      "service_pid": 53714,
+      "service_resident_bytes": 5816320,
+      "service_cpu_percent": 0.0,
+      "combined_resident_bytes": 124502016
+    },
+    {
+      "timestamp": "2026-11-25T16:54:25+0800",
+      "elapsed_seconds": 2.581,
+      "desktop_pid": 53717,
+      "desktop_resident_bytes": 130269184,
+      "desktop_cpu_percent": 17.9,
+      "service_pid": 53714,
+      "service_resident_bytes": 3997696,
+      "service_cpu_percent": 0.0,
+      "combined_resident_bytes": 134266880
+    },
+    {
+      "timestamp": "2026-11-25T16:54:25+0800",
+      "elapsed_seconds": 2.881,
+      "desktop_pid": 53717,
+      "desktop_resident_bytes": 123650048,
+      "desktop_cpu_percent": 9.0,
+      "service_pid": 53714,
+      "service_resident_bytes": 3997696,
+      "service_cpu_percent": 0.0,
+      "combined_resident_bytes": 127647744
+    },
+    {
+      "timestamp": "2026-11-25T16:54:25+0800",
+      "elapsed_seconds": 3.189,
+      "desktop_pid": 53717,
+      "desktop_resident_bytes": 123682816,
+      "desktop_cpu_percent": 2.0,
+      "service_pid": 53714,
+      "service_resident_bytes": 3997696,
+      "service_cpu_percent": 0.0,
+      "combined_resident_bytes": 127680512
+    },
+    {
+      "timestamp": "2026-11-25T16:54:26+0800",
+      "elapsed_seconds": 3.488,
+      "desktop_pid": 53717,
+      "desktop_resident_bytes": 123781120,
+      "desktop_cpu_percent": 1.3,
+      "service_pid": 53714,
+      "service_resident_bytes": 3997696,
+      "service_cpu_percent": 0.0,
+      "combined_resident_bytes": 127778816
+    },
+    {
+      "timestamp": "2026-11-25T16:54:26+0800",
+      "elapsed_seconds": 3.794,
+      "desktop_pid": 53717,
+      "desktop_resident_bytes": 123682816,
+      "desktop_cpu_percent": 1.1,
+      "service_pid": 53714,
+      "service_resident_bytes": 3997696,
+      "service_cpu_percent": 0.0,
+      "combined_resident_bytes": 127680512
+    },
+    {
+      "timestamp": "2026-11-25T16:54:26+0800",
+      "elapsed_seconds": 4.099,
+      "desktop_pid": 53717,
+      "desktop_resident_bytes": 123682816,
+      "desktop_cpu_percent": 1.2,
+      "service_pid": 53714,
+      "service_resident_bytes": 3997696,
+      "service_cpu_percent": 0.0,
+      "combined_resident_bytes": 127680512
+    },
+    {
+      "timestamp": "2026-11-25T16:54:26+0800",
+      "elapsed_seconds": 4.421,
+      "desktop_pid": 53717,
+      "desktop_resident_bytes": 123060224,
+      "desktop_cpu_percent": 0.5,
+      "service_pid": 53714,
+      "service_resident_bytes": 3997696,
+      "service_cpu_percent": 0.0,
+      "combined_resident_bytes": 127057920
+    },
+    {
+      "timestamp": "2026-11-25T16:54:27+0800",
+      "elapsed_seconds": 4.721,
+      "desktop_pid": 53717,
+      "desktop_resident_bytes": 120995840,
+      "desktop_cpu_percent": 0.6,
+      "service_pid": 53714,
+      "service_resident_bytes": 3997696,
+      "service_cpu_percent": 0.0,
+      "combined_resident_bytes": 124993536
+    },
+    {
+      "timestamp": "2026-11-25T16:54:27+0800",
+      "elapsed_seconds": 5.035,
+      "desktop_pid": 53717,
+      "desktop_resident_bytes": 120897536,
+      "desktop_cpu_percent": 0.9,
+      "service_pid": 53714,
+      "service_resident_bytes": 3997696,
+      "service_cpu_percent": 0.0,
+      "combined_resident_bytes": 124895232
+    },
+    {
+      "timestamp": "2026-11-25T16:54:27+0800",
+      "elapsed_seconds": 5.335,
+      "desktop_pid": 53717,
+      "desktop_resident_bytes": 120897536,
+      "desktop_cpu_percent": 0.8,
+      "service_pid": 53714,
+      "service_resident_bytes": 3997696,
+      "service_cpu_percent": 0.0,
+      "combined_resident_bytes": 124895232
+    },
+    {
+      "timestamp": "2026-11-25T16:54:28+0800",
+      "elapsed_seconds": 5.635,
+      "desktop_pid": 53717,
+      "desktop_resident_bytes": 120897536,
+      "desktop_cpu_percent": 0.9,
+      "service_pid": 53714,
+      "service_resident_bytes": 3997696,
+      "service_cpu_percent": 0.0,
+      "combined_resident_bytes": 124895232
+    },
+    {
+      "timestamp": "2026-11-25T16:54:28+0800",
+      "elapsed_seconds": 5.941,
+      "desktop_pid": 53717,
+      "desktop_resident_bytes": 119373824,
+      "desktop_cpu_percent": 0.3,
+      "service_pid": 53714,
+      "service_resident_bytes": 3997696,
+      "service_cpu_percent": 0.0,
+      "combined_resident_bytes": 123371520
+    },
+    {
+      "timestamp": "2026-11-25T16:54:28+0800",
+      "elapsed_seconds": 6.239,
+      "desktop_pid": 53717,
+      "desktop_resident_bytes": 119193600,
+      "desktop_cpu_percent": 0.4,
+      "service_pid": 53714,
+      "service_resident_bytes": 3997696,
+      "service_cpu_percent": 0.0,
+      "combined_resident_bytes": 123191296
+    },
+    {
+      "timestamp": "2026-11-25T16:54:29+0800",
+      "elapsed_seconds": 6.545,
+      "desktop_pid": 53717,
+      "desktop_resident_bytes": 119193600,
+      "desktop_cpu_percent": 0.9,
+      "service_pid": 53714,
+      "service_resident_bytes": 3997696,
+      "service_cpu_percent": 0.0,
+      "combined_resident_bytes": 123191296
+    },
+    {
+      "timestamp": "2026-11-25T16:54:29+0800",
+      "elapsed_seconds": 6.848,
+      "desktop_pid": 53717,
+      "desktop_resident_bytes": 119193600,
+      "desktop_cpu_percent": 0.9,
+      "service_pid": 53714,
+      "service_resident_bytes": 3997696,
+      "service_cpu_percent": 0.0,
+      "combined_resident_bytes": 123191296
+    },
+    {
+      "timestamp": "2026-11-25T16:54:29+0800",
+      "elapsed_seconds": 7.148,
+      "desktop_pid": 53717,
+      "desktop_resident_bytes": 118145024,
+      "desktop_cpu_percent": 0.9,
+      "service_pid": 53714,
+      "service_resident_bytes": 3997696,
+      "service_cpu_percent": 0.0,
+      "combined_resident_bytes": 122142720
+    },
+    {
+      "timestamp": "2026-11-25T16:54:29+0800",
+      "elapsed_seconds": 7.454,
+      "desktop_pid": 53717,
+      "desktop_resident_bytes": 118145024,
+      "desktop_cpu_percent": 6.8,
+      "service_pid": 53714,
+      "service_resident_bytes": 3997696,
+      "service_cpu_percent": 0.0,
+      "combined_resident_bytes": 122142720
+    },
+    {
+      "timestamp": "2026-11-25T16:54:30+0800",
+      "elapsed_seconds": 7.765,
+      "desktop_pid": 53717,
+      "desktop_resident_bytes": 117112832,
+      "desktop_cpu_percent": 24.0,
+      "service_pid": 53714,
+      "service_resident_bytes": 3997696,
+      "service_cpu_percent": 0.0,
+      "combined_resident_bytes": 121110528
+    },
+    {
+      "timestamp": "2026-11-25T16:54:30+0800",
+      "elapsed_seconds": 8.064,
+      "desktop_pid": 53717,
+      "desktop_resident_bytes": 117129216,
+      "desktop_cpu_percent": 23.9,
+      "service_pid": 53714,
+      "service_resident_bytes": 3997696,
+      "service_cpu_percent": 0.0,
+      "combined_resident_bytes": 121126912
+    },
+    {
+      "timestamp": "2026-11-25T16:54:30+0800",
+      "elapsed_seconds": 8.372,
+      "desktop_pid": 53717,
+      "desktop_resident_bytes": 117129216,
+      "desktop_cpu_percent": 9.3,
+      "service_pid": 53714,
+      "service_resident_bytes": 3997696,
+      "service_cpu_percent": 0.0,
+      "combined_resident_bytes": 121126912
+    },
+    {
+      "timestamp": "2026-11-25T16:54:31+0800",
+      "elapsed_seconds": 8.675,
+      "desktop_pid": 53717,
+      "desktop_resident_bytes": 114900992,
+      "desktop_cpu_percent": 25.5,
+      "service_pid": 53714,
+      "service_resident_bytes": 3997696,
+      "service_cpu_percent": 0.0,
+      "combined_resident_bytes": 118898688
+    },
+    {
+      "timestamp": "2026-11-25T16:54:31+0800",
+      "elapsed_seconds": 8.994,
+      "desktop_pid": 53717,
+      "desktop_resident_bytes": 113360896,
+      "desktop_cpu_percent": 42.0,
+      "service_pid": 53714,
+      "service_resident_bytes": 3997696,
+      "service_cpu_percent": 0.0,
+      "combined_resident_bytes": 117358592
+    },
+    {
+      "timestamp": "2026-11-25T16:54:31+0800",
+      "elapsed_seconds": 9.307,
+      "desktop_pid": 53717,
+      "desktop_resident_bytes": 113491968,
+      "desktop_cpu_percent": 43.8,
+      "service_pid": 53714,
+      "service_resident_bytes": 3997696,
+      "service_cpu_percent": 0.0,
+      "combined_resident_bytes": 117489664
+    },
+    {
+      "timestamp": "2026-11-25T16:54:32+0800",
+      "elapsed_seconds": 9.619,
+      "desktop_pid": 53717,
+      "desktop_resident_bytes": 113360896,
+      "desktop_cpu_percent": 39.8,
+      "service_pid": 53714,
+      "service_resident_bytes": 3997696,
+      "service_cpu_percent": 0.0,
+      "combined_resident_bytes": 117358592
+    },
+    {
+      "timestamp": "2026-11-25T16:54:32+0800",
+      "elapsed_seconds": 9.921,
+      "desktop_pid": 53717,
+      "desktop_resident_bytes": 114769920,
+      "desktop_cpu_percent": 13.5,
+      "service_pid": 53714,
+      "service_resident_bytes": 3997696,
+      "service_cpu_percent": 0.0,
+      "combined_resident_bytes": 118767616
+    },
+    {
+      "timestamp": "2026-11-25T16:54:32+0800",
+      "elapsed_seconds": 10.053,
+      "desktop_pid": 53717,
+      "desktop_resident_bytes": 114769920,
+      "desktop_cpu_percent": 8.8,
+      "service_pid": 53714,
+      "service_resident_bytes": 3997696,
+      "service_cpu_percent": 0.0,
+      "combined_resident_bytes": 118767616
+    }
+  ],
+  "sample_count": 34,
+  "sampled_seconds": 10.053,
+  "combined_peak_bytes": 134266880,
+  "individual_peak_bytes": {
+    "desktop_resident_bytes": 130269184,
+    "service_resident_bytes": 5816320
+  },
+  "sum_of_individual_peaks_bytes": 136085504,
+  "thresholds": {
+    "combined_limit_bytes": 200000000,
+    "within_limit": true,
+    "comparison": "sampled peak of paired RSS sums"
+  },
+  "external_processes": [],
+  "external_peak_sampled_bytes": 0,
+  "gpu": {
+    "attributed_bytes": null,
+    "subtracted_bytes": 0,
+    "method": "unavailable_standard_library",
+    "notes": [
+      "No standard-library interface reports per-process GPU or VRAM residency on macOS or Linux; GPU allocations remain unattributed.",
+      "macOS unified memory means Metal and driver allocations may appear inside an app process RSS; the combined sample includes any residency the OS attributes to those processes.",
+      "No GPU residency was subtracted from either process."
+    ]
+  },
+  "attribution_gaps": [],
+  "limitations": [
+    "The combined figure is a sampled peak; it is not proof that no spike occurred between samples.",
+    "Resident-set sums double-count shared pages mapped into both app processes.",
+    "External provider, tool, and workload processes are reported separately and excluded from the app combined peak.",
+    "Provider or tool processes that start and exit between samples, or that are reparented without naming the application-data directory, are not observed.",
+    "GPU allocations are unattributed; no GPU residency is subtracted from either app process.",
+    "Launch logs are retained at /var/folders/wc/blyzb2mx43sft3qzg0cwmf4c0000gn/T/deskbound-combined-logs-54f46vu5."
+  ],
+  "measurement": "One process-table snapshot per sample pairs desktop and service RSS at the same instant; the peak is the maximum of those paired sums. macOS uses ps RSS (KiB) and macOS ru_maxrss is not used. Linux reads /proc VmRSS.",
+  "result": {
+    "passed": true,
+    "reasons": [
+      "combined sampled peak 134266880 bytes is within 200000000 bytes"
+    ]
+  },
+  "logs": {
+    "directory": "/var/folders/wc/blyzb2mx43sft3qzg0cwmf4c0000gn/T/deskbound-combined-logs-54f46vu5",
+    "service": "/var/folders/wc/blyzb2mx43sft3qzg0cwmf4c0000gn/T/deskbound-combined-logs-54f46vu5/service.log",
+    "desktop": "/var/folders/wc/blyzb2mx43sft3qzg0cwmf4c0000gn/T/deskbound-combined-logs-54f46vu5/desktop.log"
+  },
+  "runtime_cleanup": {
+    "desktop_exit_code": -15,
+    "service_exit_code": 0,
+    "data_directory_retained": false
+  }
+}

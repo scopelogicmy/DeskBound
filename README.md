@@ -79,17 +79,23 @@ python3 scripts/test_package_macos.py
 
 The packaging script builds the release workspace and assembles `DeskBound.app` with the desktop, the service, and required notices. The bundled desktop resolves the service beside itself and keeps application data outside the bundle. The smoke test packages into a path containing spaces, launches twice with fresh application data, verifies the bundled service and launch-record lifecycle, and records the signing state. Local bundles are ad-hoc signed only: they are not Developer ID signed or notarized, so Gatekeeper distribution checks would reject them.
 
-## Measure native memory
+## Measure combined memory
 
-Build the release executable, then run the measurement on macOS or Linux:
+Build both release binaries, then measure them together:
 
 ```sh
-cargo build --release -p deskbound-desktop
-python3 scripts/measure_native.py --seconds 15 --output artifacts/native-memory.json
-python3 scripts/measure_native.py --seconds 15 --idle --output artifacts/native-idle-memory.json
+cargo build --release -p deskbound-desktop -p deskbound-service
+python3 scripts/measure_combined.py --launch \
+  --desktop-bin target/release/deskbound-desktop \
+  --service-bin target/release/deskbound-service \
+  --seconds 60 --idle --report artifacts/combined-idle.json
+python3 scripts/measure_combined.py --launch \
+  --desktop-bin target/release/deskbound-desktop \
+  --service-bin target/release/deskbound-service \
+  --seconds 60 --list-only --report artifacts/combined-list-only.json
 ```
 
-The script records the process high-water resident memory and sampled CPU/RSS. It exits unsuccessfully when the executable fails or exceeds 200,000,000 bytes. This older script covers the desktop alone and now requires a running service plus DESKBOUND_TOKEN. Combined application benchmarks remain pending and must include the backend. Observer processes are not included. GPU and driver allocations are not separately attributed; unified-memory graphics may contribute to RSS. The short idle scenario does not establish the 60-second settled-idle CPU target.
+The runner pairs desktop and service RSS at each sample, sums each pair, and reports the sampled peak against the hard 200,000,000-byte combined gate. External provider/tool processes are reported separately; GPU residency is unattributed and never subtracted. A sampled peak is not proof that no inter-sample spike occurred. Short 10-second idle and list-only runs on this host measured 134,266,880 and 138,002,432 bytes; those are smoke measurements, not the final 30-minute soak or the full scenario matrix. The older desktop-only `measure_native.py` remains as historical evidence and is not the release gate.
 
 ## Probe the installed runtime
 
