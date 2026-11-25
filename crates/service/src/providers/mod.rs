@@ -73,7 +73,10 @@ pub(crate) async fn launch(
     } else {
         "read-only"
     };
-    let mut child = ProcessCommand::new("codex")
+    let mut command = ProcessCommand::new("codex");
+    #[cfg(unix)]
+    command.process_group(0);
+    let mut child = command
         .arg("app-server")
         .arg("--disable")
         .arg("multi_agent")
