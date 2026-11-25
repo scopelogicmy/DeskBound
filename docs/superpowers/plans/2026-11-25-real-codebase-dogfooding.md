@@ -69,7 +69,7 @@ Owner: Luna B. Modify `crates/service/src/workspaces.rs`; create `crates/service
 
 - [x] Inspect the recorded base-to-candidate Git diff, including renames, deletions, untracked checkpointed files, and binary notices. Bound reads and record exact SHAs; label task output that has not checkpointed as incomplete.
 - [ ] Display repository, base, worktree, candidate, actual changed files, and bounded diff in the desktop. Expose the worktree location for external inspection without invoking a shell command built from UI text.
-- [ ] Let the user run an explicit verification command in the candidate worktree. Persist command arguments, cwd, exit status, task/run, candidate SHA, and paged output through a trusted service-owned runner. Cancellation stops and reaps the runner. A successful arbitrary command proves only that command's outcome.
+- [x] Let the user run an explicit verification command in the candidate worktree. Persist command arguments, cwd, exit status, task/run, candidate SHA, and paged output through a trusted service-owned runner. Cancellation stops and reaps the runner. A successful arbitrary command proves only that command's outcome.
 - [x] Apply only after an explicit user action. First version supports a clean target checkout whose HEAD equals the candidate base and fast-forwards it to the candidate. If target HEAD changed, return a conflict outcome and retain the candidate for manual integration; never auto-reset, auto-stash, or silently cherry-pick.
 - [x] Serialize application per target repository and bind intent to expected branch/HEAD/candidate. Recheck immediately before the Git operation, verify the resulting HEAD afterward, and reconcile a crash before acknowledging success. Do not promise isolation from unrelated external Git processes.
 - [x] Use real disposable Git repositories to prove successful fast-forward, dirty/untracked target rejection, stale branch/HEAD rejection, binary/Unicode/space-containing paths, conflicting changes, and restart after committed intent. Verify original branch remains unchanged before user action.
@@ -95,9 +95,10 @@ Integrated on `main`: contracts `522e704`, boundaries `e9c9380`, conversations `
 - Lifecycle: `cargo test -p deskbound-desktop --test lifecycle` passed 20 real-process scenarios; service all-target Clippy passed.
 - Repository inspection/application: `cargo test -p deskbound-service --test repository_changes` passed 2 RPC-level tests; 14 colocated workspace tests passed; service Clippy passed.
 - Conversations: `cargo test -p deskbound-service --test conversations` passed 6 tests, including restart, credential expiry, concurrent rejection, and bounded 80-message/64 KiB context.
+- Verification runner (`c52cd39`): `cargo test -p deskbound-service --test verification` passed 2 real-service/real-process tests (output paging, cancellation); service Clippy passed.
 - Full workspace tests, formatting, all-target Clippy, and `python3 scripts/check_boundaries.py` passed after integration.
 
-Known limits carried forward: the service-owned verification runner is not implemented; the desktop still needs lifecycle/candidate/conversation wiring; the provider launch does not yet inject the bounded continuation context; diff inspection caps raw output at 4 MiB; the application lock assumes the target `.git` is a directory; native graphical Gate A remains pending.
+Known limits carried forward: the desktop panels are being integrated; the desktop still needs lifecycle/candidate/conversation wiring; the provider launch does not yet inject the bounded continuation context; diff inspection caps raw output at 4 MiB; the application lock assumes the target `.git` is a directory; native graphical Gate A remains pending.
 
 ## Stage 2: Wire and prove Gate A
 
