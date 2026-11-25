@@ -150,9 +150,16 @@ Run delivery/integration tests with real Git and process behavior, permission ch
 
 Trusted command evidence is implemented and cannot be created from model prose. Live Codex role enforcement remains unproven because `--live` has not run; Gate B cannot be marked verified until it does and the connected journey is observed.
 
+## Stage 4 implementation evidence
+
+- Delivery panel (`967f8c9`) covers plan approval, builder/attempt progress, evidence staleness, exact-candidate acceptance, and a separate delivery-bound apply.
+- Gate B connected journey (`a2f3fb2`, evidence `docs/research/measurements/gate-b-journey.json`) passes against the real service: two ordered builders, real worktrees/commits, detached integration, tester verification and trusted evidence, reviewer approval, stale acceptance rejection, exact acceptance, one correction with a new candidate, and explicit application. Original branch unchanged by acceptance.
+- Accepted-candidate application now uses the service-owned integration worktree (`5564e88`), removing the earlier planner-worktree checkout workaround.
+- Packaging, packaged launch smoke, native Gate A/B observation, live Codex role enforcement, and the combined RSS/soak benchmark remain open. Restart during an uncertain integration effect is not yet exercised.
+
 ## Stage 4: Gate B UI, package, and final evidence
 
-- [ ] Primary publishes delivery panel state and RPC integration. Luna A owns new `crates/desktop/src/ui/delivery.rs` for plan approval, candidate progress, current/stale evidence, correction count, acceptance, and separate apply action. Primary composes it in the desktop.
+- [x] Primary publishes delivery panel state and RPC integration. Luna A owns new `crates/desktop/src/ui/delivery.rs` for plan approval, candidate progress, current/stale evidence, correction count, acceptance, and separate apply action. Primary composes it in the desktop.
 - [ ] Luna B owns a new `crates/acceptance/tests/delivery_journey.rs`. Execute parallel builds, one failed test, correction, fresh review/test, stale acceptance rejection, successful human acceptance, and explicit repository application. Verify real file/process/Git outcomes and restart during an uncertain effect.
 - [ ] Luna C owns new `scripts/package_macos.py` and `scripts/test_package_macos.py`. Bundle desktop/service/assets/notices as a macOS app; resolve the service relative to the bundle; require neither Python nor a source checkout at runtime. Primary owns required manifests and app metadata.
 - [ ] Launch the package from a fresh directory with spaces and fresh app data. Verify missing provider, authenticated startup, repeated launch, active-work close/reopen, and retained history. Record signing/notarization state honestly.

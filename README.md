@@ -64,6 +64,7 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo test -p deskbound-acceptance --test gate_a_journey
+cargo test -p deskbound-acceptance --test delivery_journey
 python3 scripts/check_boundaries.py
 ```
 

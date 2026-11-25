@@ -1,0 +1,88 @@
+{
+  "acceptance_revision": "7b41f1d0598a22378eff465cc6bbb127fd1a60fe",
+  "clean_delivery": {
+    "acceptance_revision": "ece2edd59eba0fdcbd81ef80e7e89fcfeb8ca6b1",
+    "base_sha": "d6a62d31e747690c2ae675f7fa7eb8008101f1fc",
+    "builders": [
+      {
+        "assignment_id": "build-one",
+        "revision": "f20b3373f53525a89251394a5a7c2c4f0fea8c0b",
+        "run_id": "852c036b-14ae-4fd0-bd37-373201b54770",
+        "task_id": "694219c4-11c3-4111-a964-c79b2254f245"
+      },
+      {
+        "assignment_id": "build-two",
+        "revision": "c80cc034fb56f8500e3100715d1b377ac9e1fff2",
+        "run_id": "cdb404e1-ef53-4de2-a7a8-cf412f2dec9b",
+        "task_id": "18f92fd3-61fb-48b3-98da-8ce605d8f5af"
+      }
+    ],
+    "candidate_sha": "ece2edd59eba0fdcbd81ef80e7e89fcfeb8ca6b1",
+    "plan_hash": "afad2872825b9f2f6bfedaa3e28fd3041669edc9773f05e7d24be315f3fcc13b",
+    "planner_run_id": "8f5ffa73-5097-45bd-99ec-71ca26d0b431",
+    "planner_task_id": "c88bf316-0628-4f8b-b0ff-67b393a323c4",
+    "repository": "/var/folders/wc/blyzb2mx43sft3qzg0cwmf4c0000gn/T/deskbound-gate-b-87634-1795596287120671000-0/clean-repository",
+    "reviewer": {
+      "run_id": "e4dba327-db3d-4943-b0e6-5b5a0eed0a8c",
+      "task_id": "ff9d3617-c340-446f-a0ea-b6352d00a6ea"
+    },
+    "tester": {
+      "exit": 0,
+      "run_id": "763f65fa-ae8a-4cb6-9b55-c69d31549b4b",
+      "task_id": "faf6eefd-e55c-479a-bb59-5d7a698efa80",
+      "verification_id": "9666ed5a-fc45-43b1-910c-5d7eaf6917ab"
+    }
+  },
+  "correction_delivery": {
+    "acceptance_revision": "7b41f1d0598a22378eff465cc6bbb127fd1a60fe",
+    "base_sha": "fbeb595ec25720da28ae8d04892c6c88bf280c44",
+    "candidate_sha": "7b41f1d0598a22378eff465cc6bbb127fd1a60fe",
+    "correction_count": 1,
+    "correction_task_ids": [
+      "75a5da3a-09c4-4e40-aa15-1294b878d1e1",
+      "11f30aee-4b39-468b-a846-716ad41f7b3d"
+    ],
+    "failing_candidate_sha": "89984206f17ab965caa126cb0af216bb14cfadfe",
+    "failing_verification": {
+      "exit": 1,
+      "verification_id": "b58bf4d7-3d50-4539-b6ca-3e6364f6b267"
+    },
+    "initial_builders": [
+      {
+        "assignment_id": "build-one",
+        "revision": "15b14342b61b894149d8b22bd69cc29fe6d9405d",
+        "run_id": "a453528f-9d25-4793-b037-107856f83562",
+        "task_id": "50d1eebf-6955-4aa7-8481-69c911b73b4a"
+      },
+      {
+        "assignment_id": "build-two",
+        "revision": "0d4043f52afefcf76201d1805fb81dd0694c0d98",
+        "run_id": "a12f27da-860d-415d-9107-e10ddfba4d17",
+        "task_id": "28d605b0-450a-4982-9843-6c1679844dbe"
+      }
+    ],
+    "plan_hash": "afad2872825b9f2f6bfedaa3e28fd3041669edc9773f05e7d24be315f3fcc13b",
+    "planner_run_id": "55f4db2b-deb4-4529-8092-78ab65e7f8ca",
+    "planner_task_id": "65550e44-3d83-44f1-b5ae-116b981dfb05",
+    "repository": "/var/folders/wc/blyzb2mx43sft3qzg0cwmf4c0000gn/T/deskbound-gate-b-87634-1795596287120671000-0/correction-repository",
+    "reviewer": {
+      "run_id": "12ebd365-57ee-4f6f-9fce-3493f0f00887",
+      "task_id": "2e8ad10c-c87c-4c4c-a6a5-7a50e80812c0"
+    },
+    "tester": {
+      "exit": 0,
+      "run_id": "a50d136c-3674-41dd-b227-8d64018b7bd9",
+      "task_id": "41ffb091-7531-4ed0-91f9-19b21ab26cdd",
+      "verification_id": "e8f99d7c-27f5-4b64-af97-d1efce18ca1f"
+    }
+  },
+  "service_pids": [
+    87840
+  ],
+  "target_head_after": "7b41f1d0598a22378eff465cc6bbb127fd1a60fe",
+  "target_head_before": "fbeb595ec25720da28ae8d04892c6c88bf280c44",
+  "timestamps": {
+    "completed_at_unix_seconds": 1795596291,
+    "started_at_unix_seconds": 1795596287
+  }
+}
