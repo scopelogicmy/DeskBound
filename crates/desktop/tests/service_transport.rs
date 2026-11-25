@@ -37,22 +37,7 @@ fn desktop_connection_verifies_authenticated_service_restart() -> Result<(), Str
             configuration: builder,
         })
         .map_err(|_| "desktop could not queue agent configuration".to_owned())?;
-    await_response(&mut desktop, |response| {
-        matches!(response, Response::Accepted)
-    })?;
-    let changed = await_snapshot(&mut desktop, |snapshot| {
-        snapshot
-            .agents
-            .iter()
-            .any(|agent| agent.name == "transport verification builder")
-    })?;
-    if !changed
-        .agents
-        .iter()
-        .any(|agent| agent.name == "transport verification builder")
-    {
-        return Err("configured agent was absent from changed snapshot".to_owned());
-    }
+    await_configuration(&mut desktop)?;
 
     let mut unauthorized = Connection::start(service_url, "invalid-transport-token".to_owned());
     await_error(&mut unauthorized)?;
@@ -169,20 +154,31 @@ fn await_snapshot(
     ))
 }
 
-fn await_response(
-    connection: &mut Connection,
-    matches: impl Fn(&Response) -> bool,
-) -> Result<Response, String> {
+fn await_configuration(connection: &mut Connection) -> Result<(), String> {
     let deadline = Instant::now() + TIMEOUT;
+    let mut acknowledged = false;
+    let mut updated = false;
     while Instant::now() < deadline {
-        for response in connection.drain().into_iter().flatten() {
-            if matches(&response) {
-                return Ok(response);
+        for result in connection.drain() {
+            match result? {
+                Response::Accepted => acknowledged = true,
+                Response::Snapshot { snapshot } => {
+                    updated |= snapshot
+                        .agents
+                        .iter()
+                        .any(|agent| agent.name == "transport verification builder");
+                }
+                _ => {}
             }
+        }
+        if acknowledged && updated {
+            return Ok(());
         }
         std::thread::sleep(Duration::from_millis(10));
     }
-    Err("timed out waiting for service command reply".to_owned())
+    Err(format!(
+        "Configuration verification timed out; acknowledged={acknowledged}, updated={updated}"
+    ))
 }
 
 fn await_error(connection: &mut Connection) -> Result<(), String> {
