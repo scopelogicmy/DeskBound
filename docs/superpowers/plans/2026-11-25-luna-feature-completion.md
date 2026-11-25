@@ -38,6 +38,8 @@ The first storage unit is integrated. SQLite has one owned blocking worker and a
 
 The shared contract now provides validated `RunId`, `TaskRecord.run_id`, frozen `TaskRecord.configuration_revision`, and `ThreadMessage.run_id`. Schema version 1 migrates legacy tasks, messages, and task-creation receipts to consistent run attribution. Migration/reopen and frozen-configuration tests pass. This does not yet provide multiple run attempts in one conversation.
 
+The admission-policy unit is integrated. Dependency-ready work uses descendant critical-path scores capped at 32, plus creation-sequence age below the promotion threshold. At an age of 33 creation-sequence units, ready work enters a promoted FIFO tier above unpromoted work. Equal scores remain FIFO. This corrects a starvation case in additive capped scores when new long chains already carry age from their descendants. Failure propagation uses a dependency queue and links to the failed prerequisite without copying nested error histories. Service tests, Clippy, boundary checks, and the actual connected coding scenario passed. Local evidence is in `artifacts/admission-policy-integration-20261125/scenario/`. Full delivery transitions, correction limits, and revision-based acceptance are still pending.
+
 `TaskRecord.configuration_provenance` is optional until captured. The agreed payload is `ConfigurationProvenance` with adapter version, frozen configuration revision, typed source paths/hashes/kinds/scopes, and explicit limitations. Unrecorded provenance is not proof of missing native instructions.
 
 The next parallel units have these exclusive owners:
