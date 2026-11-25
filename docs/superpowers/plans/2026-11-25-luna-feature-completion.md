@@ -18,6 +18,18 @@ Recent changes add role occupancy labels, worker names and statuses, queue spaci
 
 The current code still has a task-centric history model, a mutex-owned SQLite connection, and a monolithic provider module. Do not assume that these satisfy the product plan's distinct identity/thread/run model, dedicated database worker, or full provider lifecycle contract. Address those differences before claiming feature completion.
 
+## Execution checkpoint
+
+Wave 1 has integrated code, but its full acceptance gate remains open.
+
+- Baseline workspace tests, formatting, all-target Clippy, and crate boundary checks passed.
+- Provider cleanup now stops and reaps the owned process before checkpoint/finalization, including session errors and cancellation. Real-process unit tests pass. Native approvals and live-provider lifecycle checks remain open.
+- Office lifecycle visuals and list-only launch mode are integrated. Queue counting and reduced-motion departures were corrected during review. Native graphical verification remains open.
+- The connected streaming runner passed against the integrated service. Both builders recorded 262,144 bytes from an actual output command, duplicate append delivery updated text once, the seeded test exited 101, and the repair passed with exit 0.
+- Integration evidence is in `artifacts/streaming-integration-2upn2hge/scenario/report.json` and associated tool records. These local artifacts are ignored by Git. The tested candidate revision is `8f7c106948758c7db873f72aea84135217602537`.
+- Partial-output interruption remains a scripted notice, not a verified native stream failure. Raw transport faults, distinct run IDs, and actual service-to-desktop graphical acceptance still require work.
+- A global Codex `low` reasoning override was removed during delegation troubleshooting. A fresh default-setting Luna worker then completed an actual edit/check/commit. Keep subsequent worker options empty and verify their artifacts.
+
 ## Delegation rules
 
 - Run at most three Luna workers concurrently, leaving the primary agent available for integration.
@@ -48,7 +60,7 @@ Do not dispatch a later wave until its dependencies and contracts are committed.
 
 Owned paths: `crates/protocol/`, all `Cargo.toml` files, `Cargo.lock`, `crates/service/src/lib.rs`, `crates/service/src/operations.rs`, `crates/service/src/main.rs`, `crates/desktop/src/main.rs`, and shared documentation. Reserve these paths throughout the waves unless ownership is explicitly transferred.
 
-- [ ] Run `cargo test --workspace`, `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, and `python3 scripts/check_boundaries.py`. Record actual failures rather than treating the previous checkpoint as current evidence.
+- [x] Run `cargo test --workspace`, `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, and `python3 scripts/check_boundaries.py`. The initial baseline passed; rerun affected checks after integration.
 - [ ] Inventory each first-release requirement as implemented, unverified, missing, or unsupported by the selected provider. Preserve the distinction in the final report.
 - [ ] Define the minimum shared contracts required for identity, conversation thread, run attempt, provider capability, correlated message/tool records, bounded output, configuration revision, and revision-specific review evidence. Migrate callers in the same integrated wave. Do not create unused framework abstractions.
 - [ ] Set explicit limits for queue capacities, message pages, output chunks, snapshot size, correction attempts, and retained in-memory history. Enforce limits at external boundaries and expose truncation or unavailable content.

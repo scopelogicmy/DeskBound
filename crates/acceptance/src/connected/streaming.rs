@@ -88,29 +88,44 @@ pub(super) fn exercise(
     )?;
     evidence.interrupted = true;
 
-    let output = vec![b'x'; 256 * 1024];
-    evidence.large_output_bytes = output.len();
-    for (index, chunk) in output.chunks(32 * 1024).enumerate() {
-        let message_id = format!("{}-output-{index}", client.id());
-        client.mcp(
-            "report_message",
-            Command::ReportMessage {
-                task_id: task.id.clone(),
-                message_id,
-                kind: MessageKind::Tool {
-                    call_id: format!("large-output-{index}"),
-                    operation: "bounded deterministic output fixture".into(),
-                    exit_code: Some(0),
-                },
-                text: String::from_utf8(chunk.to_vec())?,
-                append: false,
-            },
-        )?;
+    let output = client.checked(
+        task,
+        report,
+        "python3",
+        &[
+            "-c",
+            "import sys; sys.stdout.buffer.write(b'x' * (256 * 1024))",
+        ],
+    )?;
+    if output.stdout.len() != 256 * 1024 || output.stdout.iter().any(|byte| *byte != b'x') {
+        return Err("Large-output command did not produce the expected bytes".into());
+    }
+    evidence.large_output_bytes = output.stdout.len();
+    let messages = match client.mcp(
+        "read_thread",
+        Command::ReadThread {
+            thread_id: task.thread_id.clone(),
+            before: None,
+            limit: 200,
+            search: "xxxxxxxx".into(),
+        },
+    )? {
+        Response::Messages {
+            messages,
+            has_more: false,
+        } => messages,
+        _ => return Err("Large tool output was not available in the bounded thread page".into()),
+    };
+    let recorded_bytes: usize = messages.iter().filter(|message| {
+        matches!(&message.kind, MessageKind::Tool { operation, exit_code: Some(0), .. } if operation.starts_with("python3 -c import sys;"))
+    }).map(|message| message.text.len()).sum();
+    if recorded_bytes != evidence.large_output_bytes {
+        return Err("Recorded large tool output differs from the actual process output".into());
     }
     fs::write(
         report.join(format!("streaming-{}.json", task.id)),
         serde_json::to_vec_pretty(
-            &json!({"task_id":task.id,"thread_id":task.thread_id,"stream_message_id":stream_id,"duplicate_command_id":duplicate_id,"duplicate_delivery_updates":evidence.duplicate_updates,"interrupted_message_id":interrupted_id,"interrupted_output_marked_incomplete":evidence.interrupted,"large_output_bytes":evidence.large_output_bytes,"large_output_chunk_bytes":32*1024,"tool_exit_codes":evidence.tool_exit_codes}),
+            &json!({"task_id":task.id,"thread_id":task.thread_id,"stream_message_id":stream_id,"duplicate_command_id":duplicate_id,"duplicate_delivery_updates":evidence.duplicate_updates,"interrupted_message_id":interrupted_id,"scripted_interruption_notice_recorded":evidence.interrupted,"large_output_bytes":evidence.large_output_bytes,"large_output_chunk_bytes":32*1024,"tool_exit_codes":evidence.tool_exit_codes}),
         )?,
     )?;
     Ok(())

@@ -182,20 +182,39 @@ impl Client {
                 &json!({"call_id":call_id,"message_id":call_id,"task_id":task.id,"thread_id":task.thread_id,"run_id":null,"worktree_path":task.worktree_path,"operation":operation,"started_ms":started,"completed_ms":SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis(),"exit_code":code,"output":text}),
             )?,
         )?;
-        self.mcp(
-            "report_message",
-            Command::ReportMessage {
-                task_id: task.id.clone(),
-                message_id: call_id.clone(),
-                kind: MessageKind::Tool {
-                    call_id,
-                    operation,
-                    exit_code: Some(code),
+        let mut chunks = Vec::new();
+        let mut start = 0;
+        while start < text.len() {
+            let mut end = (start + 32 * 1024).min(text.len());
+            while !text.is_char_boundary(end) {
+                end -= 1;
+            }
+            chunks.push(&text[start..end]);
+            start = end;
+        }
+        if chunks.is_empty() {
+            chunks.push("");
+        }
+        for (index, chunk) in chunks.iter().enumerate() {
+            self.mcp(
+                "report_message",
+                Command::ReportMessage {
+                    task_id: task.id.clone(),
+                    message_id: if index == 0 {
+                        call_id.clone()
+                    } else {
+                        format!("{call_id}-chunk-{index}")
+                    },
+                    kind: MessageKind::Tool {
+                        call_id: call_id.clone(),
+                        operation: operation.clone(),
+                        exit_code: Some(code),
+                    },
+                    text: (*chunk).into(),
+                    append: false,
                 },
-                text: text.chars().take(32_000).collect(),
-                append: false,
-            },
-        )?;
+            )?;
+        }
         Ok(output)
     }
     fn checked(
@@ -369,7 +388,7 @@ pub fn run(url: &str, token: &str, report: &Path) -> Result<()> {
             client.checked(&task,&tools,"git",&["add","src"])?;client.checked(&task,&tools,"git",&["commit","-m","Implement assigned module"])?;
             let revision=String::from_utf8(client.checked(&task,&tools,"git",&["rev-parse","HEAD"])?.stdout)?.trim().to_owned();
             client.finish(&task,Some(revision.clone()))?;
-            fs::write(tools.join(format!("streaming-{}.json", task.id)), serde_json::to_vec_pretty(&json!({"task_id":task.id,"thread_id":task.thread_id,"run_id":null,"worktree_path":task.worktree_path,"candidate_revision":revision,"stream_message_id":stream_scenarios.message_id,"duplicate_delivery_updates":stream_scenarios.duplicate_updates,"interrupted_output_marked_incomplete":stream_scenarios.interrupted,"large_output_bytes":stream_scenarios.large_output_bytes,"tool_exit_codes":stream_scenarios.tool_exit_codes,"timings":"Per-tool start/completion timestamps are in associated tool JSON files."}))?)?;
+            fs::write(tools.join(format!("streaming-{}.json", task.id)), serde_json::to_vec_pretty(&json!({"task_id":task.id,"thread_id":task.thread_id,"run_id":null,"worktree_path":task.worktree_path,"candidate_revision":revision,"stream_message_id":stream_scenarios.message_id,"duplicate_delivery_updates":stream_scenarios.duplicate_updates,"scripted_interruption_notice_recorded":stream_scenarios.interrupted,"large_output_bytes":stream_scenarios.large_output_bytes,"tool_exit_codes":stream_scenarios.tool_exit_codes,"timings":"Per-tool start/completion timestamps are in associated tool JSON files."}))?)?;
             Ok((revision,failure))
         }));
     }
@@ -438,7 +457,7 @@ pub fn run(url: &str, token: &str, report: &Path) -> Result<()> {
     fs::write(
         report.join("report.json"),
         serde_json::to_vec_pretty(
-            &json!({"passed":true,"mcp_delegation":true,"service_managed_worktrees":true,"deliberate_failure_observed":failure_observed,"integrated_revision":integrated,"scenario_reports":["tools/streaming-*.json","tools/*.json"],"attribution_limits":"Protocol exposes task/thread/message and tool call IDs; it has no run ID or worktree/timing fields on messages. Tool process exit, worktree and tested revision are recorded in scenario files.","unsupported_contract_scenarios":["split UTF-8/JSON transport frames cannot be injected through current HTTP request transport","fragmented tool arguments cannot be exercised because tool invocation is local process execution, not a streaming protocol","transport-level malformed input is outside the current RPC client contract"],"scope":"Real HTTP/MCP service, scripted model streams, actual Git/Cargo tools. Live model compatibility requires separate checks."}),
+            &json!({"passed":true,"mcp_delegation":true,"service_managed_worktrees":true,"deliberate_failure_observed":failure_observed,"integrated_revision":integrated,"scenario_reports":["tools/streaming-*.json","tools/*.json"],"attribution_limits":"Protocol exposes task/thread/message and tool call IDs; it has no run ID or worktree/timing fields on messages. Tool process exit, worktree and tested revision are recorded in scenario files.","unverified_scenarios":["native streaming interruption and structured incomplete-message lifecycle remain unverified","split UTF-8/JSON transport frames are not exercised by this HTTP scenario","fragmented tool arguments are not exercised by the local process tool runner","malformed transport input requires a separate raw transport test"],"scope":"Real HTTP/MCP service, scripted model streams, actual Git/Cargo tools. Live model compatibility requires separate checks."}),
         )?,
     )?;
     Ok(())
