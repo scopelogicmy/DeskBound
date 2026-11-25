@@ -1,6 +1,6 @@
 use crate::Office;
 use bevy::prelude::*;
-use bevy_egui::EguiContexts;
+use bevy_egui::{EguiContexts, egui};
 use deskbound_protocol::{AgentRole, application::TaskState};
 use std::collections::HashSet;
 
@@ -69,11 +69,20 @@ pub(crate) fn synchronize(
         worker.target = if let Some(desk) = task.state.desk() {
             position(role, desk) + Vec3::new(0., -38., 2.)
         } else {
-            Vec3::new(
-                -110. + (role % 2) as f32 * 80.,
-                260. - (role / 2) as f32 * 200.,
-                2.,
-            )
+            let queue_position = active
+                .iter()
+                .filter(|candidate| {
+                    candidate.configuration.role == task.configuration.role
+                        && candidate.state.desk().is_none()
+                        && candidate.created_sequence < task.created_sequence
+                })
+                .count();
+            position(role, 0)
+                + Vec3::new(
+                    (queue_position % 3) as f32 * 100.,
+                    -90. - (queue_position / 3) as f32 * 58.,
+                    2.,
+                )
         };
         sprite.color = if matches!(task.state, TaskState::AwaitingApproval { .. }) {
             Color::srgb(0.95, 0.62, 0.16)
@@ -135,6 +144,69 @@ pub(crate) fn select_worker(
     mut contexts: EguiContexts,
     mut office: ResMut<Office>,
 ) {
+    if let (Ok(_window), Ok((camera, camera_transform)), Some(context)) =
+        (windows.single(), camera.single(), contexts.try_ctx_mut())
+    {
+        let painter = context.layer_painter(egui::LayerId::background());
+        for (role, name) in ["Planning", "Building", "Reviewing", "Testing"]
+            .into_iter()
+            .enumerate()
+        {
+            let tasks: Vec<_> = office
+                .snapshot
+                .tasks
+                .iter()
+                .filter(|task| {
+                    role_index(task.configuration.role) == role && !task.state.is_terminal()
+                })
+                .collect();
+            let occupied = tasks
+                .iter()
+                .filter(|task| task.state.desk().is_some())
+                .count();
+            let waiting = tasks.len() - occupied;
+            if let Ok(point) = camera
+                .world_to_viewport(camera_transform, position(role, 1) + Vec3::new(0., 98., 0.))
+            {
+                painter.text(
+                    egui::pos2(point.x, point.y),
+                    egui::Align2::CENTER_CENTER,
+                    format!("{name} {occupied}/3 · {waiting} waiting"),
+                    egui::FontId::proportional(16.),
+                    egui::Color32::WHITE,
+                );
+            }
+        }
+        for (transform, worker) in &workers {
+            let Some(task) = office
+                .snapshot
+                .tasks
+                .iter()
+                .find(|task| task.id == worker.id)
+            else {
+                continue;
+            };
+            let status = match task.state {
+                TaskState::Queued => "Queued",
+                TaskState::Running { .. } => "Working",
+                TaskState::AwaitingApproval { .. } => "Needs approval",
+                TaskState::Cancelling { .. } => "Stopping",
+                _ => continue,
+            };
+            if let Ok(point) = camera.world_to_viewport(
+                camera_transform,
+                transform.translation + Vec3::new(0., -28., 0.),
+            ) {
+                painter.text(
+                    egui::pos2(point.x, point.y),
+                    egui::Align2::CENTER_TOP,
+                    format!("{}\n{status}", task.configuration.name),
+                    egui::FontId::proportional(12.),
+                    egui::Color32::WHITE,
+                );
+            }
+        }
+    }
     if !buttons.just_pressed(MouseButton::Left)
         || contexts
             .try_ctx_mut()
