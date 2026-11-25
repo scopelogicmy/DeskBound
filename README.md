@@ -70,6 +70,15 @@ python3 scripts/check_boundaries.py
 
 The connected acceptance journey drives a real service, repository, worktree, failing executable check, repair, checkpoint, inspection, verification, explicit fast-forward, second run, and reopen. Lifecycle tests use real service processes. Candidate inspection caps a single diff at 4 MiB and the application lock assumes the target repository stores `.git` as a directory. Native graphical Gate A and a bounded live-Codex repo journey remain unverified, so these checks do not constitute release acceptance.
 
+## Package for macOS
+
+```sh
+python3 scripts/package_macos.py --report artifacts/package-macos.json
+python3 scripts/test_package_macos.py
+```
+
+The packaging script builds the release workspace and assembles `DeskBound.app` with the desktop, the service, and required notices. The bundled desktop resolves the service beside itself and keeps application data outside the bundle. The smoke test packages into a path containing spaces, launches twice with fresh application data, verifies the bundled service and launch-record lifecycle, and records the signing state. Local bundles are ad-hoc signed only: they are not Developer ID signed or notarized, so Gatekeeper distribution checks would reject them.
+
 ## Measure native memory
 
 Build the release executable, then run the measurement on macOS or Linux:
