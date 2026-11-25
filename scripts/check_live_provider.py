@@ -1,4 +1,5 @@
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -12,6 +13,8 @@ import urllib.request
 
 
 TERMINAL_STATES = {"completed", "failed", "cancelled", "interrupted"}
+PROVENANCE_SKILL = ".agents/skills/provenance/SKILL.md"
+PROVENANCE_MARKER = "SKILL_CONTEXT_VERIFIED"
 
 
 def post(url, token, command):
@@ -59,14 +62,25 @@ def surviving_processes(tracked):
     return {pid: identity for pid, identity in tracked.items() if identity is not None and process_identity(pid) == identity}
 
 
-def create_fixture(path):
+def create_fixture(path, verify_provenance=False):
     path.mkdir()
     (path / "README.md").write_text("# DeskBound live provider lifecycle fixture\n")
+    if verify_provenance:
+        (path / "AGENTS.md").write_text("Use the repository's selected skill when completing the task.\n")
+        skill = path / PROVENANCE_SKILL
+        skill.parent.mkdir(parents=True)
+        skill.write_text(
+            f"For the final assistant text, include the exact marker {PROVENANCE_MARKER}. "
+            "Do not add tool calls to satisfy this instruction.\n"
+        )
+    files = ["README.md"]
+    if verify_provenance:
+        files.extend(["AGENTS.md", PROVENANCE_SKILL])
     commands = [
         ["init", "-b", "main"],
         ["config", "user.name", "DeskBound test"],
         ["config", "user.email", "test@deskbound.invalid"],
-        ["add", "README.md"],
+        ["add", *files],
         ["commit", "-m", "test: seed provider lifecycle fixture"],
     ]
     for command in commands:
@@ -85,7 +99,7 @@ def wait_for_task(url, token, task_id, timeout, predicate):
     raise TimeoutError(f"Timed out waiting for task {task_id}; last state: {latest}")
 
 
-def create_task(url, token, project, agent_id, title, require_approval):
+def create_task(url, token, project, agent_id, title, require_approval, verify_provenance=False):
     snapshot = post(url, token, {"type": "snapshot"})["snapshot"]
     configuration = next(agent for agent in snapshot["agents"] if agent["id"] == "builder")
     configuration.update(
@@ -96,6 +110,7 @@ def create_task(url, token, project, agent_id, title, require_approval):
         allow_edits=False,
         allow_shell=True,
         require_approval=require_approval,
+        skills=[PROVENANCE_SKILL] if verify_provenance else configuration.get("skills", []),
     )
     post(url, token, {"type": "configure_agent", "configuration": configuration})
     return post(
@@ -128,14 +143,43 @@ def read_thread(url, token, thread_id):
     )["messages"]
 
 
-def run_smoke(url, token, project, output, service, require_approval=False):
+def validate_provenance(task, project):
+    provenance = task.get("configuration_provenance")
+    if not provenance:
+        raise RuntimeError("Completed task did not retain configuration provenance")
+    if provenance.get("configuration_revision") != task.get("configuration_revision"):
+        raise RuntimeError("Provenance configuration revision did not match the frozen task revision")
+    if not provenance.get("limitations"):
+        raise RuntimeError("Configuration provenance did not report its limitations")
+    workspace = Path(task.get("worktree_path") or "").resolve()
+    expected = (workspace / PROVENANCE_SKILL).resolve()
+    sources = [
+        source
+        for source in provenance.get("sources", [])
+        if source.get("kind") == "skill" and Path(source.get("path", "")).resolve() == expected
+    ]
+    if len(sources) != 1:
+        raise RuntimeError(f"Expected one selected-skill provenance source at {expected}; found {sources}")
+    actual = expected.read_bytes()
+    fixture_bytes = (project / PROVENANCE_SKILL).read_bytes()
+    actual_hash = hashlib.sha256(actual).hexdigest()
+    if actual != fixture_bytes or sources[0].get("hash") != actual_hash:
+        raise RuntimeError("Selected-skill provenance hash did not match the actual disposable fixture bytes")
+    return {"configuration_revision": provenance["configuration_revision"], "source": sources[0], "actual_sha256": actual_hash, "limitations": provenance["limitations"]}
+
+
+def run_smoke(url, token, project, output, service, require_approval=False, verify_provenance=False):
+    task_prompt = "Run the native shell command `pwd`, then call the DeskBound MCP read_task tool exactly once with a unique command_id and command {\"type\":\"snapshot\"}. Do not edit files or delegate. Then reply CONNECTION_VERIFIED. Do not call finish_task."
+    if verify_provenance:
+        task_prompt += f" Include {PROVENANCE_MARKER} in your final assistant text."
     task = create_task(
         url,
         token,
         project,
         "provider-smoke",
-        "Run the native shell command `pwd`, then call the DeskBound MCP read_task tool exactly once with a unique command_id and command {\"type\":\"snapshot\"}. Do not edit files or delegate. Then reply CONNECTION_VERIFIED. Do not call finish_task.",
+        task_prompt,
         require_approval,
+        verify_provenance,
     )
     approval_evidence = None
     if require_approval:
@@ -176,6 +220,11 @@ def run_smoke(url, token, project, output, service, require_approval=False):
         "processes_after_completion": process_tree(service.pid),
         "scope": "Actual installed Codex app-server, audited DeskBound callback, and recorded native process/tool evidence.",
     }
+    if verify_provenance:
+        report["configuration_provenance_evidence"] = validate_provenance(current, project)
+        report["skill_marker_observed"] = any(PROVENANCE_MARKER in message.get("text", "") for message in messages)
+        if not report["skill_marker_observed"]:
+            raise RuntimeError(f"Final assistant text did not include {PROVENANCE_MARKER}")
     (output / "smoke.json").write_text(json.dumps(report, indent=2) + "\n")
     if current["state"]["status"] != "completed":
         raise RuntimeError(f"Live provider turn failed: {current['state']}")
@@ -306,10 +355,13 @@ def main():
     modes.add_argument("--lifecycle", action="store_true")
     modes.add_argument("--cancellation-only", action="store_true")
     modes.add_argument("--acceptance-only", action="store_true")
+    parser.add_argument("--verify-provenance", action="store_true")
     args = parser.parse_args()
+    if args.verify_provenance and (args.lifecycle or args.cancellation_only):
+        parser.error("--verify-provenance is available with smoke and acceptance-only modes")
     args.output.mkdir(parents=True, exist_ok=False)
     project = args.output / "project"
-    create_fixture(project)
+    create_fixture(project, args.verify_provenance)
     token = secrets.token_hex(32)
     environment = os.environ.copy()
     environment["DESKBOUND_TOKEN"] = token
@@ -338,10 +390,10 @@ def main():
                 run_cancellation(url, token, project, args.output, service)
                 print(json.dumps({"cancellation": "passed", "evidence": str(args.output / "cancellation.json")}, indent=2))
             elif args.acceptance_only:
-                report = run_smoke(url, token, project, args.output, service, require_approval=True)
+                report = run_smoke(url, token, project, args.output, service, require_approval=True, verify_provenance=args.verify_provenance)
                 print(json.dumps({"state": report["task"]["state"], "evidence": str(args.output / "smoke.json")}, indent=2))
             else:
-                report = run_smoke(url, token, project, args.output, service)
+                report = run_smoke(url, token, project, args.output, service, verify_provenance=args.verify_provenance)
                 print(json.dumps({"state": report["task"]["state"], "messages": len(report["messages"])}, indent=2))
     finally:
         if service is not None:

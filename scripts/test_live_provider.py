@@ -1,11 +1,48 @@
+import hashlib
 import os
+from pathlib import Path
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
 
-from check_live_provider import process_identity, process_tree, surviving_processes
+from check_live_provider import (
+    PROVENANCE_MARKER,
+    PROVENANCE_SKILL,
+    create_fixture,
+    process_identity,
+    process_tree,
+    surviving_processes,
+    validate_provenance,
+)
+
+
+class ProvenanceFixtureTests(unittest.TestCase):
+    def test_fixture_commits_skill_and_validator_checks_actual_bytes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            project = Path(directory) / "project"
+            create_fixture(project, verify_provenance=True)
+            skill_bytes = (project / PROVENANCE_SKILL).read_bytes()
+            self.assertIn(PROVENANCE_MARKER.encode(), skill_bytes)
+            committed = subprocess.check_output(["git", "ls-tree", "-r", "--name-only", "HEAD"], cwd=project, text=True)
+            self.assertIn("AGENTS.md", committed.splitlines())
+            self.assertIn(PROVENANCE_SKILL, committed.splitlines())
+            task = {
+                "configuration_revision": "revision-1",
+                "worktree_path": str(project),
+                "configuration_provenance": {
+                    "configuration_revision": "revision-1",
+                    "sources": [{"path": str(project / PROVENANCE_SKILL), "hash": hashlib.sha256(skill_bytes).hexdigest(), "kind": "skill"}],
+                    "limitations": ["Prompt visibility is unavailable."],
+                },
+            }
+            evidence = validate_provenance(task, project)
+            self.assertEqual(evidence["actual_sha256"], task["configuration_provenance"]["sources"][0]["hash"])
+            task["configuration_provenance"]["configuration_revision"] = "different-revision"
+            with self.assertRaisesRegex(RuntimeError, "revision"):
+                validate_provenance(task, project)
 
 
 class ProcessEvidenceTests(unittest.TestCase):
