@@ -50,3 +50,9 @@ An initialize-only handshake was subsequently executed by the primary agent with
 ## Primary verification update
 
 The initialization transport has been exercised against the installed binary. Earlier paragraphs describing the handshake as pending reflect the original research scope; the successful initialize result supersedes that specific limitation. Session creation, scoped MCP registration, approvals, cancellation, and recovery remain unverified.
+
+## Live connection evidence
+
+The primary agent subsequently ran one controlled live Codex turn through the Rust service. Its session-specific DeskBound MCP registration initially failed because the native approval policy rejected MCP calls. The adapter now explicitly approves only its own scoped DeskBound MCP namespace; DeskBound still authorizes every operation and human approval remains separate for requested actions. Native subagent features are disabled in that runtime process.
+
+The corrected test requires both a completed provider turn and exactly one audited DeskBound read_task call. It passed. See measurements/live-provider-mcp.json and scripts/check_live_provider.py. This proves the initial live callback connection; native resume, rollback, every approval mode, and all cancellation/recovery scenarios remain unverified. Earlier zero-turn observations above describe the initial spike only.

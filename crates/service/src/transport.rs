@@ -158,7 +158,13 @@ async fn mcp(
                     if !valid {
                         json!({"isError":true,"content":[{"type":"text","text":"Tool and command do not match"}]})
                     } else {
-                        let mut reply = dispatch(service, credential, request).await;
+                        let mut reply =
+                            dispatch(service.clone(), credential.clone(), request).await;
+                        if reply.result.is_ok() {
+                            if let Err(error) = service.record_mcp_call(&credential, name) {
+                                eprintln!("MCP audit failed: {error}");
+                            }
+                        }
                         if let Ok(Response::TaskCreated { token, .. }) = &mut reply.result {
                             token.clear();
                         }

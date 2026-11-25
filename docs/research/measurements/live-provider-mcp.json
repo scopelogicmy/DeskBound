@@ -1,0 +1,12 @@
+{
+  "runtime": "codex-cli 0.170.0",
+  "model": "gpt-6-luna",
+  "task_status": {
+    "status": "completed"
+  },
+  "observed_mcp_tools": [
+    "read_task"
+  ],
+  "checkpoint_revision": "6385ab24354542bfae4135f4d1f0bb677682930e",
+  "scope": "One live model turn through the independent Rust service, session-specific MCP registration and scoped bearer credential. Server audit proves read_task actually executed. Other live lifecycle scenarios remain pending."
+}

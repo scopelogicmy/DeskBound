@@ -10,13 +10,20 @@
 
 ---
 
-## Execution status as of 2026-11-25
+## Current execution status, 2026-11-25
 
-- Implemented the Cargo workspace, shared simulation event contract, bounded Unicode transcript preview, and native twelve-desk Bevy/egui prototype.
-- Implemented a standalone coding simulator with incremental text, two concurrent builder worktrees, real reads/writes/searches/Cargo tests, deliberate failure and repair, candidate commits, integrated diff, and independent tests. It is not yet connected through the planned service/MCP path. The starter fixture is currently a library; CLI acceptance remains pending.
-- Verified the installed Codex app-server initialize handshake without creating a thread or sending a model request. Session-scoped MCP, approvals, cancellation, and live coding remain unverified.
-- The original 100 MB cap failed on the desktop-only prototype. The user subsequently authorized a 200 MB combined desktop/service cap. Retain the original failed measurements unchanged. The desktop baseline fits the revised budget, but full workload, backend, and long-running acceptance remain unverified. See `docs/research/native-ui-spike.md`.
-- Service storage/outbox, RPC/MCP transports, live providers, persisted history/settings, capacity scheduling, and the fully connected simulator remain unimplemented. Passing standalone tests does not complete these milestones.
+Implemented and checked:
+
+- Cargo workspace, independent SQLite service, authenticated RPC/WebSocket and scoped MCP endpoints, deduplicated commands, durable preparation outbox, role scheduling, cancellation state, restart interruption, and managed Git worktrees with explicit input revisions.
+- Service-connected Bevy controls for task assignment, per-agent history/search/paging, parent navigation, approvals, profile configuration, and scoped instruction/skill source editing with conflict checks.
+- Both standalone and connected simulated coding scenarios. The connected scenario performs actual MCP delegation, service-assigned worktrees, simultaneous coding, real failed-test repair, streamed messages, candidate integration, and review/testing against an explicit immutable combined revision.
+- Service tests cover admission, dependencies, cascading cancellation state, scoped access, persistence, request receipts, approvals, MCP delegation, document scope, and external edit conflicts. Workspace tests, formatting, and Clippy passed at the checkpoint.
+- A live Codex model turn executed DeskBound's read_task MCP tool. The server audit, not assistant text, supplies the proof. Native tool activity and session-specific MCP configuration are wired through the Rust adapter.
+- The authorized memory budget is 200 MB combined desktop/service. Final connected-app benchmarking is deferred until feature work is complete, per the user's latest instruction. Prior desktop-only results remain historical evidence.
+
+Still pending before completion: office names/role labels and richer animation, complete nested team/history UX and active-work close flow, push-driven desktop updates, full streamed-output/fault/recovery scenarios, native provider lifecycle coverage, packaging, and final combined-process workload/soak benchmarks. The full plan is not complete.
+
+Use Luna with default settings. New delegates must use prepared isolated worktrees and Conventional Commits. Worktree delegation is currently blocked by this conversation's Productivity project binding; the user is moving it to the DeskBound project. Do not create a Git repository in Productivity or create development-agent worktrees manually as a workaround.
 
 ## Repository setup
 

@@ -86,6 +86,8 @@ pub(crate) async fn launch(
         ))
         .arg("-c")
         .arg("mcp_servers.deskbound.bearer_token_env_var=\"DESKBOUND_TASK_TOKEN\"")
+        .arg("-c")
+        .arg("mcp_servers.deskbound.default_tools_approval_mode=\"approve\"")
         .env("DESKBOUND_TASK_TOKEN", credential)
         .current_dir(directory)
         .stdin(Stdio::piped())
@@ -168,16 +170,23 @@ pub(crate) async fn launch(
                     },
                 },
             );
-        } else if method == "item/completed" {
+        } else if matches!(method, "item/started" | "item/completed") {
             let item = &message["params"]["item"];
-            if item["type"] == "commandExecution" || item["type"] == "fileChange" {
+            if matches!(
+                item["type"].as_str(),
+                Some("commandExecution" | "fileChange" | "mcpToolCall")
+            ) {
                 service.dispatch(
                     &admin,
                     Request {
                         command_id: new_id(),
                         command: Command::ReportMessage {
                             task_id: task.id.clone(),
-                            message_id: new_id(),
+                            message_id: format!(
+                                "{}-{}",
+                                task.id,
+                                item["id"].as_str().unwrap_or("native")
+                            ),
                             kind: MessageKind::Tool {
                                 call_id: item["id"].as_str().unwrap_or("native").into(),
                                 operation: item["type"].as_str().unwrap_or("tool").into(),

@@ -80,6 +80,28 @@ impl Service {
         Ok(service)
     }
 
+    pub(crate) fn record_mcp_call(&self, token: &str, tool: &str) -> Result<(), String> {
+        let database = self.database.lock().map_err(|_| "Database lock poisoned")?;
+        let task_id = if hash(token) == self.admin_hash {
+            "desktop".to_owned()
+        } else {
+            database
+                .query_row(
+                    "SELECT task_id FROM principals WHERE hash=?1",
+                    [hash(token)],
+                    |row| row.get::<_, String>(0),
+                )
+                .map_err(|error| error.to_string())?
+        };
+        database
+            .execute(
+                "INSERT INTO mcp_calls(task_id,tool) VALUES(?1,?2)",
+                rusqlite::params![task_id, tool],
+            )
+            .map_err(|error| error.to_string())?;
+        Ok(())
+    }
+
     pub(crate) fn task_credential(&self, task_id: &str) -> Result<String, String> {
         let database = self.database.lock().map_err(|_| "Database lock poisoned")?;
         let response: String = database

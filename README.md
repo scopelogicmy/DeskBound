@@ -2,17 +2,26 @@
 
 DeskBound is an early Rust feasibility prototype for a coding-agent office. The planned architecture has a Bevy desktop, an independent Rust service, runtime adapters, and an agent-facing MCP server.
 
-The original 100 MB desktop memory gate failed. The working budget is now 200 MB for the desktop and service combined, as authorized by the user. The measured desktop baseline fits that budget; full application acceptance is still pending. The service, MCP server, provider sessions, skills configuration, desk admission, and full connected pipeline are not implemented.
+DeskBound now includes an independent SQLite service, authenticated RPC and scoped MCP, role-based task admission, managed worktrees, persisted thread history, approvals, configuration editing, and a connected coding simulator. The office remains an early interface; detailed animation, history polish, full recovery coverage, packaging, and final benchmarks remain in progress.
 
-## Run the native prototype
+The budget is 200 MB for the desktop and service combined. Earlier measurements cover the desktop prototype only and do not establish the connected application's final memory use.
 
-Install Rust with rustup and the native build prerequisites for your platform. The repository pins Rust 1.87.0, Bevy 0.16.1, and bevy_egui 0.34.1 for this experiment. These are feasibility pins, not a recommendation to track an old engine release for production.
+## Run the connected application
 
 ```sh
-cargo run --release -p deskbound-desktop
+cargo build --release --workspace
+python3 scripts/run_desktop.py --simulate
 ```
 
-Select a worker using the bottom role list or click its figure. The inspector shows locally generated incremental text. You can edit unsaved instructions and toggle reduced motion. The office figures, occupancy, and transcript are placeholders, not live agent state.
+The launcher creates private application data and a token outside the checkout, starts the service, and connects the desktop. With `--simulate`, a scripted coding team works on a disposable project through actual MCP calls and service-managed worktrees. Threads receive real tool results and incremental model-like text. Closing the desktop currently stops the owned service; work still in progress requires reconciliation on restart. Active-work confirmation is pending.
+
+For a headless connected simulation, start `deskbound-service` with a private `DESKBOUND_TOKEN`, then run `deskbound-acceptance --connected http://127.0.0.1:PORT --report NEW_DIRECTORY` with the same token in its environment. Never put tokens in source files or command arguments.
+
+## Runtime and current interface
+
+The workspace pins Rust 1.87.0, Bevy 0.16.1, and bevy_egui 0.34.1. These pins establish the current experiment, not a promise to track an older framework release indefinitely.
+
+Use the team panel to select tasks and read individual histories. Configure saved profiles for simulated or Codex execution. The Codex adapter uses a private, task-scoped DeskBound MCP connection; native subagents are disabled so delegation goes through DeskBound's scheduler. Unsupported provider restrictions are rejected rather than silently ignored. The live connection smoke has verified an actual read_task callback; broader lifecycle coverage remains pending.
 
 ## Run a coding workload simulation
 
@@ -27,7 +36,7 @@ The simulator copies an incomplete Rust project, creates two real Git worktrees,
 
 The report directory contains `report.json`, `final.diff`, `verification.txt`, individual tool records, and the disposable repository/worktrees. The JSONL stream contains incremental model-like text and correlated tool events. Tool execution is real. Model decisions are scripted.
 
-This simulator is standalone. It does not yet exercise the planned service, MCP delegation, queue limits, or desktop connection. The fixture is a small Rust library; command-line feature testing remains part of the later full scenario.
+The positional command above is the original standalone simulator. Use the connected application command for service/MCP/worktree integration. The fixture is currently a small Rust library; command-line feature testing remains pending.
 
 ## Verify the implementation
 
@@ -50,7 +59,7 @@ python3 scripts/measure_native.py --seconds 15 --output artifacts/native-memory.
 python3 scripts/measure_native.py --seconds 15 --idle --output artifacts/native-idle-memory.json
 ```
 
-The script records the process high-water resident memory and sampled CPU/RSS. It exits unsuccessfully when the executable fails or exceeds 200,000,000 bytes. The measurements cover the desktop alone, because the backend does not exist yet. Observer processes are not included. GPU and driver allocations are not separately attributed; unified-memory graphics may contribute to RSS. The short idle scenario does not establish the 60-second settled-idle CPU target.
+The script records the process high-water resident memory and sampled CPU/RSS. It exits unsuccessfully when the executable fails or exceeds 200,000,000 bytes. This older script covers the desktop alone and now requires a running service plus DESKBOUND_TOKEN. Combined application benchmarks remain pending and must include the backend. Observer processes are not included. GPU and driver allocations are not separately attributed; unified-memory graphics may contribute to RSS. The short idle scenario does not establish the 60-second settled-idle CPU target.
 
 ## Probe the installed runtime
 

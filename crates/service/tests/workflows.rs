@@ -224,6 +224,17 @@ async fn mcp_delegation_uses_real_authorized_command_path() -> Result<(), Failur
         .json()
         .await?;
     assert_eq!(response["result"]["isError"], false);
+    let encoded = response["result"]["content"][0]["text"]
+        .as_str()
+        .ok_or("Missing MCP response text")?;
+    let reply: Reply = serde_json::from_str(encoded)?;
+    let Response::TaskCreated { token, .. } = reply.result.map_err(|error| error.message)? else {
+        return Err("Expected child task".into());
+    };
+    assert!(
+        token.is_empty(),
+        "MCP responses must not expose child credentials"
+    );
     assert!(
         service
             .snapshot()?
