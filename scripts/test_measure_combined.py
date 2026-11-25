@@ -243,6 +243,38 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(elapsed, 1800.0)
         self.assertEqual(window["gaps"], [])
 
+    def test_sampling_overhead_does_not_extend_the_window(self):
+        table = fake_table(
+            [
+                (10, 1, 10_000_000, "deskbound-desktop"),
+                (20, 1, 10_000_000, "deskbound-service"),
+            ]
+        )
+        clock = [0.0]
+
+        def monotonic():
+            return clock[0]
+
+        def sleep(duration):
+            clock[0] += duration
+
+        def read_table():
+            clock[0] += 0.1
+            return table
+
+        window = measure_combined.sample_window(
+            10,
+            20,
+            10.0,
+            1.0,
+            read_table=read_table,
+            monotonic=monotonic,
+            sleep=sleep,
+        )
+        self.assertLessEqual(clock[0], 10.2)
+        self.assertGreaterEqual(window["sampled_seconds"], 9.0)
+        self.assertEqual(len(window["samples"]), 11)
+
     def test_sampling_bounds_are_enforced(self):
         with self.assertRaises(ValueError):
             measure_combined.sample_window(1, 2, 0.5, 0.1)

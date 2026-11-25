@@ -193,12 +193,20 @@ def sample_window(
     external = {}
     external_peak_bytes = 0
     started = monotonic()
+    deadline = started + seconds
+    next_sample_at = started
     ended_early = False
     table = None
     next_external = 0.0
     consecutive_app_errors = 0
     while True:
-        elapsed = monotonic() - started
+        now = monotonic()
+        if now < next_sample_at:
+            sleep(min(next_sample_at - now, deadline - now))
+            continue
+        if now > deadline:
+            break
+        elapsed = now - started
         refresh_external = True
         if read_app is None:
             table = read_table()
@@ -276,9 +284,14 @@ def sample_window(
                     )
                     external_total += row["resident_bytes"]
             external_peak_bytes = max(external_peak_bytes, external_total)
-        if elapsed >= seconds:
-            break
-        sleep(min(interval, seconds - elapsed))
+        next_sample_at += interval
+        after_sample = monotonic()
+        while next_sample_at <= after_sample:
+            next_sample_at += interval
+        if next_sample_at > deadline:
+            next_sample_at = deadline
+            if after_sample >= next_sample_at:
+                break
     complete = [sample for sample in samples if sample["combined_resident_bytes"] is not None]
     if not complete:
         raise MissingProcessError(
