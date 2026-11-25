@@ -832,6 +832,6 @@ mod tests {
         };
         assert_eq!(decoded, run);
         let cancelled = serde_json::to_string(&VerificationState::Cancelled).unwrap_or_default();
-        assert_eq!(cancelled, "\"cancelled\"");
+        assert_eq!(cancelled, "{\"state\":\"cancelled\"}");
     }
 }
