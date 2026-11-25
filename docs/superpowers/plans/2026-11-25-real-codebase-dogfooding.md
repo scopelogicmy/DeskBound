@@ -103,7 +103,7 @@ Known limits carried forward: the desktop panels are being integrated; the deskt
 ## Stage 2 integration evidence
 
 - Desktop lifecycle, candidate Changes panel, conversation Continue panel, and close dialog are integrated on `main` (`f00f149`, `996c692`, `4463229`, `30f53f3`).
-- `crates/acceptance/tests/gate_a_journey.rs` (`324132f`, build fallback `adddef8`) drives a real service, disposable Git repository, real worktree, failing executable check, repair, checkpoint, inspection/diff paging, verification, explicit fast-forward, continuation, credential rejection, and service restart. It passed locally in ~1.1s and writes a report with SHAs, exit codes, PIDs, run IDs, and timestamps.
+- `crates/acceptance/tests/gate_a_journey.rs` (`324132f`, build fallback `adddef8`) drives a real service, disposable Git repository, real worktree, failing executable check, repair, checkpoint, inspection/diff paging, verification, explicit fast-forward, continuation, credential rejection, and service restart. It passed locally in ~1.1s; preserved evidence is `docs/research/measurements/gate-a-journey.json` (base `a275e7d…`, candidate/applied/target `fe64247…`, failed exit 1, passed exit 0, PIDs 14247/14750).
 - `SendMessage` now targets the latest run and visibly queues a message instead of silently appending to a terminal run (`fix(service)` commit after `324132f`).
 - Full workspace tests, formatting, all-target Clippy, and boundary checks passed after integration.
 - Still open for Gate A: a bounded live-Codex journey on a disposable repository and native graphical observation. Do not mark Gate A verified until both are observed.

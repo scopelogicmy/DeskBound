@@ -1,0 +1,33 @@
+{
+  "apply": {
+    "branch": "main",
+    "revision": "fe642471ce108b2362b7765643ffb5361c3aebc3",
+    "status": "applied"
+  },
+  "base_sha": "a275e7d597331533e60ce99b9f3c54f860094951",
+  "candidate_sha": "fe642471ce108b2362b7765643ffb5361c3aebc3",
+  "continued_worktree": "/private/var/folders/wc/blyzb2mx43sft3qzg0cwmf4c0000gn/T/deskbound-gate-a-14149-1795593747258040000-0/data/worktrees/eb2be1f1-4aab-4b35-a815-dbfce9d18fc3",
+  "conversation_id": "1f7ba2a9-12dc-4b78-a6e4-af0d450186de",
+  "first_run_id": "fe87a5bd-f1ed-4784-91da-21be3b18d9ca",
+  "first_task_id": "de58dcfa-3246-44f2-b97b-4e70aff92d37",
+  "message_count": 4,
+  "second_run_id": "f09404e2-96bf-4de7-8377-a774cb5933bf",
+  "second_task_id": "eb2be1f1-4aab-4b35-a815-dbfce9d18fc3",
+  "service_pids": [
+    14247,
+    14750
+  ],
+  "target_head_after": "fe642471ce108b2362b7765643ffb5361c3aebc3",
+  "target_head_before": "a275e7d597331533e60ce99b9f3c54f860094951",
+  "timestamps": {
+    "completed_at_unix_seconds": 1795593748,
+    "started_at_unix_seconds": 1795593747
+  },
+  "verification": {
+    "failed_exit": 1,
+    "failed_output_bytes": 0,
+    "passed_exit": 0,
+    "passed_output_bytes": 32
+  },
+  "worktree": "/private/var/folders/wc/blyzb2mx43sft3qzg0cwmf4c0000gn/T/deskbound-gate-a-14149-1795593747258040000-0/data/worktrees/de58dcfa-3246-44f2-b97b-4e70aff92d37"
+}

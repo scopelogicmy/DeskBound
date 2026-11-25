@@ -63,6 +63,7 @@ The positional command above is the original standalone simulator. Use the conne
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
+cargo test -p deskbound-acceptance --test gate_a_journey
 python3 scripts/check_boundaries.py
 ```
 
