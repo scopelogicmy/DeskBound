@@ -134,7 +134,8 @@ pub(crate) fn query(
         }
         Command::ReadCandidateDiff { task_id, offset, limit } => {
             let task = snapshot.tasks.iter().find(|task| task.id == *task_id).ok_or("Unknown task")?;
-            let diff = crate::workspaces::inspection::diff(task, *offset, *limit)?;
+            let mut diff = crate::workspaces::inspection::diff(task, *offset, *limit)?;
+            diff.request_id = command_id.into();
             Ok(Some(Response::CandidateDiff { diff: Box::new(diff) }))
         }
         _=>Ok(None),
