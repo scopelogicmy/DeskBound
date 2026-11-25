@@ -60,6 +60,9 @@ pub(crate) fn authorize(
             .find(|task| task.thread_id == *thread_id)
             .is_some_and(|task| task_visible(snapshot, scope, &task.id)),
         Command::ReadMessageOutput { message_id, .. } => !message_id.is_empty(),
+        Command::InspectCandidate { task_id, .. } | Command::ReadCandidateDiff { task_id, .. } => {
+            task_visible(snapshot, scope, task_id)
+        }
         _ => false,
     };
     if authorized {
@@ -124,6 +127,16 @@ pub(crate) fn query(
             Ok(Some(Response::MessageOutput{request_id:command_id.into(),message_id:message_id.clone(),run_id:RunId::parse(run_id)?,offset:*offset,next_offset,total_bytes,text}))
         }
         Command::ProviderCapabilities=>Ok(Some(Response::Capabilities{description:"Simulated: external real-tool workload with scoped MCP. Codex: app-server stdio adapter; native subagent interception and native rollback unsupported. Read-only roles use provider sandbox; worktrees do not isolate shell side effects. Global native skill discovery remains runtime-owned.".into()})),
+        Command::InspectCandidate { task_id, path_offset, path_limit } => {
+            let task = snapshot.tasks.iter().find(|task| task.id == *task_id).ok_or("Unknown task")?;
+            let changes = crate::workspaces::inspection::inspect(task, *path_offset, *path_limit)?;
+            Ok(Some(Response::CandidateChanges { changes: Box::new(changes) }))
+        }
+        Command::ReadCandidateDiff { task_id, offset, limit } => {
+            let task = snapshot.tasks.iter().find(|task| task.id == *task_id).ok_or("Unknown task")?;
+            let diff = crate::workspaces::inspection::diff(task, *offset, *limit)?;
+            Ok(Some(Response::CandidateDiff { diff: Box::new(diff) }))
+        }
         _=>Ok(None),
     }
 }
@@ -456,6 +469,17 @@ pub(crate) fn mutate(
             )?;
             Ok(Response::Accepted)
         }
+        Command::ContinueConversation {
+            thread_id,
+            title,
+            base_revision,
+        } => crate::conversations::continue_conversation(
+            database,
+            snapshot,
+            &thread_id,
+            &title,
+            base_revision.as_deref(),
+        ),
         _ => Err("Command is not a mutation".into()),
     }
 }

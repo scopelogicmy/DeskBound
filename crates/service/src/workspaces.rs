@@ -4,6 +4,9 @@ use std::{
     process::Command,
 };
 
+pub(crate) mod application;
+pub(crate) mod inspection;
+
 pub(crate) fn prepare(
     task: &TaskRecord,
     data_dir: &Path,

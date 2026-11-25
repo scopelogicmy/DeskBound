@@ -1,6 +1,8 @@
 mod configuration;
+mod conversations;
 mod documents;
 mod execution;
+mod lifecycle;
 mod operations;
 mod persistence;
 pub(crate) mod providers;

@@ -1,6 +1,7 @@
 use crate::Failure;
 use deskbound_protocol::{AgentRole, application::*};
 use rusqlite::Connection;
+pub(crate) mod conversations;
 mod migrations;
 mod worker;
 pub(crate) use worker::DatabaseWorker;

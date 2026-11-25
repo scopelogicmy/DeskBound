@@ -131,16 +131,6 @@ fn scoped_credentials_cannot_inspect_apply_or_continue() -> Result<(), Failure> 
     let (task, credential) = task;
     let candidate = CandidateRevision::parse("a".repeat(40))?;
     for command in [
-        Command::InspectCandidate {
-            task_id: task.id.clone(),
-            path_offset: 0,
-            path_limit: MAXIMUM_CANDIDATE_PATHS,
-        },
-        Command::ReadCandidateDiff {
-            task_id: task.id.clone(),
-            offset: 0,
-            limit: MAXIMUM_DIFF_PAGE_BYTES,
-        },
         Command::ApplyCandidate {
             task_id: task.id.clone(),
             candidate_revision: candidate.clone(),
@@ -151,6 +141,11 @@ fn scoped_credentials_cannot_inspect_apply_or_continue() -> Result<(), Failure> 
             thread_id: task.thread_id.clone(),
             title: "Continue".into(),
             base_revision: None,
+        },
+        Command::InspectCandidate {
+            task_id: "another-task".into(),
+            path_offset: 0,
+            path_limit: MAXIMUM_CANDIDATE_PATHS,
         },
     ] {
         let reply = service.dispatch(

@@ -376,6 +376,42 @@ fn dispatch(
             None,
         ));
     }
+    if let Command::ApplyCandidate {
+        task_id,
+        candidate_revision,
+        expected_branch,
+        expected_head,
+    } = &request.command
+    {
+        let task = state
+            .tasks
+            .iter()
+            .find(|task| task.id == *task_id)
+            .cloned()
+            .ok_or("Unknown task")?;
+        let application = crate::workspaces::application::apply(
+            database,
+            &state,
+            &task,
+            candidate_revision,
+            expected_branch,
+            expected_head,
+        )?;
+        let response = Response::CandidateApplication {
+            application: Box::new(application),
+        };
+        database
+            .execute(
+                "INSERT INTO receipts(id,fingerprint,response) VALUES(?1,?2,?3)",
+                params![
+                    receipt_key,
+                    fingerprint,
+                    serde_json::to_string(&response).map_err(|error| error.to_string())?
+                ],
+            )
+            .map_err(|error| error.to_string())?;
+        return Ok((response, None));
+    }
     let transaction = database.transaction().map_err(|error| error.to_string())?;
     state.sequence += 1;
     let response = operations::mutate(&transaction, &mut state, request.command)?;
@@ -495,6 +531,7 @@ fn save_prepared(
     Ok(Some(state.sequence))
 }
 fn recover(database: &mut Connection) -> Result<(), String> {
+    crate::workspaces::application::reconcile(database)?;
     let transaction = database.transaction().map_err(|error| error.to_string())?;
     let mut state = snapshot(&transaction).map_err(|error| error.to_string())?;
     for task in &mut state.tasks {
