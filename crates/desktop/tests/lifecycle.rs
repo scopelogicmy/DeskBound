@@ -53,7 +53,9 @@ fn service_binary() -> Result<PathBuf, String> {
     let executable =
         std::env::current_exe().map_err(|error| format!("test executable unknown: {error}"))?;
     if let Some(binary) = service_binary_beside(&executable) {
-        return Ok(binary);
+        if service_binary_is_fresh(&binary, &executable)? {
+            return Ok(binary);
+        }
     }
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
     let status = ProcessCommand::new(cargo)
@@ -70,6 +72,16 @@ fn service_binary() -> Result<PathBuf, String> {
             executable.display()
         )
     })
+}
+
+fn service_binary_is_fresh(binary: &Path, executable: &Path) -> Result<bool, String> {
+    let binary_modified = fs::metadata(binary)
+        .and_then(|metadata| metadata.modified())
+        .map_err(|error| format!("service binary metadata is unavailable: {error}"))?;
+    let executable_modified = fs::metadata(executable)
+        .and_then(|metadata| metadata.modified())
+        .map_err(|error| format!("test executable metadata is unavailable: {error}"))?;
+    Ok(binary_modified >= executable_modified)
 }
 
 struct Fixture {

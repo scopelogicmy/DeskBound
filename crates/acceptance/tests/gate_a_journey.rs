@@ -136,7 +136,9 @@ fn create_repository(root: &Path) -> Result<(PathBuf, String), Failure> {
 
 fn resolve_service_binary() -> Result<PathBuf, Failure> {
     if let Some(binary) = find_service_binary()? {
-        return Ok(binary);
+        if service_binary_is_fresh(&binary)? {
+            return Ok(binary);
+        }
     }
     let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
@@ -154,6 +156,18 @@ fn resolve_service_binary() -> Result<PathBuf, Failure> {
     find_service_binary()?.ok_or_else(|| {
         "deskbound-service was built but cannot be found above the test executable".into()
     })
+}
+
+fn service_binary_is_fresh(binary: &Path) -> Result<bool, Failure> {
+    let binary_modified = fs::metadata(binary)
+        .and_then(|metadata| metadata.modified())
+        .map_err(|error| format!("service binary metadata is unavailable: {error}"))?;
+    let executable = std::env::current_exe()
+        .map_err(|error| format!("test executable cannot be resolved: {error}"))?;
+    let executable_modified = fs::metadata(executable)
+        .and_then(|metadata| metadata.modified())
+        .map_err(|error| format!("test executable metadata is unavailable: {error}"))?;
+    Ok(binary_modified >= executable_modified)
 }
 
 fn find_service_binary() -> Result<Option<PathBuf>, Failure> {
