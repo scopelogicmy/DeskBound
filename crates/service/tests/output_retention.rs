@@ -175,6 +175,18 @@ fn output_is_bounded_pageable_scoped_and_persistent() -> Result<(), Failure> {
         )
         .is_err()
     );
+    assert!(
+        call(
+            &service,
+            &token,
+            Command::ReadMessageOutput {
+                message_id: "large-output".into(),
+                offset: 1,
+                limit: 1,
+            }
+        )
+        .is_err()
+    );
     drop(service);
 
     let reopened = Service::open(&directory.0, ADMIN.into())?;

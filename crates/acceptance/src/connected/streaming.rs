@@ -116,9 +116,24 @@ pub(super) fn exercise(
         } => messages,
         _ => return Err("Large tool output was not available in the bounded thread page".into()),
     };
-    let recorded_bytes: usize = messages.iter().filter(|message| {
+    let mut recorded_bytes = 0;
+    for message in messages.iter().filter(|message| {
         matches!(&message.kind, MessageKind::Tool { operation, exit_code: Some(0), .. } if operation.starts_with("python3 -c import sys;"))
-    }).map(|message| message.text.len()).sum();
+    }) {
+        if message.text.bytes().any(|byte| byte != b'x') { return Err("Recorded output preview differs from actual output".into()); }
+        recorded_bytes += message.text.len();
+        let mut next = message.output.as_ref().map(|output| output.next_offset);
+        while let Some(offset) = next {
+            let Response::MessageOutput { text, next_offset, run_id, .. } = client.mcp("read_message_output", Command::ReadMessageOutput {
+                message_id: message.id.clone(), offset, limit: 64 * 1024,
+            })? else { return Err("Expected recorded message output page".into()); };
+            if run_id != task.run_id || text.bytes().any(|byte| byte != b'x') || next_offset.is_some_and(|next| next <= offset) {
+                return Err("Recorded output page attribution, content, or cursor is invalid".into());
+            }
+            recorded_bytes += text.len();
+            next = next_offset;
+        }
+    }
     if recorded_bytes != evidence.large_output_bytes {
         return Err("Recorded large tool output differs from the actual process output".into());
     }

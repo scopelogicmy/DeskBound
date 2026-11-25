@@ -89,6 +89,10 @@ fn tools() -> Value {
         ),
         ("read_task", "Read scoped task and agent status"),
         ("read_thread", "Read a permitted thread"),
+        (
+            "read_message_output",
+            "Read a bounded page of recorded message output",
+        ),
         ("send_thread_message", "Append a user message"),
         (
             "cancel_task",
@@ -142,6 +146,7 @@ async fn mcp(
                         ("delegate_task", Command::DelegateTask { .. })
                             | ("read_task", Command::Snapshot)
                             | ("read_thread", Command::ReadThread { .. })
+                            | ("read_message_output", Command::ReadMessageOutput { .. })
                             | ("send_thread_message", Command::SendMessage { .. })
                             | ("cancel_task", Command::CancelTask { .. })
                             | ("report_message", Command::ReportMessage { .. })

@@ -105,12 +105,16 @@ pub(crate) fn query(
             let (task_id,run_id,total_bytes):(String,String,u64)=database.query_row("SELECT task_id,run_id,length(CAST(text AS BLOB)) FROM messages WHERE id=?1",[message_id],|row|Ok((row.get(0)?,row.get(1)?,row.get(2)?))).map_err(|_|"Unknown message output")?;
             if scope.is_some_and(|scope| !task_visible(snapshot,scope,&task_id)) { return Err("Output outside task scope".into()); }
             if *offset>total_bytes { return Err("Invalid output cursor".into()); }
-            let continuation:Option<i64>=database.query_row("SELECT unicode(substr(CAST(text AS BLOB),?2+1,1)) FROM messages WHERE id=?1",params![message_id,offset],|row|row.get(0)).map_err(|error|error.to_string())?;
-            if continuation.is_some_and(|byte|(128..192).contains(&byte)) { return Err("Invalid output cursor".into()); }
+            if message_id.len()>160 { return Err("Invalid message ID".into()); }
             let raw:Vec<u8>=database.query_row("SELECT substr(CAST(text AS BLOB),?2+1,?3) FROM messages WHERE id=?1",params![message_id,offset,limit],|row|row.get(0)).map_err(|error|error.to_string())?;
-            let mut page_end=raw.len();
-            while page_end>0 && std::str::from_utf8(&raw[..page_end]).is_err() { page_end-=1; }
-            let text=std::str::from_utf8(&raw[..page_end]).map_err(|_|"Invalid output cursor")?.to_owned();
+            if raw.first().is_some_and(|byte| byte & 0xc0 == 0x80) { return Err("Invalid output cursor".into()); }
+            let page_end=match std::str::from_utf8(&raw) {
+                Ok(_) => raw.len(),
+                Err(error) if error.error_len().is_none() => error.valid_up_to(),
+                Err(_) => return Err("Invalid recorded output encoding".into()),
+            };
+            if page_end==0 && *offset<total_bytes { return Err("Output page limit is too small for the next UTF-8 character".into()); }
+            let text=std::str::from_utf8(&raw[..page_end]).map_err(|error|error.to_string())?.to_owned();
             let next_value=offset.saturating_add(page_end as u64);
             let next_offset=(next_value<total_bytes).then_some(next_value);
             Ok(Some(Response::MessageOutput{message_id:message_id.clone(),run_id:RunId::parse(run_id)?,offset:*offset,next_offset,total_bytes,text}))
