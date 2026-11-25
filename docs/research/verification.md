@@ -12,3 +12,9 @@ Executed on 2026-11-25 inside the DeskBound repository.
 - Native release memory: failed the 100 MB gate. The final measured desktop-only process peak was 131,956,736 bytes. No service was running. Reports and allocation summary are retained in `measurements`.
 
 The full service/MCP-connected coding simulation, live provider sessions, desk limits, approvals, cancellation/restart recovery, complete thread/settings persistence, and interactive native UI verification remain pending. These checks prove only the implemented feasibility scope.
+
+## Budget revision
+
+The user authorized a 200 MB desktop/service memory cap after these original measurements. The 100 MB failures above remain historical results. A new desktop-only measurement is recorded separately; this does not establish combined service or full workload acceptance.
+
+The revised-budget release run completed successfully at 127,107,072 bytes peak desktop RSS. The measurement command exited 0 under the 200,000,000-byte gate. See `measurements/native-budget-200.json`. The same binary was used; this is a budget revision and a new run, not evidence of a memory optimization.

@@ -8,7 +8,7 @@ import subprocess
 import sys
 import time
 
-MEMORY_LIMIT_BYTES = 100_000_000
+MEMORY_LIMIT_BYTES = 200_000_000
 
 
 def measure(executable, output, seconds, idle):

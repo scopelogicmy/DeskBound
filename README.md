@@ -2,7 +2,7 @@
 
 DeskBound is an early Rust feasibility prototype for a coding-agent office. The planned architecture has a Bevy desktop, an independent Rust service, runtime adapters, and an agent-facing MCP server.
 
-The native prototype currently fails the 100 MB memory requirement. Feature expansion is stopped at that gate. The service, MCP server, provider sessions, skills configuration, desk admission, and full connected pipeline are not implemented.
+The original 100 MB desktop memory gate failed. The working budget is now 200 MB for the desktop and service combined, as authorized by the user. The measured desktop baseline fits that budget; full application acceptance is still pending. The service, MCP server, provider sessions, skills configuration, desk admission, and full connected pipeline are not implemented.
 
 ## Run the native prototype
 
@@ -50,7 +50,7 @@ python3 scripts/measure_native.py --seconds 15 --output artifacts/native-memory.
 python3 scripts/measure_native.py --seconds 15 --idle --output artifacts/native-idle-memory.json
 ```
 
-The script records the process high-water resident memory and sampled CPU/RSS. It exits unsuccessfully when the executable fails or exceeds 100,000,000 bytes. The measurements cover the desktop alone, because the backend does not exist yet. GPU allocations and observer processes are not included. The short idle scenario does not establish the 60-second settled-idle CPU target.
+The script records the process high-water resident memory and sampled CPU/RSS. It exits unsuccessfully when the executable fails or exceeds 200,000,000 bytes. The measurements cover the desktop alone, because the backend does not exist yet. Observer processes are not included. GPU and driver allocations are not separately attributed; unified-memory graphics may contribute to RSS. The short idle scenario does not establish the 60-second settled-idle CPU target.
 
 ## Probe the installed runtime
 

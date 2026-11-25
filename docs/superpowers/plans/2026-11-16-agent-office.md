@@ -15,7 +15,7 @@
 - Implemented the Cargo workspace, shared simulation event contract, bounded Unicode transcript preview, and native twelve-desk Bevy/egui prototype.
 - Implemented a standalone coding simulator with incremental text, two concurrent builder worktrees, real reads/writes/searches/Cargo tests, deliberate failure and repair, candidate commits, integrated diff, and independent tests. It is not yet connected through the planned service/MCP path. The starter fixture is currently a library; CLI acceptance remains pending.
 - Verified the installed Codex app-server initialize handshake without creating a thread or sending a model request. Session-scoped MCP, approvals, cancellation, and live coding remain unverified.
-- Native desktop measurements exceed the hard 100 MB cap before adding a service. See `docs/research/native-ui-spike.md` and its retained measurement records. Native feature expansion is stopped at this feasibility gate; no performance exception is granted.
+- The original 100 MB cap failed on the desktop-only prototype. The user subsequently authorized a 200 MB combined desktop/service cap. Retain the original failed measurements unchanged. The desktop baseline fits the revised budget, but full workload, backend, and long-running acceptance remain unverified. See `docs/research/native-ui-spike.md`.
 - Service storage/outbox, RPC/MCP transports, live providers, persisted history/settings, capacity scheduling, and the fully connected simulator remain unimplemented. Passing standalone tests does not complete these milestones.
 
 ## Repository setup
@@ -73,7 +73,7 @@ Keep the event replay window and complete conversation/artifact retention separa
 - [ ] Crash after transaction commit but before effect completion; recover using real effect/provider state, with no duplicate tool execution or fabricated success.
 - [ ] Reload the desktop, resume a cursor or snapshot, and recover individual parent/child histories while provider execution continues.
 - [ ] Include this same command/outbox/MCP dispatch route in the simulated coding task. Also run a live-runtime check: scripted success cannot establish native MCP compatibility.
-- [ ] Measure provider adapter, MCP, projection caches, outbox, and subscriptions inside the 100 MB app-process cap. Do not duplicate an unbounded history/event bus to mimic T3's scale.
+- [ ] Measure provider adapter, MCP, projection caches, outbox, and subscriptions inside the 200 MB app-process cap. Do not duplicate an unbounded history/event bus to mimic T3's scale.
 
 Architectural references inspected on 2026-11-20:
 
@@ -137,7 +137,7 @@ Define close and quit separately: when work is active, window close may hide the
 These are targets to validate, not promised results. Benchmark release builds with recorded hardware, OS, GPU/backend, Rust/Bevy versions, build revision, fixtures, and sampling method. Report service and desktop usage together, and separately identify external agent process usage.
 
 - Cold start to usable task/thread controls: at most 2 seconds on the reference machine; nonessential office assets may load afterward.
-- Hard memory acceptance: at most 100 MB decimal, or 100,000,000 bytes, aggregate resident memory for the DeskBound desktop and service processes across startup, idle, twelve-worker simulation, streaming, and soak scenarios. Report peaks, not only averages. External agent-runtime processes and dedicated GPU allocations are reported separately and explicitly excluded from this app budget; do not claim the whole coding workload stays below 100 MB. CPU target remains under 1% normalized to one logical core over 60 seconds at settled idle. Record platform accounting semantics and shared-page double counting. If the user requires external agents inside the same limit, establish feasibility before promising support.
+- Hard memory acceptance: at most 200 MB decimal, or 200,000,000 bytes, aggregate resident memory for the DeskBound desktop and service processes across startup, idle, twelve-worker simulation, streaming, and soak scenarios. Report peaks, not only averages. External agent-runtime processes and dedicated GPU allocations are reported separately and explicitly excluded from this app budget; do not claim the whole coding workload stays below 200 MB. CPU target remains under 1% normalized to one logical core over 60 seconds at settled idle. Record platform accounting semantics and shared-page double counting. If the user requires external agents inside the same limit, establish feasibility before promising support.
 - Hidden idle office: no scheduled decorative frames and no sustained CPU above the idle budget; verify actual event-loop behavior rather than relying on configuration names.
 - Twelve-worker replay: stable 30 fps mode, p95 frame time at most 33.3 ms, and p95 input-to-feedback below 100 ms while output streams.
 - At least 10,000 stored messages with bounded visible rows and cached pages; a 30-minute selection/history/replay soak must show no continuing memory growth after warmup.
@@ -150,11 +150,11 @@ Create a rerunnable release benchmark binary in the acceptance crate for startup
 - [ ] Verify sprite animation, focus routing, editing, thread virtualization, display scaling, and keyboard interaction in the integrated window.
 - [ ] Verify desktop crash/reconnect, close/reopen, service restart, and explicit quit semantics.
 - [ ] Profile startup, CPU, memory, GPU allocations, and idle wakeups in a packaged release.
-- [ ] Pass the hard 100 MB app memory gate and full coding simulation before release. Report failures rather than marking the requirement complete with an exception.
+- [ ] Pass the hard 200 MB app memory gate and full coding simulation before release. Report failures rather than marking the requirement complete with an exception.
 
 ## Hard memory gate and end-to-end coding simulation
 
-The 100 MB app-process cap is a release requirement, not an existing measurement or a Rust performance guarantee. The native feasibility spike must measure the minimal Bevy/egui/service build first. If that baseline cannot satisfy the cap, stop expanding that implementation, profile allocations and enabled features, and report the architectural constraint. Do not quietly relax the budget, exclude the service, or hide caches in another DeskBound process to pass it. Identify architecture changes needed before proceeding.
+The 200 MB app-process cap is a release requirement, not an existing measurement or a Rust performance guarantee. The native feasibility spike must measure the minimal Bevy/egui/service build first. If that baseline cannot satisfy the cap, stop expanding that implementation, profile allocations and enabled features, and report the architectural constraint. Do not quietly relax the budget, exclude the service, or hide caches in another DeskBound process to pass it. Identify architecture changes needed before proceeding.
 
 Bound all application queues, message pages, output buffers, textures, and in-memory indexes. Retain complete transcripts and tool outputs on disk while keeping only bounded windows in memory. Stream artifact reads and searches rather than loading full files or history. Under pressure, evict recoverable caches and suspend decorative rendering, preserving task state and recorded history. An arbitrary OS hard memory kill is not a valid implementation of the cap. Validate the maximum on named supported hardware/OS configurations with sufficiently frequent process sampling, peak counters where available, allocator diagnostics, and reported sampling limitations. Track graphics memory separately to prevent misleading claims about overall resource use.
 
@@ -201,7 +201,7 @@ Run small scenarios on every relevant change; run full coding, faults, twelve-ag
 - [ ] Cancellation: cancel both queued and active work; assert queued commands never execute, owned running tools stop according to the supported cancellation semantics, and leases release only when execution stops.
 - [ ] Recovery: restart the desktop during editing and the service at a controlled command boundary. Restore persisted history without duplicate edits or commands; explicitly mark uncertain interrupted work rather than silently replaying it.
 - [ ] Configuration: two agents receive distinct role settings and skills, resolve scoped instruction files, and record the configuration used. A shared-file external edit is detected rather than overwritten.
-- [ ] Heavy output and history: a real fixture command emits a bounded known large output. Record it completely on disk, page it in the UI, preserve scroll position, and verify the app remains within 100 MB with at least 10,000 stored messages.
+- [ ] Heavy output and history: a real fixture command emits a bounded known large output. Record it completely on disk, page it in the UI, preserve scroll position, and verify the app remains within 200 MB with at least 10,000 stored messages.
 - [ ] Office/UI: select working and queued subagents, navigate their individual threads and parent links, resolve approval from the panel, inspect the actual diff, and confirm hidden-window rendering suspension. Prefer semantic/headless controls where possible, plus a native-window integration check for rendering and input.
 
 ### Test structure and release gate
@@ -229,7 +229,7 @@ Additional acceptance requirements:
 - [ ] A run awaiting a required result makes no dependent model decision until the correlated result arrives. Verify the scheduler is yielded rather than blocked or busy polling.
 - [ ] Cancellation and timeouts terminate or explicitly mark owned work, record partial output, and cannot resume a cancelled run through a late completion event.
 - [ ] Parallel output and tool results remain attributed to their exact agent/thread/run/call IDs after reconnect and restart.
-- [ ] Concurrent tool execution and streamed output still satisfy the hard 100 MB app-process memory cap. Measure external tool-process usage separately.
+- [ ] Concurrent tool execution and streamed output still satisfy the hard 200 MB app-process memory cap. Measure external tool-process usage separately.
 
 ## Parallel task execution and worktree isolation
 
@@ -260,7 +260,7 @@ Release a worktree only after all owned tool processes have stopped. Keep failed
 - Dispatch independent searches/reads together, stream progress, and run reviewers/tests as soon as their immutable input exists. Dependent reads/tests still await the required change.
 - Reuse verified runtime sessions only when project/configuration scope and provider semantics permit; otherwise create isolated sessions with bounded context. Do not mix one agent's conversation or instructions into another to save startup time.
 - Use focused checks during iteration and full relevant acceptance on integration. Cache validated results only by exact input revision, configuration, toolchain, and test command; never reuse stale evidence after a change.
-- Bound concurrent compilations, test suites, provider calls, and disk-heavy commands separately from agent slots. Worktree count alone does not determine safe parallelism. Maintain the hard 100 MB DeskBound-process cap; report child workload resources separately and use configurable total workload limits to prevent exhausting the machine.
+- Bound concurrent compilations, test suites, provider calls, and disk-heavy commands separately from agent slots. Worktree count alone does not determine safe parallelism. Maintain the hard 200 MB DeskBound-process cap; report child workload resources separately and use configurable total workload limits to prevent exhausting the machine.
 - Record queue time, provider startup, model time, tool time, review time, integration time, and resource peaks. Tune the slowest measured stage rather than adding agents indiscriminately.
 
 ### Parallel-work acceptance
@@ -272,7 +272,7 @@ Release a worktree only after all owned tool processes have stopped. Keep failed
 - [ ] A simulated integration conflict retains both candidates, creates an explicit resolution task, and verifies the combined result.
 - [ ] Identical test ports, temp filenames, and mutable external fixtures are isolated or scheduled through resource leases, proving file isolation alone is not assumed sufficient.
 - [ ] Cancellation/restart preserves dirty changes, stops owned processes, and prevents duplicate branch/worktree creation or destructive cleanup.
-- [ ] Full coding simulation records overlapping tool timelines, final integrated behavior, revision-bound evidence, and the 100 MB app memory result.
+- [ ] Full coding simulation records overlapping tool timelines, final integrated behavior, revision-bound evidence, and the 200 MB app memory result.
 
 Keep this product scheduling separate from development delegation: Luna workers implementing DeskBound continue to use explicitly assigned disjoint paths unless a prepared isolated checkout is deliberately requested through the delegation system. Product worktree management does not authorize ad hoc checkout creation for development subagents.
 
@@ -573,7 +573,7 @@ Acceptance: one real task passes through multiple roles with traceable artifacts
 - [ ] Add searchable history, task filters, output pagination, and direct access to files and diffs.
 - [ ] Persist office identities and desk assignments; show measured usage only when supplied by the runtime, labeling estimates separately.
 - [ ] Package the Bevy desktop executable, assets, and Rust service executable with documented startup, shutdown, connection-secret handling, and provider prerequisites.
-- [ ] Run the full simulated coding workflow and packaged release benchmarks; verify the hard 100 MB app memory cap and native acceptance criteria.
+- [ ] Run the full simulated coding workflow and packaged release benchmarks; verify the hard 200 MB app memory cap and native acceptance criteria.
 - [ ] Run a clean-install smoke test and recovery scenarios with several active agents. Keep UI input responsive during heavy output and bounded in memory.
 - [ ] Replace placeholder art after the real workflow is useful; preserve readable selection, status labels, and accessible controls.
 

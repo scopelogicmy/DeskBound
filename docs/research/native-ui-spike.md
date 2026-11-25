@@ -2,9 +2,9 @@
 
 Measured on 2026-11-25, macOS 26.6.2, Apple M5 Pro, arm64, 24 GiB system RAM. The selected experimental pairing is Rust 1.87.0, Bevy 0.16.1, and bevy_egui 0.34.1. The application lockfile pins compatible transitive image and UUID versions. This pairing uses the installed compiler; newer framework versions have not been evaluated.
 
-## Outcome
+## Original 100 MB outcome
 
-The native desktop does not satisfy the hard 100,000,000-byte app memory budget. The final release prototype peaked at **131,956,736 bytes** before adding a service. Stop native feature expansion at this gate. This is evidence about this prototype and configuration, not proof that every Bevy application must exceed the limit.
+The native desktop does not satisfy the hard 100,000,000-byte app memory budget. The final release prototype peaked at **131,956,736 bytes** before adding a service. That measurement stopped native feature expansion under the original budget. This is evidence about this prototype and configuration, not proof that every Bevy application must exceed the limit.
 
 The original prototype peaked at 125,517,824 bytes. A smaller window, a scale-factor override of 1, and disabled multisample antialiasing did not establish an improvement: subsequent animated and reduced-motion runs remained above the cap. Do not attribute normal run-to-run variation to a proven optimization.
 
@@ -27,8 +27,12 @@ cargo build --release -p deskbound-desktop
 python3 scripts/measure_native.py --seconds 15 --output artifacts/native-memory.json
 ```
 
-The script exits 1 when the memory gate fails even when the native executable exits 0. See the root README for the standalone coding simulation and other checks.
+The script now enforces the revised 200 MB cap and exits 1 when the memory gate fails even when the native executable exits 0. See the root README for the standalone coding simulation and other checks.
 
 ## Decision
 
-Keep the Rust backend boundary and standalone simulator independent of rendering. Before building the full native UI, profile the renderer/startup footprint and select a rendering configuration or frontend architecture that can leave sufficient space for the service within 100 MB. No limit increase or framework replacement has been authorized by this result.
+Keep the Rust backend boundary and standalone simulator independent of rendering. The user subsequently authorized a 200 MB combined desktop/service budget. The existing desktop baseline fits the revised cap, so implementation may continue within that budget. Full backend/workload acceptance is still required. Retain the original 100 MB failures as historical evidence; do not relabel them as original passes. No framework replacement is implied by this budget revision.
+
+## Revised 200 MB measurement
+
+The user-authorized budget recheck peaked at 127,107,072 bytes for the desktop alone and passed. The same executable SHA-256 was used. Normal run-to-run variation is not an optimization claim. The backend does not exist yet, so combined memory and the full coding workload still need verification. The new record is `measurements/native-budget-200.json`.
