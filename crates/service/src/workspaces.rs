@@ -6,6 +6,7 @@ use std::{
 
 pub(crate) mod application;
 pub(crate) mod inspection;
+pub(crate) mod integration;
 
 pub(crate) fn prepare(
     task: &TaskRecord,
@@ -399,6 +400,7 @@ pub(crate) mod fixtures {
             revision: revision.map(str::to_owned),
             base_revision: Some(base.into()),
             continuation: None,
+            delivery: None,
             created_sequence: 1,
         })
     }

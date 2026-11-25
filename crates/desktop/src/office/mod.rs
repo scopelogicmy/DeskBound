@@ -404,6 +404,7 @@ mod tests {
             revision: None,
             base_revision: None,
             continuation: None,
+            delivery: None,
             created_sequence: sequence,
         }
     }

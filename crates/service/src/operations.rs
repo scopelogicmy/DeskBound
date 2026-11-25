@@ -63,6 +63,10 @@ pub(crate) fn authorize(
         Command::InspectCandidate { task_id, .. } | Command::ReadCandidateDiff { task_id, .. } => {
             task_visible(snapshot, scope, task_id)
         }
+        Command::SubmitDeliveryPlan {
+            planner_task_id, ..
+        } => planner_task_id == scope,
+        Command::SubmitDeliveryEvidence { task_id, .. } => task_id == scope,
         _ => false,
     };
     if authorized {
@@ -142,7 +146,7 @@ pub(crate) fn query(
     }
 }
 
-fn add_message(
+pub(crate) fn add_message(
     database: &Connection,
     snapshot: &Snapshot,
     task_id: &str,
@@ -206,7 +210,7 @@ fn add_message(
     Ok(())
 }
 
-fn record_conversation(snapshot: &mut Snapshot, task: &TaskRecord) {
+pub(crate) fn record_conversation(snapshot: &mut Snapshot, task: &TaskRecord) {
     if let Some(conversation) = snapshot
         .conversations
         .iter_mut()
@@ -294,6 +298,7 @@ pub(crate) fn mutate(
                 revision: None,
                 base_revision: None,
                 continuation: None,
+                delivery: None,
                 created_sequence: snapshot.sequence,
             };
             let token = new_id() + &new_id();
@@ -421,6 +426,7 @@ pub(crate) fn mutate(
                 &summary,
                 false,
             )?;
+            crate::delivery::task_finished(database, snapshot, &task_id)?;
             Ok(Response::Accepted)
         }
         Command::RequestApproval { task_id, action } => {
@@ -495,6 +501,13 @@ pub(crate) fn mutate(
             &title,
             base_revision.as_deref(),
         ),
+        command @ (Command::StartDelivery { .. }
+        | Command::SubmitDeliveryPlan { .. }
+        | Command::ApprovePlan { .. }
+        | Command::SubmitDeliveryEvidence { .. }
+        | Command::AcceptDelivery { .. }
+        | Command::CompleteDeliveryIntegration { .. }
+        | Command::FailDelivery { .. }) => crate::delivery::mutate(database, snapshot, command),
         _ => Err("Command is not a mutation".into()),
     }
 }

@@ -52,6 +52,7 @@ pub(crate) fn continue_conversation(
         revision: None,
         base_revision: Some(plan.base),
         continuation: Some(summarize(&context)),
+        delivery: None,
         created_sequence: snapshot.sequence,
     };
     let token = new_id() + &new_id();
@@ -301,6 +302,7 @@ mod tests {
             revision: None,
             base_revision: None,
             continuation: None,
+            delivery: None,
             created_sequence: 0,
         })
     }

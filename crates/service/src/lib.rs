@@ -1,5 +1,6 @@
 mod configuration;
 mod conversations;
+mod delivery;
 mod documents;
 mod execution;
 mod operations;
@@ -229,6 +230,10 @@ impl Service {
         verification::reconcile(&self.data_dir)?;
         self.database.recover().map_err(|error| error.to_string())?;
         Ok(())
+    }
+
+    pub(crate) fn run_delivery_pending(self: &Arc<Self>, admin_token: &str) -> Result<(), String> {
+        delivery::run_pending(self, admin_token)
     }
 
     pub(crate) fn run_pending(self: &Arc<Self>, admin_token: &str) -> Result<(), String> {

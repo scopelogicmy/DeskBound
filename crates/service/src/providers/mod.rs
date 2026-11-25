@@ -428,6 +428,7 @@ mod tests {
             revision: None,
             base_revision: Some("a".repeat(40)),
             continuation: None,
+            delivery: None,
             created_sequence: 1,
         }
     }

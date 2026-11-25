@@ -14,6 +14,9 @@ pub(super) fn apply(database: &Connection) -> Result<(), Failure> {
     if version < 3 {
         migrate_verification_runs(database)?;
     }
+    if version < 4 {
+        migrate_delivery_effects(database)?;
+    }
     Ok(())
 }
 
@@ -180,6 +183,25 @@ fn migrate_verification_runs(database: &Connection) -> Result<(), Failure> {
         CREATE INDEX IF NOT EXISTS verification_task_sequence
             ON verification_runs(task_id,created_sequence);
         PRAGMA user_version=3;",
+    )?;
+    transaction.commit()?;
+    Ok(())
+}
+
+fn migrate_delivery_effects(database: &Connection) -> Result<(), Failure> {
+    let transaction = database.unchecked_transaction()?;
+    transaction.execute_batch(
+        "CREATE TABLE IF NOT EXISTS delivery_effects(
+            id TEXT PRIMARY KEY,
+            planner_task_id TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            state TEXT NOT NULL,
+            attempt INTEGER NOT NULL,
+            created_sequence INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS delivery_effect_state
+            ON delivery_effects(state,created_sequence);
+        PRAGMA user_version=4;",
     )?;
     transaction.commit()?;
     Ok(())

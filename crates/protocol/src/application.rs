@@ -8,6 +8,11 @@ pub const MAXIMUM_CONTINUATION_BYTES: usize = 64 * 1024;
 pub const MAXIMUM_VERIFICATION_ARGUMENTS: usize = 64;
 pub const MAXIMUM_VERIFICATION_ARGUMENT_BYTES: usize = 4096;
 pub const MAXIMUM_VERIFICATION_OUTPUT_PAGE_BYTES: usize = 64 * 1024;
+pub const MAXIMUM_DELIVERY_BUILDERS: usize = 32;
+pub const MAXIMUM_DELIVERY_PLAN_BYTES: usize = 64 * 1024;
+pub const MAXIMUM_DELIVERY_CORRECTIONS: u8 = 2;
+pub const MAXIMUM_DELIVERY_FINDINGS: usize = 64;
+pub const MAXIMUM_DELIVERY_VERIFICATIONS: usize = 16;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
 #[serde(transparent)]
@@ -205,6 +210,162 @@ pub struct VerificationRun {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeliveryRoleBinding {
+    pub role: AgentRole,
+    pub agent_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeliveryBuildAssignment {
+    pub id: String,
+    pub title: String,
+    pub instructions: String,
+    pub dependencies: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeliveryPlan {
+    pub role_bindings: Vec<DeliveryRoleBinding>,
+    pub builders: Vec<DeliveryBuildAssignment>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ValidatedDeliveryRoleBinding {
+    pub role: AgentRole,
+    pub agent_id: String,
+    pub configuration_revision: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ValidatedDeliveryPlan {
+    pub plan: DeliveryPlan,
+    pub bindings: Vec<ValidatedDeliveryRoleBinding>,
+    pub integration_order: Vec<String>,
+    pub hash: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReviewDecision {
+    Approve,
+    RequestCorrection,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReviewFinding {
+    pub file: Option<String>,
+    pub line: Option<u32>,
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TestOutcome {
+    Passed,
+    Failed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum DeliveryEvidenceSubmission {
+    Review {
+        decision: ReviewDecision,
+        findings: Vec<ReviewFinding>,
+    },
+    Test {
+        outcome: TestOutcome,
+        verification_ids: Vec<String>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeliveryEvidence {
+    pub id: String,
+    pub role: AgentRole,
+    pub task_id: String,
+    pub run_id: RunId,
+    pub candidate_revision: CandidateRevision,
+    pub submission: DeliveryEvidenceSubmission,
+    pub recorded_sequence: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum DeliveryState {
+    Planning {
+        plan: Option<ValidatedDeliveryPlan>,
+    },
+    AwaitingPlanApproval {
+        plan: ValidatedDeliveryPlan,
+    },
+    Building {
+        plan: ValidatedDeliveryPlan,
+        prior_candidate: Option<CandidateRevision>,
+        attempt: u8,
+    },
+    Integrating {
+        plan: ValidatedDeliveryPlan,
+        attempt: u8,
+        builder_revisions: Vec<(String, CandidateRevision)>,
+    },
+    Reviewing {
+        plan: ValidatedDeliveryPlan,
+        candidate: CandidateRevision,
+        attempt: u8,
+    },
+    AwaitingHumanAcceptance {
+        plan: ValidatedDeliveryPlan,
+        candidate: CandidateRevision,
+        attempt: u8,
+    },
+    Accepted {
+        plan: ValidatedDeliveryPlan,
+        candidate: CandidateRevision,
+    },
+    Failed {
+        reason: String,
+    },
+    Cancelled,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HumanAcceptance {
+    pub revision: CandidateRevision,
+    pub accepted_sequence: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeliveryRecord {
+    pub planner_task_id: String,
+    pub project_path: String,
+    pub base_revision: String,
+    pub state: DeliveryState,
+    pub approved_plan_hash: Option<String>,
+    pub correction_limit: u8,
+    pub evidence: Vec<DeliveryEvidence>,
+    pub acceptance: Option<HumanAcceptance>,
+    pub created_sequence: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeliveryTaskLink {
+    pub planner_task_id: String,
+    pub assignment_id: Option<String>,
+    pub attempt: u8,
+    pub role: AgentRole,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "reason", rename_all = "snake_case")]
+pub enum DeliveryConflict {
+    StaleCandidate,
+    EvidenceMissing { detail: String },
+    StateChanged { detail: String },
+    InvalidPlan { detail: String },
+    CapacityUnavailable { detail: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ContinuationContext {
     pub conversation_id: String,
     pub current_request: String,
@@ -362,6 +523,8 @@ pub struct TaskRecord {
     pub base_revision: Option<String>,
     #[serde(default)]
     pub continuation: Option<ContinuationSummary>,
+    #[serde(default)]
+    pub delivery: Option<DeliveryTaskLink>,
     pub created_sequence: u64,
 }
 
@@ -412,6 +575,8 @@ pub struct Snapshot {
     pub approvals: Vec<ApprovalRequest>,
     #[serde(default)]
     pub conversations: Vec<ConversationRecord>,
+    #[serde(default)]
+    pub deliveries: Vec<DeliveryRecord>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -517,6 +682,35 @@ pub enum Command {
         offset: u64,
         limit: usize,
     },
+    StartDelivery {
+        spec: TaskSpec,
+    },
+    SubmitDeliveryPlan {
+        planner_task_id: String,
+        plan: DeliveryPlan,
+    },
+    ApprovePlan {
+        planner_task_id: String,
+        expected_plan_hash: String,
+    },
+    SubmitDeliveryEvidence {
+        task_id: String,
+        candidate_revision: CandidateRevision,
+        submission: DeliveryEvidenceSubmission,
+    },
+    AcceptDelivery {
+        planner_task_id: String,
+        expected_revision: CandidateRevision,
+    },
+    CompleteDeliveryIntegration {
+        planner_task_id: String,
+        attempt: u8,
+        candidate_revision: CandidateRevision,
+    },
+    FailDelivery {
+        planner_task_id: String,
+        reason: String,
+    },
     ProviderCapabilities,
 }
 
@@ -594,6 +788,17 @@ pub enum Response {
         next_offset: Option<u64>,
         total_bytes: u64,
         text: String,
+    },
+    DeliveryStarted {
+        delivery: Box<DeliveryRecord>,
+        task: Box<TaskRecord>,
+        token: String,
+    },
+    Delivery {
+        delivery: Box<DeliveryRecord>,
+    },
+    DeliveryConflict {
+        conflict: DeliveryConflict,
     },
 }
 
@@ -796,6 +1001,89 @@ mod tests {
             _ => panic!("apply command did not round trip"),
         };
         assert_eq!(decoded, candidate);
+    }
+
+    #[test]
+    fn delivery_states_plans_and_evidence_round_trip() {
+        use super::{
+            DeliveryBuildAssignment, DeliveryEvidenceSubmission, DeliveryPlan, DeliveryRoleBinding,
+            DeliveryState, ReviewDecision, TestOutcome, ValidatedDeliveryPlan,
+            ValidatedDeliveryRoleBinding,
+        };
+        let candidate = match CandidateRevision::parse("a".repeat(40)) {
+            Ok(candidate) => candidate,
+            Err(error) => panic!("fixture revision invalid: {error}"),
+        };
+        let plan = DeliveryPlan {
+            role_bindings: vec![
+                DeliveryRoleBinding {
+                    role: crate::AgentRole::Builder,
+                    agent_id: "builder".into(),
+                },
+                DeliveryRoleBinding {
+                    role: crate::AgentRole::Reviewer,
+                    agent_id: "reviewer".into(),
+                },
+                DeliveryRoleBinding {
+                    role: crate::AgentRole::Tester,
+                    agent_id: "tester".into(),
+                },
+            ],
+            builders: vec![DeliveryBuildAssignment {
+                id: "build-1".into(),
+                title: "Build".into(),
+                instructions: "Implement it".into(),
+                dependencies: Vec::new(),
+            }],
+        };
+        let validated = ValidatedDeliveryPlan {
+            plan,
+            bindings: vec![ValidatedDeliveryRoleBinding {
+                role: crate::AgentRole::Builder,
+                agent_id: "builder".into(),
+                configuration_revision: "b".repeat(64),
+            }],
+            integration_order: vec!["build-1".into()],
+            hash: "c".repeat(64),
+        };
+        for state in [
+            DeliveryState::AwaitingPlanApproval {
+                plan: validated.clone(),
+            },
+            DeliveryState::Reviewing {
+                plan: validated.clone(),
+                candidate: candidate.clone(),
+                attempt: 0,
+            },
+            DeliveryState::Accepted {
+                plan: validated.clone(),
+                candidate: candidate.clone(),
+            },
+        ] {
+            let encoded = match serde_json::to_string(&state) {
+                Ok(encoded) => encoded,
+                Err(error) => panic!("delivery state serialization failed: {error}"),
+            };
+            let decoded = match serde_json::from_str::<DeliveryState>(&encoded) {
+                Ok(decoded) => decoded,
+                Err(error) => panic!("delivery state deserialization failed: {error}"),
+            };
+            assert_eq!(decoded, state);
+        }
+        let submission = DeliveryEvidenceSubmission::Test {
+            outcome: TestOutcome::Failed,
+            verification_ids: vec!["verification-1".into()],
+        };
+        let encoded = match serde_json::to_string(&submission) {
+            Ok(encoded) => encoded,
+            Err(error) => panic!("delivery evidence serialization failed: {error}"),
+        };
+        assert!(encoded.contains("\"kind\":\"test\""));
+        let review = DeliveryEvidenceSubmission::Review {
+            decision: ReviewDecision::RequestCorrection,
+            findings: Vec::new(),
+        };
+        assert_ne!(serde_json::to_string(&review).unwrap_or_default(), encoded);
     }
 
     #[test]

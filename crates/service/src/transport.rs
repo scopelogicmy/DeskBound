@@ -218,7 +218,11 @@ pub async fn serve(
             }
             let work = effects.clone();
             let token = effects.admin_token.clone();
-            if let Err(error) = tokio::task::spawn_blocking(move || work.run_pending(&token)).await
+            if let Err(error) = tokio::task::spawn_blocking(move || {
+                work.run_pending(&token)?;
+                work.run_delivery_pending(&token)
+            })
+            .await
             {
                 eprintln!("Effect worker failed: {error}");
             }
