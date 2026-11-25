@@ -82,6 +82,11 @@ struct Office {
     verification_arguments: String,
     continuation_title: String,
     continuation_base: String,
+    selected_delivery: Option<String>,
+    delivery_base: String,
+    delivery_title: String,
+    delivery_apply_confirmed: bool,
+    delivery_branch: String,
 }
 
 impl Office {
@@ -178,6 +183,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             verification_arguments: "test".into(),
             continuation_title: String::new(),
             continuation_base: String::new(),
+            selected_delivery: None,
+            delivery_base: String::new(),
+            delivery_title: String::new(),
+            delivery_apply_confirmed: false,
+            delivery_branch: "main".into(),
         })
         .insert_resource(WinitSettings {
             focused_mode: UpdateMode::reactive_low_power(Duration::from_millis(33)),
@@ -320,6 +330,35 @@ fn receive_updates(
                 office.selected_task = Some(task.id);
                 office.messages.clear();
                 office.status = "Task queued".into();
+            }
+            Ok(Response::DeliveryStarted { delivery, task, .. }) => {
+                office.selected_delivery = Some(delivery.planner_task_id.clone());
+                office.selected_task = Some(task.id);
+                office.messages.clear();
+                if !office
+                    .snapshot
+                    .deliveries
+                    .iter()
+                    .any(|candidate| candidate.planner_task_id == delivery.planner_task_id)
+                {
+                    office.snapshot.deliveries.push(*delivery);
+                }
+                office.status = "Delivery planning".into();
+            }
+            Ok(Response::Delivery { delivery }) => {
+                if let Some(existing) = office
+                    .snapshot
+                    .deliveries
+                    .iter_mut()
+                    .find(|candidate| candidate.planner_task_id == delivery.planner_task_id)
+                {
+                    *existing = *delivery;
+                } else {
+                    office.snapshot.deliveries.push(*delivery);
+                }
+            }
+            Ok(Response::DeliveryConflict { conflict }) => {
+                office.status = format!("Delivery conflict: {conflict:?}");
             }
             Ok(_) => office.status = "Saved".into(),
             Err(error) => {

@@ -139,6 +139,7 @@ pub(crate) fn inspector(
                 ui.selectable_value(&mut office.tab, 2, "Instructions / skills");
                 ui.selectable_value(&mut office.tab, 3, "Changes");
                 ui.selectable_value(&mut office.tab, 4, "Continue");
+                ui.selectable_value(&mut office.tab, 5, "Delivery");
             });
             ui.separator();
             match office.tab {
@@ -146,6 +147,7 @@ pub(crate) fn inspector(
                 1 => settings(ui, &mut office, &network),
                 3 => super::changes::changes(ui, &mut office, &network),
                 4 => super::conversation::conversation(ui, &mut office, &network),
+                5 => super::delivery::delivery(ui, &mut office, &network),
                 _ => documents(ui, &mut office, &network),
             }
         });
