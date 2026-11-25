@@ -7,7 +7,6 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-#[path = "lifecycle.rs"]
 mod lifecycle;
 
 use lifecycle::{

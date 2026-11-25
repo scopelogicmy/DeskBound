@@ -1,8 +1,3 @@
-#![allow(
-    dead_code,
-    reason = "the service library declares this module while startup runs in the service binary"
-)]
-
 use deskbound_protocol::application::LaunchRecord;
 use std::{
     fmt, fs,
@@ -32,6 +27,7 @@ impl StartupSignal {
         }
     }
 
+    #[cfg(test)]
     pub fn from_exit_code(code: i32) -> Option<Self> {
         [
             Self::Configuration,
