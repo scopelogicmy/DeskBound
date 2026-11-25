@@ -68,7 +68,7 @@ Run `cargo test -p deskbound-desktop --test lifecycle`, service lifecycle tests,
 Owner: Luna B. Modify `crates/service/src/workspaces.rs`; create `crates/service/src/workspaces/inspection.rs`, `crates/service/src/workspaces/application.rs`, and `crates/service/tests/repository_changes.rs`. Primary owns RPC authorization, database requests, outbox integration, and desktop `crates/desktop/src/ui/changes.rs`.
 
 - [x] Inspect the recorded base-to-candidate Git diff, including renames, deletions, untracked checkpointed files, and binary notices. Bound reads and record exact SHAs; label task output that has not checkpointed as incomplete.
-- [ ] Display repository, base, worktree, candidate, actual changed files, and bounded diff in the desktop. Expose the worktree location for external inspection without invoking a shell command built from UI text.
+- [x] Display repository, base, worktree, candidate, actual changed files, and bounded diff in the desktop. Expose the worktree location for external inspection without invoking a shell command built from UI text.
 - [x] Let the user run an explicit verification command in the candidate worktree. Persist command arguments, cwd, exit status, task/run, candidate SHA, and paged output through a trusted service-owned runner. Cancellation stops and reaps the runner. A successful arbitrary command proves only that command's outcome.
 - [x] Apply only after an explicit user action. First version supports a clean target checkout whose HEAD equals the candidate base and fast-forwards it to the candidate. If target HEAD changed, return a conflict outcome and retain the candidate for manual integration; never auto-reset, auto-stash, or silently cherry-pick.
 - [x] Serialize application per target repository and bind intent to expected branch/HEAD/candidate. Recheck immediately before the Git operation, verify the resulting HEAD afterward, and reconcile a crash before acknowledging success. Do not promise isolation from unrelated external Git processes.
@@ -100,15 +100,23 @@ Integrated on `main`: contracts `522e704`, boundaries `e9c9380`, conversations `
 
 Known limits carried forward: the desktop panels are being integrated; the desktop still needs lifecycle/candidate/conversation wiring; the provider launch does not yet inject the bounded continuation context; diff inspection caps raw output at 4 MiB; the application lock assumes the target `.git` is a directory; native graphical Gate A remains pending.
 
+## Stage 2 integration evidence
+
+- Desktop lifecycle, candidate Changes panel, conversation Continue panel, and close dialog are integrated on `main` (`f00f149`, `996c692`, `4463229`, `30f53f3`).
+- `crates/acceptance/tests/gate_a_journey.rs` (`324132f`, build fallback `adddef8`) drives a real service, disposable Git repository, real worktree, failing executable check, repair, checkpoint, inspection/diff paging, verification, explicit fast-forward, continuation, credential rejection, and service restart. It passed locally in ~1.1s and writes a report with SHAs, exit codes, PIDs, run IDs, and timestamps.
+- `SendMessage` now targets the latest run and visibly queues a message instead of silently appending to a terminal run (`fix(service)` commit after `324132f`).
+- Full workspace tests, formatting, all-target Clippy, and boundary checks passed after integration.
+- Still open for Gate A: a bounded live-Codex journey on a disposable repository and native graphical observation. Do not mark Gate A verified until both are observed.
+
 ## Stage 2: Wire and prove Gate A
 
 Primary wires lifecycle, candidate inspection, verification/application, and continuation into `crates/desktop/src/main.rs`, `crates/desktop/src/ui/mod.rs`, and `crates/desktop/src/ui/inspector.rs`. After integration, Luna C owns a new `crates/desktop/src/ui/conversation.rs` and associated colocated state tests. Luna A/B own separate lifecycle/repository scenario files under `crates/acceptance/tests/`.
 
-- [ ] Preserve selected conversation/run, scroll position, and follow-live preference during updates. Reject stale thread/output/diff replies. Give current run, historical run, disconnected, queued-message, and incomplete-output states distinct text.
-- [ ] Add an actual executable fixture with a failing command-line behavior. Execute a real edit, failed test, repair, checkpoint, inspection, successful verification, explicit application, second run, and reopen. Store SHAs, exits, command records, process identities, and timestamped outcomes.
+- [x] Preserve selected conversation/run, scroll position, and follow-live preference during updates. Reject stale thread/output/diff replies. Give current run, historical run, disconnected, queued-message, and incomplete-output states distinct text.
+- [x] Add an actual executable fixture with a failing command-line behavior. Execute a real edit, failed test, repair, checkpoint, inspection, successful verification, explicit application, second run, and reopen. Store SHAs, exits, command records, process identities, and timestamped outcomes.
 - [ ] Run a bounded live Codex task on a disposable repository, verify actual file changes and command results, and apply its candidate through the same path. Keep scripted and live-provider evidence separate.
 - [ ] Observe the full native Gate A journey when graphical verification is resumed. Until then record Gate A as implemented/automatically checked where supported, with graphical acceptance pending.
-- [ ] Update README with the exact native/developer launch command and limitations. Remove stale claims that already verified backend lifecycle coverage is still wholly pending.
+- [x] Update README with the exact native/developer launch command and limitations. Remove stale claims that already verified backend lifecycle coverage is still wholly pending.
 
 Run workspace tests, formatting, all-target Clippy, `python3 scripts/check_boundaries.py`, existing connected and desktop transport checkers, and new affected scenario tests. Expected: actual target files implement the requested behavior, continuation/history survive reopen, and cancellation leaves no owned workload running.
 
