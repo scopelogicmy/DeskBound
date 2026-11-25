@@ -1,0 +1,26 @@
+{
+  "source_commit": "e5e73818e1e44a9de15d654b1f950cec0d1cedf9",
+  "service_sha256": "aefad20846d344e7cb66aead25acfa5b519ef033e5bec5d80b5e5feda974b22d",
+  "platform": "macOS-26.6.2-arm64-arm-64bit",
+  "approval_denial": {
+    "state": "failed",
+    "observed_descendants": {}
+  },
+  "approval_acceptance": {
+    "state": "completed",
+    "audited_tools": [
+      "read_task"
+    ],
+    "successful_native_commands": 1,
+    "remaining_service_descendants": {}
+  },
+  "active_cancellation": {
+    "before": "running",
+    "after": "cancelled",
+    "tracked_process_identities": 5,
+    "surviving_tracked_processes": {}
+  },
+  "command": "python3 scripts/check_live_provider.py --output NEW_DIRECTORY --lifecycle",
+  "scope": "One combined run against installed Codex on this macOS host. Launch approvals, native pwd event, audited read_task, and cancellation of active sleep. Includes independent PID/start-time checks after reparenting; does not establish other-provider/platform or all process-tree behavior.",
+  "previous_failure": "The initial combined check detected a reparented sleep process after cancellation. Preserved in artifacts/live-provider-parent-combined-20261125; fixed run is artifacts/live-provider-parent-lifecycle-fixed-20261125."
+}

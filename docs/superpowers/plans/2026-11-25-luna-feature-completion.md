@@ -23,6 +23,8 @@ The current code still has a task-centric history model, a mutex-owned SQLite co
 Wave 1 has integrated code, but its full acceptance gate remains open. The user explicitly deferred visual verification after macOS denied screen capture. Preserve that gap while continuing independent automated checks and implementation.
 
 - Baseline workspace tests, formatting, all-target Clippy, and crate boundary checks passed.
+- The combined live Codex lifecycle command passed after a stricter PID-identity check exposed and drove a fix for a reparented tool process. Launch denial, accepted native tool/MCP execution, and active cancellation are recorded in `docs/research/measurements/live-provider-lifecycle.json`. Full workspace tests, Clippy, boundary checks, and the process-evidence regression passed after integration.
+- Real-socket HTTP tests now cover malformed payloads, authentication rejection, and Unicode fragmented across TCP writes without partial state mutation. Desktop-to-service reconnect verification remains separate.
 - Provider cleanup now stops and reaps the owned process before checkpoint/finalization, including session errors and cancellation. Real-process unit tests pass. Native approvals and live-provider lifecycle checks remain open.
 - Office lifecycle visuals and list-only launch mode are integrated. Queue counting and reduced-motion departures were corrected during review. Native graphical verification remains open.
 - The connected streaming runner passed against the integrated service. Both builders recorded 262,144 bytes from an actual output command, duplicate append delivery updated text once, the seeded test exited 101, and the repair passed with exit 0.
