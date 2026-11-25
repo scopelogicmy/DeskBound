@@ -1,0 +1,226 @@
+use crate::{Service, new_id};
+use deskbound_protocol::application::*;
+use serde_json::{Value, json};
+use std::{process::Stdio, sync::Arc, time::Duration};
+use tokio::{
+    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
+    process::Command as ProcessCommand,
+};
+
+pub(crate) async fn launch(
+    task: TaskRecord,
+    service: Arc<Service>,
+    admin: String,
+) -> Result<(), String> {
+    let directory = task
+        .worktree_path
+        .as_deref()
+        .ok_or("Workspace not prepared")?;
+    if task.configuration.require_approval {
+        let reply = service.dispatch(
+            &admin,
+            Request {
+                command_id: new_id(),
+                command: Command::RequestApproval {
+                    task_id: task.id.clone(),
+                    action: format!(
+                        "Start Codex in {directory} with the configured role permissions"
+                    ),
+                },
+            },
+        );
+        reply.result.map_err(|error| error.message)?;
+        loop {
+            let current = service
+                .snapshot()?
+                .tasks
+                .into_iter()
+                .find(|current| current.id == task.id)
+                .ok_or("Task disappeared")?;
+            match current.state {
+                TaskState::Running { .. } => break,
+                TaskState::AwaitingApproval { .. } => {
+                    tokio::time::sleep(Duration::from_millis(100)).await
+                }
+                _ => return Err("Provider launch cancelled or denied".into()),
+            }
+        }
+    }
+    if !task.configuration.allow_shell {
+        return Err("Disabling native shell tools is not verified for this provider; choose a supported profile".into());
+    }
+    let credential = service.task_credential(&task.id)?;
+    let endpoint = service.mcp_url()?;
+    let mut instructions = task.configuration.instructions.clone();
+    instructions.push_str(&format!("\nDeskBound task ID: {}. Original project: {}. Use DeskBound MCP tools for delegation; native subagents are disabled. Child TaskSpec parent_task_id must be this task ID and project_path must be the original project. Do not call finish_task before your actual work is complete.",task.id,task.spec.project_path));
+    for skill in &task.configuration.skills {
+        match crate::documents::execute(&Command::ReadDocument {
+            project_path: directory.into(),
+            relative_path: skill.clone(),
+        }) {
+            Ok(Response::Document { document }) => instructions.push_str(&format!(
+                "\nSkill {} revision {}:\n{}",
+                document.relative_path, document.hash, document.text
+            )),
+            Ok(_) => return Err("Invalid skill response".into()),
+            Err(error) => return Err(format!("Cannot load selected skill: {}", error.message)),
+        }
+    }
+    let sandbox = if task.configuration.allow_edits {
+        "workspace-write"
+    } else {
+        "read-only"
+    };
+    let mut child = ProcessCommand::new("codex")
+        .arg("app-server")
+        .arg("--disable")
+        .arg("multi_agent")
+        .arg("--disable")
+        .arg("multi_agent_v2")
+        .arg("-c")
+        .arg(format!("sandbox_mode=\"{sandbox}\""))
+        .arg("-c")
+        .arg(format!(
+            "mcp_servers.deskbound.url={}",
+            serde_json::to_string(&endpoint).map_err(|error| error.to_string())?
+        ))
+        .arg("-c")
+        .arg("mcp_servers.deskbound.bearer_token_env_var=\"DESKBOUND_TASK_TOKEN\"")
+        .env("DESKBOUND_TASK_TOKEN", credential)
+        .current_dir(directory)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|error| error.to_string())?;
+    let mut input = child.stdin.take().ok_or("Missing provider stdin")?;
+    let output = child.stdout.take().ok_or("Missing provider stdout")?;
+    let mut lines = BufReader::new(output).lines();
+    input.write_all((json!({"id":1,"method":"initialize","params":{"clientInfo":{"name":"deskbound","version":"0.1.0"}}}).to_string()+"\n").as_bytes()).await.map_err(|error|error.to_string())?;
+    let mut native_thread = None;
+    let mut turn_started = false;
+    loop {
+        let line = tokio::select! {
+            line=lines.next_line()=>line.map_err(|error|error.to_string())?,
+            _=tokio::time::sleep(Duration::from_millis(100))=>{
+                let current=service.snapshot()?.tasks.into_iter().find(|current|current.id==task.id).ok_or("Task disappeared")?;
+                if service.shutting_down.load(std::sync::atomic::Ordering::Relaxed)||matches!(current.state,TaskState::Cancelling{..})||current.state.is_terminal(){
+                    child.kill().await.map_err(|error|error.to_string())?;
+                    let _=child.wait().await;
+                    service.dispatch(&admin,Request{command_id:new_id(),command:Command::FinishTask{task_id:task.id.clone(),success:false,summary:"Provider cancelled".into(),revision:None}});
+                    return Ok(());
+                }
+                continue;
+            }
+        };
+        let Some(line) = line else {
+            return Err("Provider exited before completing its turn".into());
+        };
+        let message: Value = serde_json::from_str(&line).map_err(|error| error.to_string())?;
+        if let Some(error) = message.get("error") {
+            return Err(format!("Provider protocol error: {error}"));
+        }
+        if message.get("id") == Some(&json!(1)) {
+            input
+                .write_all(
+                    (json!({"method":"initialized","params":{}}).to_string() + "\n").as_bytes(),
+                )
+                .await
+                .map_err(|error| error.to_string())?;
+            let model = if task.configuration.model.is_empty() {
+                Value::Null
+            } else {
+                json!(task.configuration.model)
+            };
+            let request = json!({"id":2,"method":"thread/start","params":{"cwd":directory,"model":model,"approvalPolicy":"never","sandbox":sandbox,"baseInstructions":instructions}});
+            input
+                .write_all((request.to_string() + "\n").as_bytes())
+                .await
+                .map_err(|error| error.to_string())?;
+        } else if message.get("id") == Some(&json!(2)) {
+            let id = message["result"]["thread"]["id"]
+                .as_str()
+                .ok_or("Provider did not return thread ID")?
+                .to_owned();
+            native_thread = Some(id.clone());
+            let request = json!({"id":3,"method":"turn/start","params":{"threadId":id,"input":[{"type":"text","text":task.spec.title}]}});
+            input
+                .write_all((request.to_string() + "\n").as_bytes())
+                .await
+                .map_err(|error| error.to_string())?;
+            turn_started = true;
+        }
+        let method = message["method"].as_str().unwrap_or("");
+        if method == "item/agentMessage/delta" {
+            let text = message["params"]["delta"].as_str().unwrap_or("");
+            let id = message["params"]["itemId"].as_str().unwrap_or("assistant");
+            service.dispatch(
+                &admin,
+                Request {
+                    command_id: new_id(),
+                    command: Command::ReportMessage {
+                        task_id: task.id.clone(),
+                        message_id: format!("{}-{id}", task.id),
+                        kind: MessageKind::Assistant,
+                        text: text.into(),
+                        append: true,
+                    },
+                },
+            );
+        } else if method == "item/completed" {
+            let item = &message["params"]["item"];
+            if item["type"] == "commandExecution" || item["type"] == "fileChange" {
+                service.dispatch(
+                    &admin,
+                    Request {
+                        command_id: new_id(),
+                        command: Command::ReportMessage {
+                            task_id: task.id.clone(),
+                            message_id: new_id(),
+                            kind: MessageKind::Tool {
+                                call_id: item["id"].as_str().unwrap_or("native").into(),
+                                operation: item["type"].as_str().unwrap_or("tool").into(),
+                                exit_code: item["exitCode"].as_i64().map(|code| code as i32),
+                            },
+                            text: item.to_string().chars().take(32_000).collect(),
+                            append: false,
+                        },
+                    },
+                );
+            }
+        } else if method == "turn/completed" && turn_started {
+            let success = message["params"]["turn"]["status"] == "completed";
+            let checkpoint_task = task.clone();
+            let revision = if success {
+                Some(
+                    tokio::task::spawn_blocking(move || {
+                        crate::workspaces::checkpoint(&checkpoint_task)
+                    })
+                    .await
+                    .map_err(|error| error.to_string())??,
+                )
+            } else {
+                None
+            };
+            service.dispatch(
+                &admin,
+                Request {
+                    command_id: new_id(),
+                    command: Command::FinishTask {
+                        task_id: task.id.clone(),
+                        success,
+                        summary: format!(
+                            "Provider turn finished. Session {}",
+                            native_thread.as_deref().unwrap_or("unknown")
+                        ),
+                        revision,
+                    },
+                },
+            );
+            child.kill().await.map_err(|error| error.to_string())?;
+            let _ = child.wait().await;
+            return Ok(());
+        }
+    }
+}

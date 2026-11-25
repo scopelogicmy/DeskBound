@@ -8,5 +8,8 @@ rust-version.workspace = true
 bevy = { version = "=0.16.1", default-features = false, features = ["std", "bevy_winit", "bevy_core_pipeline", "bevy_render", "bevy_sprite", "multi_threaded", "default_font", "x11"] }
 bevy_egui = { version = "=0.34.1", default-features = false, features = ["render", "default_fonts"] }
 
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json"] }
+deskbound-protocol = { path = "../protocol" }
+
 [lints]
 workspace = true

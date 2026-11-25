@@ -1,0 +1,394 @@
+use crate::{hash, new_id};
+use deskbound_protocol::{AgentRole, application::*};
+use rusqlite::{Connection, params};
+
+fn task_visible(snapshot: &Snapshot, scope: &str, id: &str) -> bool {
+    let mut current = Some(id);
+    for _ in 0..16 {
+        let Some(id) = current else { return false };
+        if id == scope {
+            return true;
+        }
+        current = snapshot
+            .tasks
+            .iter()
+            .find(|task| task.id == id)
+            .and_then(|task| task.spec.parent_task_id.as_deref());
+    }
+    false
+}
+
+pub(crate) fn authorize(
+    snapshot: &Snapshot,
+    scope: Option<&str>,
+    command: &Command,
+) -> Result<(), String> {
+    let Some(scope) = scope else { return Ok(()) };
+    let owner = snapshot
+        .tasks
+        .iter()
+        .find(|task| task.id == scope)
+        .ok_or("Unknown principal task")?;
+    if owner.state.is_terminal() {
+        return Err("Task credential expired".into());
+    }
+    let authorized = match command {
+        Command::Snapshot | Command::ProviderCapabilities => true,
+        Command::DelegateTask { spec } => {
+            spec.parent_task_id.as_deref() == Some(scope)
+                && spec.project_path == owner.spec.project_path
+                && snapshot
+                    .agents
+                    .iter()
+                    .find(|agent| agent.id == spec.agent_id)
+                    .is_some_and(|agent| {
+                        owner.configuration.role == AgentRole::Planner
+                            || ((!agent.allow_edits || owner.configuration.allow_edits)
+                                && (!agent.allow_shell || owner.configuration.allow_shell))
+                    })
+        }
+        Command::ReportMessage { task_id, .. }
+        | Command::FinishTask { task_id, .. }
+        | Command::RequestApproval { task_id, .. } => task_id == scope,
+        Command::CancelTask { task_id, .. } => task_visible(snapshot, scope, task_id),
+        Command::ReadThread { thread_id, .. } | Command::SendMessage { thread_id, .. } => snapshot
+            .tasks
+            .iter()
+            .find(|task| task.thread_id == *thread_id)
+            .is_some_and(|task| task_visible(snapshot, scope, &task.id)),
+        _ => false,
+    };
+    if authorized {
+        Ok(())
+    } else {
+        Err("Operation outside task scope".into())
+    }
+}
+
+pub(crate) fn query(
+    database: &Connection,
+    snapshot: &Snapshot,
+    scope: Option<&str>,
+    command: &Command,
+) -> Result<Option<Response>, String> {
+    match command {
+        Command::SessionCredential{task_id}=>{
+            if scope.is_some(){return Err("Session credentials require desktop authorization".into());}
+            let response:String=database.query_row("SELECT response FROM receipts WHERE json_extract(response,'$.task.id')=?1 LIMIT 1",[task_id],|row|row.get(0)).map_err(|error|error.to_string())?;
+            let Response::TaskCreated{token,..}=serde_json::from_str(&response).map_err(|error|error.to_string())? else {return Err("No task credential".into());};
+            Ok(Some(Response::Credential{token}))
+        }
+        Command::Snapshot=>{
+            let mut view=snapshot.clone();
+            if let Some(scope)=scope {view.tasks.retain(|task|task_visible(snapshot,scope,&task.id));view.approvals.retain(|approval|approval.task_id==scope);}
+            Ok(Some(Response::Snapshot{snapshot:view}))
+        }
+        Command::ReadThread{thread_id,before,limit,search}=>{
+            let limit=(*limit).clamp(1,100);
+            let mut statement=database.prepare("SELECT id,thread_id,task_id,sequence,kind,text FROM messages WHERE thread_id=?1 AND sequence<?2 AND instr(text,?3)>0 ORDER BY sequence DESC LIMIT ?4").map_err(|error|error.to_string())?;
+            let rows=statement.query_map(params![thread_id,before.unwrap_or(i64::MAX as u64),search,limit+1],|row|Ok((row.get::<_,String>(0)?,row.get::<_,String>(1)?,row.get::<_,String>(2)?,row.get::<_,u64>(3)?,row.get::<_,String>(4)?,row.get::<_,String>(5)?))).map_err(|error|error.to_string())?;
+            let mut messages=Vec::new();
+            for row in rows {
+                let (id,thread_id,task_id,sequence,kind,text)=row.map_err(|error|error.to_string())?;
+                messages.push(ThreadMessage{id,thread_id,task_id,sequence,kind:serde_json::from_str(&kind).map_err(|error|error.to_string())?,text});
+            }
+            let has_more=messages.len()>limit;messages.truncate(limit);messages.reverse();
+            Ok(Some(Response::Messages{messages,has_more}))
+        }
+        Command::ProviderCapabilities=>Ok(Some(Response::Capabilities{description:"Simulated: external real-tool workload with scoped MCP. Codex: app-server stdio adapter; native subagent interception and native rollback unsupported. Read-only roles use provider sandbox; worktrees do not isolate shell side effects. Global native skill discovery remains runtime-owned.".into()})),
+        _=>Ok(None),
+    }
+}
+
+fn add_message(
+    database: &Connection,
+    snapshot: &Snapshot,
+    task_id: &str,
+    id: &str,
+    kind: MessageKind,
+    text: &str,
+    append: bool,
+) -> Result<(), String> {
+    let task = snapshot
+        .tasks
+        .iter()
+        .find(|task| task.id == task_id)
+        .ok_or("Unknown task")?;
+    if text.len() > 64 * 1024 {
+        return Err("Text chunk exceeds 64 KiB".into());
+    }
+    if let Ok((owner, existing)) = database.query_row(
+        "SELECT task_id,text FROM messages WHERE id=?1",
+        [id],
+        |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+    ) {
+        if owner != task_id {
+            return Err("Message ID belongs to another task".into());
+        }
+        let next = if append {
+            existing + text
+        } else {
+            text.to_owned()
+        };
+        if next.len() > 1024 * 1024 {
+            return Err("Message exceeds 1 MiB; use separate tool output chunks".into());
+        }
+        database
+            .execute(
+                "UPDATE messages SET text=?2,kind=?3 WHERE id=?1",
+                params![
+                    id,
+                    next,
+                    serde_json::to_string(&kind).map_err(|error| error.to_string())?
+                ],
+            )
+            .map_err(|error| error.to_string())?;
+    } else {
+        database.execute("INSERT INTO messages(id,thread_id,task_id,sequence,kind,text) VALUES(?1,?2,?3,?4,?5,?6)",params![id,task.thread_id,task_id,snapshot.sequence,serde_json::to_string(&kind).map_err(|error|error.to_string())?,text]).map_err(|error|error.to_string())?;
+    }
+    Ok(())
+}
+
+pub(crate) fn mutate(
+    database: &Connection,
+    snapshot: &mut Snapshot,
+    command: Command,
+) -> Result<Response, String> {
+    match command {
+        Command::ConfigureAgent { configuration } => {
+            if configuration.id.is_empty()
+                || configuration.id.len() > 100
+                || configuration.instructions.len() > 65536
+            {
+                return Err("Invalid agent configuration".into());
+            }
+            if let Some(agent) = snapshot
+                .agents
+                .iter_mut()
+                .find(|agent| agent.id == configuration.id)
+            {
+                *agent = configuration;
+            } else {
+                snapshot.agents.push(configuration);
+            }
+            Ok(Response::Accepted)
+        }
+        Command::DelegateTask { mut spec } => {
+            if spec.title.trim().is_empty()
+                || spec.title.len() > 8192
+                || spec.project_path.is_empty()
+            {
+                return Err("Task needs a title and project path".into());
+            }
+            let configuration = snapshot
+                .agents
+                .iter()
+                .find(|agent| agent.id == spec.agent_id)
+                .cloned()
+                .ok_or("Unknown agent")?;
+            if let Some(parent) = &spec.parent_task_id {
+                if !snapshot
+                    .tasks
+                    .iter()
+                    .any(|task| task.id == *parent && !task.state.is_terminal())
+                {
+                    return Err("Parent task is not active".into());
+                }
+            }
+            if spec
+                .dependencies
+                .iter()
+                .any(|id| !snapshot.tasks.iter().any(|task| task.id == *id))
+            {
+                return Err("Unknown dependency".into());
+            }
+            if spec.parent_task_id.is_some() {
+                spec.agent_id = format!("{}:{}", spec.agent_id, new_id());
+            }
+            let task = TaskRecord {
+                id: new_id(),
+                thread_id: new_id(),
+                spec,
+                state: TaskState::Queued,
+                configuration,
+                worktree_path: None,
+                revision: None,
+                base_revision: None,
+                created_sequence: snapshot.sequence,
+            };
+            let token = new_id() + &new_id();
+            database
+                .execute(
+                    "INSERT INTO principals(hash,task_id) VALUES(?1,?2)",
+                    params![hash(&token), task.id],
+                )
+                .map_err(|error| error.to_string())?;
+            snapshot.tasks.push(task.clone());
+            add_message(
+                database,
+                snapshot,
+                &task.id,
+                &new_id(),
+                MessageKind::User,
+                &task.spec.title,
+                false,
+            )?;
+            Ok(Response::TaskCreated {
+                task: Box::new(task),
+                token,
+            })
+        }
+        Command::CancelTask { task_id, cascade } => {
+            let cancelled =
+                crate::execution::scheduler::cancel(&mut snapshot.tasks, &task_id, cascade)?;
+            snapshot
+                .approvals
+                .retain(|request| !cancelled.contains(&request.task_id));
+            Ok(Response::Accepted)
+        }
+        Command::ReportMessage {
+            task_id,
+            message_id,
+            kind,
+            text,
+            append,
+        } => {
+            let task = snapshot
+                .tasks
+                .iter()
+                .find(|task| task.id == task_id)
+                .ok_or("Unknown task")?;
+            if task.state.is_terminal() {
+                return Err("Cannot append to a finished task".into());
+            }
+            add_message(
+                database,
+                snapshot,
+                &task_id,
+                &message_id,
+                kind,
+                &text,
+                append,
+            )?;
+            Ok(Response::Accepted)
+        }
+        Command::SendMessage { thread_id, text } => {
+            let task = snapshot
+                .tasks
+                .iter()
+                .find(|task| task.thread_id == thread_id)
+                .cloned()
+                .ok_or("Unknown thread")?;
+            add_message(
+                database,
+                snapshot,
+                &task.id,
+                &new_id(),
+                MessageKind::User,
+                &text,
+                false,
+            )?;
+            Ok(Response::Accepted)
+        }
+        Command::FinishTask {
+            task_id,
+            success,
+            summary,
+            revision,
+        } => {
+            let task = snapshot
+                .tasks
+                .iter_mut()
+                .find(|task| task.id == task_id)
+                .ok_or("Unknown task")?;
+            if task.state.is_terminal() {
+                return Err("Task already finished".into());
+            }
+            task.state = if matches!(task.state, TaskState::Cancelling { .. }) {
+                TaskState::Cancelled
+            } else if success {
+                TaskState::Completed
+            } else {
+                TaskState::Failed {
+                    reason: summary.clone(),
+                }
+            };
+            task.revision = revision;
+            snapshot
+                .approvals
+                .retain(|request| request.task_id != task_id);
+            add_message(
+                database,
+                snapshot,
+                &task_id,
+                &new_id(),
+                MessageKind::System,
+                &summary,
+                false,
+            )?;
+            Ok(Response::Accepted)
+        }
+        Command::RequestApproval { task_id, action } => {
+            let task = snapshot
+                .tasks
+                .iter_mut()
+                .find(|task| task.id == task_id)
+                .ok_or("Unknown task")?;
+            let TaskState::Running { desk } = task.state else {
+                return Err("Approval requires an admitted running task".into());
+            };
+            let approval = ApprovalRequest {
+                id: new_id(),
+                task_id: task_id.clone(),
+                action,
+            };
+            task.state = TaskState::AwaitingApproval {
+                desk,
+                approval_id: approval.id.clone(),
+            };
+            snapshot.approvals.push(approval.clone());
+            Ok(Response::ApprovalCreated { approval })
+        }
+        Command::ResolveApproval { approval_id, allow } => {
+            let approval = snapshot
+                .approvals
+                .iter()
+                .find(|request| request.id == approval_id)
+                .cloned()
+                .ok_or("Approval is stale or unknown")?;
+            let task = snapshot
+                .tasks
+                .iter_mut()
+                .find(|task| task.id == approval.task_id)
+                .ok_or("Unknown approval task")?;
+            let TaskState::AwaitingApproval { desk, .. } = task.state else {
+                return Err("Task is not awaiting approval".into());
+            };
+            task.state = if allow {
+                TaskState::Running { desk }
+            } else {
+                TaskState::Failed {
+                    reason: "Action denied by user".into(),
+                }
+            };
+            snapshot
+                .approvals
+                .retain(|request| request.id != approval_id);
+            add_message(
+                database,
+                snapshot,
+                &approval.task_id,
+                &new_id(),
+                MessageKind::System,
+                if allow {
+                    "Approval granted"
+                } else {
+                    "Approval denied"
+                },
+                false,
+            )?;
+            Ok(Response::Accepted)
+        }
+        _ => Err("Command is not a mutation".into()),
+    }
+}

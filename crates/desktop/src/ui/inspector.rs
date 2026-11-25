@@ -1,52 +1,348 @@
-use crate::projection::Transcript;
-use crate::{NAMES, Office, ROLES};
+use crate::{Network, Office};
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, egui};
+use deskbound_protocol::application::Command;
+use deskbound_protocol::{AgentRole, application::*};
 
-pub(crate) fn inspector(mut contexts: EguiContexts, mut office: ResMut<Office>) {
+fn send(network: &Network, office: &mut Office, command: Command) {
+    if let Err(error) = network.send(command) {
+        office.error = error;
+    }
+}
+
+pub(crate) fn inspector(
+    mut contexts: EguiContexts,
+    mut office: ResMut<Office>,
+    network: Res<Network>,
+) {
     let Some(context) = contexts.try_ctx_mut() else {
         return;
     };
     egui::TopBottomPanel::top("toolbar").show(context, |ui| {
         ui.horizontal(|ui| {
             ui.heading("DeskBound");
-            ui.separator();
-            ui.label("SIMULATION PREVIEW · No provider connected");
+            ui.label(if office.connected {
+                "Connected"
+            } else {
+                "Disconnected"
+            });
+            ui.label(&office.service_url);
+            ui.checkbox(&mut office.reduced_motion, "Reduced motion");
         });
-    });
-    egui::SidePanel::right("inspector").exact_width(310.).show(context, |ui| {
-        ui.heading(NAMES[office.selected]);
-        ui.label(format!("{} · Desk {}", ROLES[office.selected / 3], office.selected % 3 + 1));
-        ui.separator();
-        ui.label("Thread preview · locally generated text");
-        egui::ScrollArea::vertical().id_salt("transcript").max_height(190.).stick_to_bottom(true).show(ui, |ui| {
-            ui.add(egui::Label::new(office.transcript.text()).selectable(true));
-        });
-        ui.separator(); ui.label("Instructions · unsaved prototype editor");
-        ui.add(egui::TextEdit::multiline(&mut office.instructions).desired_rows(8));
-        ui.checkbox(&mut office.reduced_motion, "Reduced motion");
-        if ui.button("Replay preview stream").clicked() {
-            office.transcript = Transcript::default(); office.next_chunk = 0;
+        if !office.error.is_empty() {
+            ui.colored_label(egui::Color32::DARK_RED, &office.error);
         }
-        ui.separator(); ui.label("All twelve figures are placeholders. Real occupancy, queues, and agent connections are not wired yet.");
+        ui.label(&office.status);
     });
-    egui::TopBottomPanel::bottom("roles").show(context, |ui| {
-        ui.horizontal(|ui| {
-            for (role, name) in ROLES.iter().enumerate() {
-                ui.vertical(|ui| {
-                    ui.label(format!("{name} · 3 desks"));
-                    for desk in 0..3 {
-                        let index = role * 3 + desk;
+    egui::SidePanel::left("team")
+        .exact_width(240.)
+        .show(context, |ui| {
+            ui.heading("Office team");
+            for (role, name) in [
+                (AgentRole::Planner, "Planning"),
+                (AgentRole::Builder, "Building"),
+                (AgentRole::Reviewer, "Reviewing"),
+                (AgentRole::Tester, "Testing"),
+            ] {
+                let tasks: Vec<_> = office
+                    .snapshot
+                    .tasks
+                    .iter()
+                    .filter(|task| task.configuration.role == role)
+                    .cloned()
+                    .collect();
+                let occupied = tasks
+                    .iter()
+                    .filter(|task| task.state.desk().is_some())
+                    .count();
+                let queued = tasks
+                    .iter()
+                    .filter(|task| task.state == TaskState::Queued)
+                    .count();
+                ui.collapsing(format!("{name} {occupied}/3 · {queued} waiting"), |ui| {
+                    for task in tasks.iter().rev() {
+                        let label = format!("{} · {:?}", task.configuration.name, task.state);
                         if ui
-                            .selectable_label(office.selected == index, NAMES[index])
+                            .selectable_label(
+                                office.selected_task.as_deref() == Some(&task.id),
+                                label,
+                            )
                             .clicked()
                         {
-                            office.selected = index;
+                            office.selected_task = Some(task.id.clone());
+                            office.messages.clear();
+                            office.tab = 0;
                         }
                     }
                 });
+            }
+            ui.separator();
+            ui.heading("Assign task");
+            ui.label("Git project path");
+            ui.text_edit_singleline(&mut office.project);
+            ui.label("Task");
+            ui.text_edit_multiline(&mut office.task_title);
+            let agents = office.snapshot.agents.clone();
+            egui::ComboBox::from_id_salt("assign-agent")
+                .selected_text(&office.selected_agent)
+                .show_ui(ui, |ui| {
+                    for agent in agents {
+                        ui.selectable_value(&mut office.selected_agent, agent.id, agent.name);
+                    }
+                });
+            if ui.button("Create task").clicked() {
+                let spec = TaskSpec {
+                    base_revision: None,
+                    agent_id: office.selected_agent.clone(),
+                    title: office.task_title.clone(),
+                    project_path: office.project.clone(),
+                    parent_task_id: None,
+                    dependencies: Vec::new(),
+                };
+                send(&network, &mut office, Command::DelegateTask { spec });
+            }
+            if ui.button("Provider capabilities").clicked() {
+                send(&network, &mut office, Command::ProviderCapabilities);
+            }
+            ui.separator();
+            ui.heading("Agent profiles");
+            for agent in office.snapshot.agents.clone() {
+                if ui.button(&agent.name).clicked() {
+                    office.configuration = Some(agent);
+                    office.tab = 1;
+                }
+            }
+        });
+    egui::SidePanel::right("inspector")
+        .exact_width(390.)
+        .show(context, |ui| {
+            ui.horizontal(|ui| {
+                ui.selectable_value(&mut office.tab, 0, "Thread");
+                ui.selectable_value(&mut office.tab, 1, "Agent settings");
+                ui.selectable_value(&mut office.tab, 2, "Instructions / skills");
+            });
+            ui.separator();
+            match office.tab {
+                0 => thread(ui, &mut office, &network),
+                1 => settings(ui, &mut office, &network),
+                _ => documents(ui, &mut office, &network),
+            }
+        });
+    egui::TopBottomPanel::bottom("approvals").show(context, |ui| {
+        for request in office.snapshot.approvals.clone() {
+            ui.horizontal(|ui| {
+                ui.label(&request.action);
+                if ui.button("Approve").clicked() {
+                    send(
+                        &network,
+                        &mut office,
+                        Command::ResolveApproval {
+                            approval_id: request.id.clone(),
+                            allow: true,
+                        },
+                    );
+                }
+                if ui.button("Deny").clicked() {
+                    send(
+                        &network,
+                        &mut office,
+                        Command::ResolveApproval {
+                            approval_id: request.id.clone(),
+                            allow: false,
+                        },
+                    );
+                }
+            });
+        }
+    });
+}
+
+fn thread(ui: &mut egui::Ui, office: &mut Office, network: &Network) {
+    let Some(task) = office.task().cloned() else {
+        ui.label("Select a person or task to read its history.");
+        return;
+    };
+    ui.heading(&task.configuration.name);
+    ui.label(&task.spec.title);
+    ui.label(format!("{:?}", task.state));
+    if let Some(parent) = &task.spec.parent_task_id {
+        if ui.button("Go to parent").clicked() {
+            office.selected_task = Some(parent.clone());
+            office.messages.clear();
+        }
+    }
+    if let Some(path) = &task.worktree_path {
+        ui.label(path);
+    }
+    if let Some(revision) = &task.revision {
+        ui.label(format!("Revision: {revision}"));
+    }
+    ui.horizontal(|ui| {
+        if ui.button("Cancel task").clicked() {
+            send(
+                network,
+                office,
+                Command::CancelTask {
+                    task_id: task.id.clone(),
+                    cascade: false,
+                },
+            );
+        }
+        if ui.button("Cancel task tree").clicked() {
+            send(
+                network,
+                office,
+                Command::CancelTask {
+                    task_id: task.id.clone(),
+                    cascade: true,
+                },
+            );
+        }
+    });
+    ui.horizontal(|ui| {
+        ui.text_edit_singleline(&mut office.search);
+        if ui.button("Search").clicked() {
+            if let Err(error) = office.request_history(network, None) {
+                office.error = error;
+            }
+        }
+    });
+    ui.checkbox(&mut office.follow_live, "Follow live");
+    if office.has_more && ui.button("Older messages").clicked() {
+        office.follow_live = false;
+        if let Err(error) = office.request_history(
+            network,
+            office.messages.first().map(|message| message.sequence),
+        ) {
+            office.error = error;
+        }
+    }
+    egui::ScrollArea::vertical()
+        .id_salt(&task.thread_id)
+        .max_height(350.)
+        .show(ui, |ui| {
+            for message in &office.messages {
+                ui.label(format!("{:?}", message.kind));
+                ui.add(egui::Label::new(&message.text).selectable(true));
                 ui.separator();
             }
         });
+    ui.text_edit_multiline(&mut office.composer);
+    if ui.button("Send message").clicked() {
+        let text = std::mem::take(&mut office.composer);
+        send(
+            network,
+            office,
+            Command::SendMessage {
+                thread_id: task.thread_id,
+                text,
+            },
+        );
+    }
+}
+
+fn settings(ui: &mut egui::Ui, office: &mut Office, network: &Network) {
+    let Some(configuration) = &mut office.configuration else {
+        ui.label("Choose an agent profile on the left.");
+        return;
+    };
+    ui.label("ID · change to create a new identity");
+    ui.text_edit_singleline(&mut configuration.id);
+    ui.label("Name");
+    ui.text_edit_singleline(&mut configuration.name);
+    egui::ComboBox::from_id_salt("role")
+        .selected_text(format!("{:?}", configuration.role))
+        .show_ui(ui, |ui| {
+            for role in [
+                AgentRole::Planner,
+                AgentRole::Builder,
+                AgentRole::Reviewer,
+                AgentRole::Tester,
+            ] {
+                ui.selectable_value(&mut configuration.role, role, format!("{role:?}"));
+            }
+        });
+    ui.horizontal(|ui| {
+        ui.selectable_value(
+            &mut configuration.runtime,
+            RuntimeKind::Simulated,
+            "Simulation",
+        );
+        ui.selectable_value(&mut configuration.runtime, RuntimeKind::Codex, "Codex");
     });
+    ui.label("Model · empty uses provider default");
+    ui.text_edit_singleline(&mut configuration.model);
+    ui.label("Role instructions");
+    ui.add(egui::TextEdit::multiline(&mut configuration.instructions).desired_rows(8));
+    ui.checkbox(&mut configuration.allow_edits, "Allow workspace edits");
+    ui.checkbox(&mut configuration.allow_shell, "Allow shell tools");
+    ui.checkbox(
+        &mut configuration.require_approval,
+        "Approve provider launch",
+    );
+    let mut skills = configuration.skills.join(", ");
+    ui.label("Skills · comma-separated paths");
+    if ui.text_edit_singleline(&mut skills).changed() {
+        configuration.skills = skills
+            .split(',')
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned)
+            .collect();
+    }
+    if ui.button("Save profile for next run").clicked() {
+        let configuration = configuration.clone();
+        send(network, office, Command::ConfigureAgent { configuration });
+    }
+}
+
+fn documents(ui: &mut egui::Ui, office: &mut Office, network: &Network) {
+    ui.label("Project instruction and skill files");
+    ui.text_edit_singleline(&mut office.project);
+    if ui.button("Discover files").clicked() {
+        send(
+            network,
+            office,
+            Command::ListDocuments {
+                project_path: office.project.clone(),
+            },
+        );
+    }
+    for path in office.documents.clone() {
+        if ui.button(&path).clicked() {
+            office.document_path = path.clone();
+            send(
+                network,
+                office,
+                Command::ReadDocument {
+                    project_path: office.project.clone(),
+                    relative_path: path,
+                },
+            );
+        }
+    }
+    ui.text_edit_singleline(&mut office.document_path);
+    if ui.button("Open / create file").clicked() {
+        send(
+            network,
+            office,
+            Command::ReadDocument {
+                project_path: office.project.clone(),
+                relative_path: office.document_path.clone(),
+            },
+        );
+    }
+    if let Some(document) = &mut office.document {
+        ui.label(&document.relative_path);
+        ui.add(egui::TextEdit::multiline(&mut document.text).desired_rows(16));
+        if ui.button("Save with conflict check").clicked() {
+            let command = Command::WriteDocument {
+                project_path: office.project.clone(),
+                relative_path: document.relative_path.clone(),
+                expected_hash: document.hash.clone(),
+                text: document.text.clone(),
+            };
+            send(network, office, command);
+        }
+    }
 }

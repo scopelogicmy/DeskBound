@@ -34,3 +34,5 @@ pub enum SimulationEvent {
         passed: bool,
     },
 }
+
+pub mod application;

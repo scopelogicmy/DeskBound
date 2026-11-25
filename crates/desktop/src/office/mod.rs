@@ -1,11 +1,27 @@
-use crate::{Office, Worker};
+use crate::Office;
 use bevy::prelude::*;
 use bevy_egui::EguiContexts;
+use deskbound_protocol::{AgentRole, application::TaskState};
+use std::collections::HashSet;
 
-fn desk_position(role: usize, desk: usize) -> Vec3 {
+#[derive(Component)]
+pub(crate) struct Worker {
+    id: String,
+    target: Vec3,
+}
+
+fn role_index(role: AgentRole) -> usize {
+    match role {
+        AgentRole::Planner => 0,
+        AgentRole::Builder => 1,
+        AgentRole::Reviewer => 2,
+        AgentRole::Tester => 3,
+    }
+}
+fn position(role: usize, desk: u8) -> Vec3 {
     Vec3::new(
-        -400. + (role % 2) as f32 * 360. + desk as f32 * 96.,
-        140. - (role / 2) as f32 * 310.,
+        -450. + (role % 2) as f32 * 370. + f32::from(desk) * 100.,
+        160. - (role / 2) as f32 * 290.,
         0.,
     )
 }
@@ -13,38 +29,100 @@ fn desk_position(role: usize, desk: usize) -> Vec3 {
 pub(crate) fn setup(mut commands: Commands) {
     commands.spawn((Camera2d, Msaa::Off));
     for role in 0..4 {
-        let center = desk_position(role, 1) + Vec3::new(0., 25., -1.);
         commands.spawn((
-            Sprite::from_color(Color::srgb(0.78, 0.78, 0.68), Vec2::new(310., 240.)),
-            Transform::from_translation(center),
+            Sprite::from_color(Color::srgb(0.75, 0.78, 0.66), Vec2::new(320., 210.)),
+            Transform::from_translation(position(role, 1) + Vec3::new(0., 10., -1.)),
         ));
         for desk in 0..3 {
-            let index = role * 3 + desk;
-            let position = desk_position(role, desk);
+            let home = position(role, desk);
             commands.spawn((
-                Sprite::from_color(Color::srgb(0.62, 0.43, 0.28), Vec2::new(82., 54.)),
-                Transform::from_translation(position),
+                Sprite::from_color(Color::srgb(0.62, 0.43, 0.28), Vec2::new(84., 50.)),
+                Transform::from_translation(home),
             ));
             commands.spawn((
-                Sprite::from_color(Color::srgb(0.13, 0.20, 0.21), Vec2::new(38., 24.)),
-                Transform::from_translation(position + Vec3::new(0., 17., 1.)),
+                Sprite::from_color(Color::srgb(0.14, 0.23, 0.22), Vec2::new(38., 20.)),
+                Transform::from_translation(home + Vec3::new(0., 14., 1.)),
             ));
-            let home = position + Vec3::new(0., -35., 2.);
-            commands
-                .spawn((
-                    Sprite::from_color(
-                        Color::srgb(0.25 + role as f32 * 0.12, 0.47, 0.41),
-                        Vec2::new(25., 29.),
-                    ),
-                    Transform::from_translation(home),
-                    Worker { index, home },
-                ))
-                .with_children(|parent| {
-                    parent.spawn((
-                        Sprite::from_color(Color::srgb(0.86, 0.65, 0.46), Vec2::new(20., 20.)),
-                        Transform::from_xyz(0., 21., 1.),
-                    ));
-                });
+        }
+    }
+}
+
+pub(crate) fn synchronize(
+    mut commands: Commands,
+    office: Res<Office>,
+    mut workers: Query<(Entity, &mut Worker, &mut Sprite)>,
+) {
+    let active: Vec<_> = office
+        .snapshot
+        .tasks
+        .iter()
+        .filter(|task| !task.state.is_terminal())
+        .collect();
+    let mut visible = HashSet::new();
+    for (entity, mut worker, mut sprite) in &mut workers {
+        let Some(task) = active.iter().find(|task| task.id == worker.id) else {
+            commands.entity(entity).despawn();
+            continue;
+        };
+        visible.insert(worker.id.clone());
+        let role = role_index(task.configuration.role);
+        worker.target = if let Some(desk) = task.state.desk() {
+            position(role, desk) + Vec3::new(0., -38., 2.)
+        } else {
+            Vec3::new(
+                -110. + (role % 2) as f32 * 80.,
+                260. - (role / 2) as f32 * 200.,
+                2.,
+            )
+        };
+        sprite.color = if matches!(task.state, TaskState::AwaitingApproval { .. }) {
+            Color::srgb(0.95, 0.62, 0.16)
+        } else if office.selected_task.as_deref() == Some(&task.id) {
+            Color::srgb(0.20, 0.64, 0.46)
+        } else {
+            Color::srgb(0.30, 0.42, 0.62)
+        };
+    }
+    for task in active
+        .into_iter()
+        .filter(|task| !visible.contains(&task.id))
+    {
+        let entry = Vec3::new(-120., -280., 2.);
+        commands
+            .spawn((
+                Sprite::from_color(Color::srgb(0.30, 0.42, 0.62), Vec2::new(24., 30.)),
+                Transform::from_translation(entry),
+                Worker {
+                    id: task.id.clone(),
+                    target: entry,
+                },
+            ))
+            .with_children(|parent| {
+                parent.spawn((
+                    Sprite::from_color(Color::srgb(0.87, 0.66, 0.47), Vec2::new(19., 19.)),
+                    Transform::from_xyz(0., 20., 1.),
+                ));
+            });
+    }
+}
+
+pub(crate) fn animate_workers(
+    time: Res<Time>,
+    office: Res<Office>,
+    windows: Query<&Window>,
+    mut workers: Query<(&Worker, &mut Transform)>,
+) {
+    if !windows.iter().any(|window| window.focused) {
+        return;
+    }
+    for (worker, mut transform) in &mut workers {
+        if office.reduced_motion {
+            transform.translation = worker.target;
+        } else {
+            let delta = worker.target - transform.translation;
+            let distance = delta.length();
+            transform.translation +=
+                delta.normalize_or_zero() * (time.delta_secs() * 180.).min(distance);
         }
     }
 }
@@ -57,12 +135,10 @@ pub(crate) fn select_worker(
     mut contexts: EguiContexts,
     mut office: ResMut<Office>,
 ) {
-    if !buttons.just_pressed(MouseButton::Left) {
-        return;
-    }
-    if contexts
-        .try_ctx_mut()
-        .is_some_and(|context| context.wants_pointer_input())
+    if !buttons.just_pressed(MouseButton::Left)
+        || contexts
+            .try_ctx_mut()
+            .is_some_and(|context| context.wants_pointer_input())
     {
         return;
     }
@@ -80,25 +156,9 @@ pub(crate) fn select_worker(
     };
     if let Some((_, worker)) = workers
         .iter()
-        .find(|(transform, _)| transform.translation.truncate().distance(world) < 27.)
+        .find(|(transform, _)| transform.translation.truncate().distance(world) < 30.)
     {
-        office.selected = worker.index;
-    }
-}
-
-pub(crate) fn animate_workers(
-    time: Res<Time>,
-    office: Res<Office>,
-    windows: Query<&Window>,
-    mut workers: Query<(&Worker, &mut Transform)>,
-) {
-    let focused = windows.iter().any(|window| window.focused);
-    for (worker, mut transform) in &mut workers {
-        let offset = if office.reduced_motion || !focused {
-            0.
-        } else {
-            (time.elapsed_secs() * 2.5 + worker.index as f32).sin() * 2.
-        };
-        transform.translation = worker.home + Vec3::new(0., offset, 0.);
+        office.selected_task = Some(worker.id.clone());
+        office.messages.clear();
     }
 }
