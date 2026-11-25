@@ -1,0 +1,21 @@
+{
+  "source_commit": "d8d1d2853ec236b6121e7183c89b0f10ed5fbcf9",
+  "command": "python3 scripts/check_desktop_transport.py",
+  "passed": true,
+  "verified": [
+    "authenticated initial snapshot",
+    "configuration command acknowledgement and changed snapshot",
+    "invalid credential rejection",
+    "actual service process termination and restart",
+    "desktop reconnect with persisted agent configuration"
+  ],
+  "slow_consumer_test": {
+    "command": "cargo test -p deskbound-desktop connection::tests",
+    "queue_capacity": 256,
+    "received_replies": 300,
+    "passed": true
+  },
+  "service_sha256": "1198083769c4e86b16fdfc6a8e64fd0c09a6b14ad26526c5b0ce42ee75886d05",
+  "scope": "Actual desktop Connection module and service process over loopback sockets. Does not exercise Bevy controls or graphical interaction.",
+  "initial_failure": "Harness discarded a changed snapshot when its batch also contained a command acknowledgement. Corrected test retains both. Separate production full-queue worker termination was corrected with bounded backpressure."
+}

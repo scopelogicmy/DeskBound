@@ -24,7 +24,7 @@ Wave 1 has integrated code, but its full acceptance gate remains open. The user 
 
 - Baseline workspace tests, formatting, all-target Clippy, and crate boundary checks passed.
 - The combined live Codex lifecycle command passed after a stricter PID-identity check exposed and drove a fix for a reparented tool process. Launch denial, accepted native tool/MCP execution, and active cancellation are recorded in `docs/research/measurements/live-provider-lifecycle.json`. Full workspace tests, Clippy, boundary checks, and the process-evidence regression passed after integration.
-- Real-socket HTTP tests now cover malformed payloads, authentication rejection, and Unicode fragmented across TCP writes without partial state mutation. Desktop-to-service reconnect verification remains separate.
+- Real-socket HTTP tests now cover malformed payloads, authentication rejection, and Unicode fragmented across TCP writes without partial state mutation. Desktop Connection-to-service reconnect and persisted configuration now pass through a real service restart; see `docs/research/measurements/desktop-service-transport.json`. The test harness was corrected to retain acknowledgement and snapshot batches. Slow-consumer backpressure was verified with 300 replies through a 256-slot queue.
 - Provider cleanup now stops and reaps the owned process before checkpoint/finalization, including session errors and cancellation. Real-process unit tests pass. Native approvals and live-provider lifecycle checks remain open.
 - Office lifecycle visuals and list-only launch mode are integrated. Queue counting and reduced-motion departures were corrected during review. Native graphical verification remains open.
 - The connected streaming runner passed against the integrated service. Both builders recorded 262,144 bytes from an actual output command, duplicate append delivery updated text once, the seeded test exited 101, and the repair passed with exit 0.
@@ -123,6 +123,9 @@ Primary agent owns `crates/desktop/src/connection.rs` and `crates/service/src/tr
 - [ ] Integrate worker commits individually, run workspace checks, and record limitations. Proceed only with a runnable connected app.
 
 ## Primary preparation before wave 2
+
+The automated Wave 1 checks now pass. Native visual and interaction verification remains deferred by the user. Start wave 2 with the storage execution boundary as a verifiable unit while keeping the current public service/protocol API stable. The primary agent explicitly transfers `crates/service/src/lib.rs` and `crates/service/src/persistence.rs` ownership to that worker for this unit. Publish new domain contracts and migrate their callers before dispatching dependent provenance or delivery changes.
+
 
 - [ ] Publish the storage, configuration-provenance, scheduler, and delivery contracts needed by the three workers. Keep transactions and authorization in one command path shared by RPC and MCP.
 - [ ] Define how provider effects feed typed outcomes back to orchestration. Preserve command receipt, state/event updates, and effect intent atomicity.
