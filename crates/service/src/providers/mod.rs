@@ -208,27 +208,7 @@ fn session_configuration(
             &task.spec.title,
             task.base_revision.clone(),
         )?;
-        instructions.push_str(&format!(
-            "\nDeskBound continuation context. This is a fresh native session; prior messages are recorded below. truncated: {}; older history exists: {}.",
-            context.truncated, context.older_history
-        ));
-        for message in context
-            .messages
-            .iter()
-            .filter(|message| message.run_id != task.run_id)
-        {
-            instructions.push_str(&format!(
-                "\n[{}:{}] {}",
-                message.run_id.as_str(),
-                match &message.kind {
-                    MessageKind::User => "user",
-                    MessageKind::Assistant => "assistant",
-                    MessageKind::System => "system",
-                    MessageKind::Tool { operation, .. } => operation.as_str(),
-                },
-                message.text
-            ));
-        }
+        instructions.push_str(&continuation_instructions(task, &context));
     }
     for (path, text) in resolved.selected_skills {
         instructions.push_str(&format!("\nSelected skill {}:\n{}", path, text));
@@ -239,6 +219,31 @@ fn session_configuration(
         instructions,
         provenance: resolved.provenance,
     })
+}
+
+fn continuation_instructions(task: &TaskRecord, context: &ContinuationContext) -> String {
+    let mut instructions = format!(
+        "\nDeskBound continuation context. This is a fresh native session; prior messages are recorded below. truncated: {}; older history exists: {}.",
+        context.truncated, context.older_history
+    );
+    for message in context
+        .messages
+        .iter()
+        .filter(|message| message.run_id != task.run_id)
+    {
+        instructions.push_str(&format!(
+            "\n[{}:{}] {}",
+            message.run_id.as_str(),
+            match &message.kind {
+                MessageKind::User => "user",
+                MessageKind::Assistant => "assistant",
+                MessageKind::System => "system",
+                MessageKind::Tool { operation, .. } => operation.as_str(),
+            },
+            message.text
+        ));
+    }
+    instructions
 }
 
 enum SessionOutcome {
@@ -376,5 +381,98 @@ async fn run_session(
                 native_thread,
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::continuation_instructions;
+    use deskbound_protocol::application::{
+        AgentConfiguration, ContinuationContext, MessageKind, RunId, TaskRecord, TaskSpec,
+        TaskState,
+    };
+    use deskbound_protocol::{AgentRole, application::RuntimeKind};
+
+    fn task(run: &str) -> TaskRecord {
+        TaskRecord {
+            id: "task-current".into(),
+            run_id: match RunId::parse(run.into()) {
+                Ok(run_id) => run_id,
+                Err(error) => panic!("{error}"),
+            },
+            configuration_revision: "0".repeat(64),
+            configuration_provenance: None,
+            thread_id: "thread-1".into(),
+            spec: TaskSpec {
+                base_revision: Some("a".repeat(40)),
+                agent_id: "builder".into(),
+                title: "Continue".into(),
+                project_path: "/tmp".into(),
+                parent_task_id: None,
+                dependencies: Vec::new(),
+            },
+            state: TaskState::Queued,
+            configuration: AgentConfiguration {
+                id: "builder".into(),
+                name: "builder".into(),
+                role: AgentRole::Builder,
+                runtime: RuntimeKind::Simulated,
+                model: String::new(),
+                instructions: String::new(),
+                skills: Vec::new(),
+                allow_edits: true,
+                allow_shell: true,
+                require_approval: false,
+            },
+            worktree_path: None,
+            revision: None,
+            base_revision: Some("a".repeat(40)),
+            continuation: None,
+            created_sequence: 1,
+        }
+    }
+
+    #[test]
+    fn continuation_instructions_include_prior_runs_but_not_the_current_duplicate() {
+        let record = task("run-current");
+        let prior = match RunId::parse("run-prior".into()) {
+            Ok(run_id) => run_id,
+            Err(error) => panic!("{error}"),
+        };
+        let context = ContinuationContext {
+            conversation_id: "thread-1".into(),
+            current_request: "Continue".into(),
+            selected_base: Some("a".repeat(40)),
+            fresh_native_session: true,
+            messages: vec![
+                deskbound_protocol::application::ThreadMessage {
+                    id: "prior".into(),
+                    run_id: prior,
+                    thread_id: "thread-1".into(),
+                    task_id: "task-prior".into(),
+                    sequence: 1,
+                    kind: MessageKind::User,
+                    text: "Repair the parser".into(),
+                    output: None,
+                },
+                deskbound_protocol::application::ThreadMessage {
+                    id: "current".into(),
+                    run_id: record.run_id.clone(),
+                    thread_id: "thread-1".into(),
+                    task_id: record.id.clone(),
+                    sequence: 2,
+                    kind: MessageKind::User,
+                    text: "Continue".into(),
+                    output: None,
+                },
+            ],
+            truncated: true,
+            older_history: true,
+        };
+        let instructions = continuation_instructions(&record, &context);
+        assert!(instructions.contains("fresh native session"));
+        assert!(instructions.contains("[run-prior:user] Repair the parser"));
+        assert!(!instructions.contains("[run-current:user] Continue"));
+        assert!(instructions.contains("truncated: true; older history exists: true"));
     }
 }
