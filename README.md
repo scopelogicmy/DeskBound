@@ -15,7 +15,16 @@ python3 scripts/run_desktop.py --simulate
 
 The launcher creates private application data and a token outside the checkout, starts the service, and connects the desktop. With `--simulate`, a scripted coding team works on a disposable project through actual MCP calls and service-managed worktrees. Threads receive real tool results and incremental model-like text. Closing the desktop currently stops the owned service; work still in progress requires reconciliation on restart. Active-work confirmation is pending.
 
-For a headless connected simulation, start `deskbound-service` with a private `DESKBOUND_TOKEN`, then run `deskbound-acceptance --connected http://127.0.0.1:PORT --report NEW_DIRECTORY` with the same token in its environment. Never put tokens in source files or command arguments.
+To run the connected simulation without opening the desktop:
+
+```sh
+cargo build -p deskbound-service -p deskbound-acceptance
+python3 scripts/check_connected.py --output artifacts/my-connected-check
+```
+
+The checker creates private temporary service state and credentials, runs the real service/MCP pipeline, and stops its owned service. Choose a new output directory.
+
+For a manually managed headless connected simulation, start `deskbound-service` with a private `DESKBOUND_TOKEN`, then run `deskbound-acceptance --connected http://127.0.0.1:PORT --report NEW_DIRECTORY` with the same token in its environment. Never put tokens in source files or command arguments.
 
 ## Runtime and current interface
 

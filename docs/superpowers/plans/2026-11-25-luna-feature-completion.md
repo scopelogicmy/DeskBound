@@ -29,8 +29,26 @@ Wave 1 has integrated code, but its full acceptance gate remains open. The user 
 - Office lifecycle visuals and list-only launch mode are integrated. Queue counting and reduced-motion departures were corrected during review. Native graphical verification remains open.
 - The connected streaming runner passed against the integrated service. Both builders recorded 262,144 bytes from an actual output command, duplicate append delivery updated text once, the seeded test exited 101, and the repair passed with exit 0.
 - Integration evidence is in `artifacts/streaming-integration-2upn2hge/scenario/report.json` and associated tool records. These local artifacts are ignored by Git. The tested candidate revision is `8f7c106948758c7db873f72aea84135217602537`.
-- Partial-output interruption remains a scripted notice, not a verified native stream failure. Raw transport faults, distinct run IDs, and actual service-to-desktop graphical acceptance still require work.
+- Partial-output interruption remains a scripted notice, not a verified native stream failure. Raw HTTP transport faults and stable run attribution now have tests. Native model-stream faults, multi-run conversation history, and graphical acceptance still require work.
 - A global Codex `low` reasoning override was removed during delegation troubleshooting. A fresh default-setting Luna worker then completed an actual edit/check/commit. Keep subsequent worker options empty and verify their artifacts.
+
+### Wave 2 contract checkpoint
+
+The first storage unit is integrated. SQLite has one owned blocking worker and a 64-request queue. Provider and transport database waits use blocking-safe async entry points. Service tests, overload/shutdown checks, a contended-write async-timer test, actual desktop/service restart, and the connected coding scenario passed.
+
+The shared contract now provides validated `RunId`, `TaskRecord.run_id`, frozen `TaskRecord.configuration_revision`, and `ThreadMessage.run_id`. Schema version 1 migrates legacy tasks, messages, and task-creation receipts to consistent run attribution. Migration/reopen and frozen-configuration tests pass. This does not yet provide multiple run attempts in one conversation.
+
+`TaskRecord.configuration_provenance` is optional until captured. The agreed payload is `ConfigurationProvenance` with adapter version, frozen configuration revision, typed source paths/hashes/kinds/scopes, and explicit limitations. Unrecorded provenance is not proof of missing native instructions.
+
+The next parallel units have these exclusive owners:
+
+| Unit | Owned files | Contract boundary |
+| --- | --- | --- |
+| Bounded output | `crates/service/src/operations.rs`, new output tests, additive output types/commands in `crates/protocol/src/application.rs` | Primary authorizes only the agreed output paging additions; preserve run/provenance contracts |
+| Provenance capture | new `crates/service/src/configuration.rs`, `documents.rs`, `lib.rs`, `persistence/worker.rs`, `providers/mod.rs`, new configuration tests | Use existing provenance types; store captured metadata through the database worker; no protocol/schema edits |
+| Admission policy | `crates/service/src/execution/scheduler.rs`, new scheduler tests | Existing task/dependency/role types; priority and aging from the dependency graph and creation sequence; delivery state contracts follow separately |
+
+The primary agent owns migrations, desktop state/UI, transport composition, manifests, lockfiles, documentation, and final integration. Dependent full delivery and multi-run conversation changes still need a later contract checkpoint. These smaller units do not close all of Wave 2.
 
 ## Delegation rules
 
