@@ -10,6 +10,25 @@ fn send(network: &Network, office: &mut Office, command: Command) {
     }
 }
 
+fn request_output(
+    network: &Network,
+    office: &mut Office,
+    message_id: String,
+    run_id: RunId,
+    offset: u64,
+) {
+    match network.send(Command::ReadMessageOutput {
+        message_id: message_id.clone(),
+        offset,
+        limit: 65_536,
+    }) {
+        Ok(request_id) => office
+            .output_viewer
+            .open(message_id, run_id, offset, request_id),
+        Err(error) => office.error = error,
+    }
+}
+
 pub(crate) fn inspector(
     mut contexts: EguiContexts,
     mut office: ResMut<Office>,
@@ -207,6 +226,7 @@ fn thread(ui: &mut egui::Ui, office: &mut Office, network: &Network) {
         ui.label("Select a person or task to read its history.");
         return;
     };
+    office.output_viewer.retain_for_run(Some(&task.run_id));
     ui.heading(&task.configuration.name);
     ui.label(&task.spec.title);
     ui.label(format!("{:?}", task.state));
@@ -288,14 +308,15 @@ fn thread(ui: &mut egui::Ui, office: &mut Office, network: &Network) {
             office.error = error;
         }
     }
+    let mut selected_output = None;
     egui::ScrollArea::vertical()
         .id_salt(&task.thread_id)
         .max_height(350.)
         .show(ui, |ui| {
-            for message in office.messages.clone() {
+            for message in &office.messages {
                 ui.label(format!("{:?}", message.kind));
                 ui.add(egui::Label::new(&message.text).selectable(true));
-                if let Some(output) = message.output {
+                if let Some(output) = &message.output {
                     ui.label(format!(
                         "Preview truncated · {} bytes recorded",
                         output.total_bytes
@@ -304,69 +325,55 @@ fn thread(ui: &mut egui::Ui, office: &mut Office, network: &Network) {
                         .button(format!("View recorded output · {}", message.id))
                         .clicked()
                     {
-                        office
-                            .output_viewer
-                            .open(message.id.clone(), message.run_id.clone(), 0);
-                        send(
-                            network,
-                            office,
-                            Command::ReadMessageOutput {
-                                message_id: message.id,
-                                offset: 0,
-                                limit: 65_536,
-                            },
-                        );
+                        selected_output = Some((message.id.clone(), message.run_id.clone()));
                     }
                 }
                 ui.separator();
             }
         });
+    if let Some((message_id, run_id)) = selected_output {
+        request_output(network, office, message_id, run_id, 0);
+    }
     if office.output_viewer.open {
+        let (mut close, mut next, mut start) = (false, false, false);
         egui::Window::new("Recorded output")
             .collapsible(false)
             .show(ui.ctx(), |ui| {
-                if ui.button("Close output").clicked() {
-                    office.output_viewer.close();
-                }
+                close = ui.button("Close output").clicked();
                 if office.output_viewer.is_pending() {
-                    ui.label("Loading one bounded page…");
+                    ui.label("Loading output page…");
                 }
-                if let Some(page) = office.output_viewer.page.clone() {
-                    let end = page.next_offset.unwrap_or(page.total_bytes);
+                if let Some(page) = &office.output_viewer.page {
+                    let end = page.offset + page.text.len() as u64;
                     ui.label(format!(
                         "Bytes {}–{} of {}",
                         page.offset, end, page.total_bytes
                     ));
-                    ui.add(egui::Label::new(&page.text).selectable(true));
-                    if page.next_offset.is_some() && ui.button("Next page").clicked() {
-                        if let Some((message_id, _, offset)) = office.output_viewer.request_next() {
-                            send(
-                                network,
-                                office,
-                                Command::ReadMessageOutput {
-                                    message_id,
-                                    offset,
-                                    limit: 65_536,
-                                },
-                            );
-                        }
-                    }
-                    if page.offset > 0 && ui.button("Start").clicked() {
-                        let message_id = page.message_id;
-                        let run_id = page.run_id;
-                        office.output_viewer.open(message_id.clone(), run_id, 0);
-                        send(
-                            network,
-                            office,
-                            Command::ReadMessageOutput {
-                                message_id,
-                                offset: 0,
-                                limit: 65_536,
-                            },
-                        );
-                    }
+                    egui::ScrollArea::vertical()
+                        .max_height(400.)
+                        .show(ui, |ui| {
+                            ui.add(egui::Label::new(&page.text).selectable(true));
+                        });
+                    next = page.next_offset.is_some() && ui.button("Next page").clicked();
+                    start = page.offset > 0 && ui.button("Start").clicked();
                 }
             });
+        if close {
+            office.output_viewer.close();
+        } else if next {
+            if let Some((message_id, run_id, offset)) = office.output_viewer.next_page() {
+                request_output(network, office, message_id, run_id, offset);
+            }
+        } else if start {
+            if let Some((message_id, run_id)) = office
+                .output_viewer
+                .page
+                .as_ref()
+                .map(|page| (page.message_id.clone(), page.run_id.clone()))
+            {
+                request_output(network, office, message_id, run_id, 0);
+            }
+        }
     }
     ui.text_edit_multiline(&mut office.composer);
     if ui.button("Send message").clicked() {

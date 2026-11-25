@@ -47,9 +47,12 @@ pub(crate) fn authorize(
                                 && (!agent.allow_shell || owner.configuration.allow_shell))
                     })
         }
-        Command::ReportMessage { task_id, .. }
-        | Command::FinishTask { task_id, .. }
-        | Command::RequestApproval { task_id, .. } => task_id == scope,
+        Command::ReportMessage { task_id, .. } | Command::RequestApproval { task_id, .. } => {
+            task_id == scope
+        }
+        Command::FinishTask { task_id, .. } => {
+            task_id == scope && owner.configuration.runtime == RuntimeKind::Simulated
+        }
         Command::CancelTask { task_id, .. } => task_visible(snapshot, scope, task_id),
         Command::ReadThread { thread_id, .. } | Command::SendMessage { thread_id, .. } => snapshot
             .tasks
@@ -70,6 +73,7 @@ pub(crate) fn query(
     database: &Connection,
     snapshot: &Snapshot,
     scope: Option<&str>,
+    command_id: &str,
     command: &Command,
 ) -> Result<Option<Response>, String> {
     match command {
@@ -117,7 +121,7 @@ pub(crate) fn query(
             let text=std::str::from_utf8(&raw[..page_end]).map_err(|error|error.to_string())?.to_owned();
             let next_value=offset.saturating_add(page_end as u64);
             let next_offset=(next_value<total_bytes).then_some(next_value);
-            Ok(Some(Response::MessageOutput{message_id:message_id.clone(),run_id:RunId::parse(run_id)?,offset:*offset,next_offset,total_bytes,text}))
+            Ok(Some(Response::MessageOutput{request_id:command_id.into(),message_id:message_id.clone(),run_id:RunId::parse(run_id)?,offset:*offset,next_offset,total_bytes,text}))
         }
         Command::ProviderCapabilities=>Ok(Some(Response::Capabilities{description:"Simulated: external real-tool workload with scoped MCP. Codex: app-server stdio adapter; native subagent interception and native rollback unsupported. Read-only roles use provider sandbox; worktrees do not isolate shell side effects. Global native skill discovery remains runtime-owned.".into()})),
         _=>Ok(None),

@@ -352,8 +352,13 @@ fn dispatch(
         }
         return Err("Document command must execute outside the database worker".into());
     }
-    if let Some(response) = operations::query(database, &state, scope.as_deref(), &request.command)?
-    {
+    if let Some(response) = operations::query(
+        database,
+        &state,
+        scope.as_deref(),
+        &command_id,
+        &request.command,
+    )? {
         return Ok((response, None));
     }
     let receipt_key = format!("{}:{}", hash(token), command_id);

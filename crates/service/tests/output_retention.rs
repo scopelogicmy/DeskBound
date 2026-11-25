@@ -19,16 +19,21 @@ impl Drop for Directory {
 }
 
 fn call(service: &Service, token: &str, command: Command) -> Result<Response, Failure> {
-    service
+    let command_id = uuid::Uuid::new_v4().to_string();
+    let response = service
         .dispatch(
             token,
             Request {
-                command_id: uuid::Uuid::new_v4().to_string(),
+                command_id: command_id.clone(),
                 command,
             },
         )
         .result
-        .map_err(|error| error.message.into())
+        .map_err(|error| -> Failure { error.message.into() })?;
+    if let Response::MessageOutput { request_id, .. } = &response {
+        assert_eq!(request_id, &command_id);
+    }
+    Ok(response)
 }
 
 fn create_task(service: &Service) -> Result<(TaskRecord, String), Failure> {

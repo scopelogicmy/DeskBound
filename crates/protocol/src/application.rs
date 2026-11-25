@@ -288,6 +288,7 @@ pub enum Response {
         has_more: bool,
     },
     MessageOutput {
+        request_id: String,
         message_id: String,
         run_id: RunId,
         offset: u64,

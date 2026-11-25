@@ -262,3 +262,46 @@ fn instance_lock_excludes_concurrent_service_and_releases_on_drop() -> Result<()
     assert!(!reopened.snapshot()?.agents.is_empty());
     Ok(())
 }
+
+#[test]
+fn native_agent_cannot_release_its_own_desk_before_provider_shutdown() -> Result<(), Failure> {
+    let directory = Project::new()?;
+    let service = Service::open(&directory.0, TOKEN.into())?;
+    let mut configuration = service
+        .snapshot()?
+        .agents
+        .into_iter()
+        .find(|agent| agent.id == "builder")
+        .ok_or("Builder missing")?;
+    configuration.runtime = RuntimeKind::Codex;
+    request(&service, TOKEN, Command::ConfigureAgent { configuration })?;
+    let (task, credential) = task(&service, "builder", None)?;
+    let before = service
+        .snapshot()?
+        .tasks
+        .into_iter()
+        .find(|current| current.id == task.id)
+        .ok_or("Task missing")?;
+    assert!(before.state.desk().is_some());
+    assert!(
+        request(
+            &service,
+            &credential,
+            Command::FinishTask {
+                task_id: task.id.clone(),
+                success: true,
+                summary: "Claimed completion".into(),
+                revision: None,
+            }
+        )
+        .is_err()
+    );
+    let current = service
+        .snapshot()?
+        .tasks
+        .into_iter()
+        .find(|current| current.id == task.id)
+        .ok_or("Task missing")?;
+    assert_eq!(current.state, before.state);
+    Ok(())
+}

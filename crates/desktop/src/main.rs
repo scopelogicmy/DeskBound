@@ -18,7 +18,7 @@ use std::{
 #[derive(Resource)]
 struct Network(Mutex<Connection>);
 impl Network {
-    fn send(&self, command: Command) -> Result<(), String> {
+    fn send(&self, command: Command) -> Result<String, String> {
         self.0
             .lock()
             .map_err(|_| "Network lock poisoned")?
@@ -181,6 +181,7 @@ fn receive_updates(
                 }
             }
             Ok(Response::MessageOutput {
+                request_id,
                 message_id,
                 run_id,
                 offset,
@@ -192,6 +193,7 @@ fn receive_updates(
                 office.output_viewer.accept_page(
                     selected_run,
                     ui::output::OutputPage {
+                        request_id,
                         message_id,
                         run_id,
                         offset,

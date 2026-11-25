@@ -62,16 +62,18 @@ impl Connection {
         }
     }
 
-    pub(crate) fn send(&self, command: Command) -> Result<(), String> {
+    pub(crate) fn send(&self, command: Command) -> Result<String, String> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed).to_string();
+        let command_id = format!("{}-{id}", self.prefix);
         self.commands
             .as_ref()
             .ok_or("connection closed")?
-            .try_send((format!("{}-{id}", self.prefix), command))
+            .try_send((command_id.clone(), command))
             .map_err(|error| match error {
                 TrySendError::Full(_) => "connection command queue is full".to_string(),
                 TrySendError::Disconnected(_) => "connection worker stopped".to_string(),
-            })
+            })?;
+        Ok(command_id)
     }
 
     pub(crate) fn drain(&mut self) -> Vec<Result<Response, String>> {

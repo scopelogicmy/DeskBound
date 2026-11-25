@@ -99,7 +99,10 @@ fn tools() -> Value {
             "Request cancellation of owned task or descendants",
         ),
         ("report_message", "Record observed text or tool activity"),
-        ("finish_task", "Record the owned task outcome"),
+        (
+            "finish_task",
+            "Finalize a simulated task; native runs are finalized by the provider adapter",
+        ),
         ("request_approval", "Ask the human to approve an action"),
     ];
     json!({"tools":definitions.map(|(name,description)|json!({"name":name,"description":description,"inputSchema":{"type":"object","properties":{"command_id":{"type":"string"},"command":{"type":"object","description":"DeskBound typed command payload; type must match this tool"}},"required":["command_id","command"]}}))})
