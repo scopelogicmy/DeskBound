@@ -60,11 +60,19 @@ pub(crate) async fn launch(
         credential,
         endpoint,
         instructions,
+        provenance,
     } = tokio::task::spawn_blocking(move || {
         session_configuration(&metadata_service, &metadata_task)
     })
     .await
     .map_err(|error| error.to_string())??;
+    service
+        .record_configuration_provenance(
+            task.run_id.clone(),
+            task.configuration_revision.clone(),
+            provenance,
+        )
+        .await?;
     let sandbox = if task.configuration.allow_edits {
         "workspace-write"
     } else {
@@ -172,6 +180,7 @@ struct SessionConfiguration {
     credential: String,
     endpoint: String,
     instructions: String,
+    provenance: ConfigurationProvenance,
 }
 
 fn session_configuration(
@@ -180,29 +189,17 @@ fn session_configuration(
 ) -> Result<SessionConfiguration, String> {
     let credential = service.task_credential(&task.id)?;
     let endpoint = service.mcp_url()?;
+    let resolved = crate::configuration::resolve(task)?;
     let mut instructions = task.configuration.instructions.clone();
     instructions.push_str(&format!("\nDeskBound task ID: {}. Original project: {}. Use DeskBound MCP tools for delegation; native subagents are disabled. Child TaskSpec parent_task_id must be this task ID and project_path must be the original project. Do not call finish_task before your actual work is complete.",task.id,task.spec.project_path));
-    for skill in &task.configuration.skills {
-        match crate::documents::execute(&Command::ReadDocument {
-            project_path: task
-                .worktree_path
-                .as_deref()
-                .ok_or("Workspace not prepared")?
-                .into(),
-            relative_path: skill.clone(),
-        }) {
-            Ok(Response::Document { document }) => instructions.push_str(&format!(
-                "\nSkill {} revision {}:\n{}",
-                document.relative_path, document.hash, document.text
-            )),
-            Ok(_) => return Err("Invalid skill response".into()),
-            Err(error) => return Err(format!("Cannot load selected skill: {}", error.message)),
-        }
+    for (path, text) in resolved.selected_skills {
+        instructions.push_str(&format!("\nSelected skill {}:\n{}", path, text));
     }
     Ok(SessionConfiguration {
         credential,
         endpoint,
         instructions,
+        provenance: resolved.provenance,
     })
 }
 

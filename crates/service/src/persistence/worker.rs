@@ -52,6 +52,12 @@ enum DatabaseRequest {
         base: String,
         reply: mpsc::SyncSender<Result<Option<u64>, String>>,
     },
+    RecordConfigurationProvenance {
+        run_id: RunId,
+        configuration_revision: String,
+        provenance: ConfigurationProvenance,
+        reply: mpsc::SyncSender<Result<Option<u64>, String>>,
+    },
     SetOutbox {
         task_id: String,
         state: String,
@@ -169,6 +175,19 @@ impl DatabaseWorker {
             reply,
         })
     }
+    pub(crate) fn record_configuration_provenance(
+        &self,
+        run_id: RunId,
+        configuration_revision: String,
+        provenance: ConfigurationProvenance,
+    ) -> Result<Option<u64>, DatabaseError> {
+        self.request(|reply| DatabaseRequest::RecordConfigurationProvenance {
+            run_id,
+            configuration_revision,
+            provenance,
+            reply,
+        })
+    }
     pub(crate) fn set_outbox(&self, task_id: String, state: String) -> Result<(), DatabaseError> {
         self.request(|reply| DatabaseRequest::SetOutbox {
             task_id,
@@ -230,6 +249,19 @@ fn run(database: &mut Connection, receiver: mpsc::Receiver<DatabaseRequest>) {
             } => {
                 let _ = reply.send(save_prepared(database, &task_id, &path, &base));
             }
+            DatabaseRequest::RecordConfigurationProvenance {
+                run_id,
+                configuration_revision,
+                provenance,
+                reply,
+            } => {
+                let _ = reply.send(record_configuration_provenance(
+                    database,
+                    &run_id,
+                    &configuration_revision,
+                    provenance,
+                ));
+            }
             DatabaseRequest::SetOutbox {
                 task_id,
                 state,
@@ -250,6 +282,41 @@ fn run(database: &mut Connection, receiver: mpsc::Receiver<DatabaseRequest>) {
             }
         }
     }
+}
+
+fn record_configuration_provenance(
+    database: &mut Connection,
+    run_id: &RunId,
+    configuration_revision: &str,
+    provenance: ConfigurationProvenance,
+) -> Result<Option<u64>, String> {
+    let transaction = database.transaction().map_err(|error| error.to_string())?;
+    let mut state = snapshot(&transaction).map_err(|error| error.to_string())?;
+    let Some(task) = state.tasks.iter_mut().find(|task| {
+        task.run_id == *run_id && task.configuration_revision == configuration_revision
+    }) else {
+        return Err("Run configuration changed before provenance could be recorded".into());
+    };
+    if provenance.configuration_revision != task.configuration_revision {
+        return Err("Provenance revision does not match the frozen run configuration".into());
+    }
+    if let Some(existing) = &task.configuration_provenance {
+        if existing == &provenance {
+            return Ok(None);
+        }
+        return Err("Configuration provenance was already recorded for this run".into());
+    }
+    task.configuration_provenance = Some(provenance);
+    state.sequence += 1;
+    super::save(&transaction, &state).map_err(|error| error.to_string())?;
+    transaction
+        .execute(
+            "INSERT INTO events(sequence,kind) VALUES(?1,'state.changed')",
+            [state.sequence],
+        )
+        .map_err(|error| error.to_string())?;
+    transaction.commit().map_err(|error| error.to_string())?;
+    Ok(Some(state.sequence))
 }
 
 fn dispatch(

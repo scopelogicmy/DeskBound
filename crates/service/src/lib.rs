@@ -1,3 +1,4 @@
+mod configuration;
 mod documents;
 mod execution;
 mod operations;
@@ -135,6 +136,29 @@ impl Service {
         tokio::task::spawn_blocking(move || service.snapshot())
             .await
             .map_err(|error| error.to_string())?
+    }
+
+    pub(crate) async fn record_configuration_provenance(
+        self: &Arc<Self>,
+        run_id: RunId,
+        configuration_revision: String,
+        provenance: ConfigurationProvenance,
+    ) -> Result<(), String> {
+        let service = self.clone();
+        let sequence = tokio::task::spawn_blocking(move || {
+            service.database.record_configuration_provenance(
+                run_id,
+                configuration_revision,
+                provenance,
+            )
+        })
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(|error| error.to_string())?;
+        if let Some(sequence) = sequence {
+            let _ = self.changes.send(sequence);
+        }
+        Ok(())
     }
 
     fn apply(&self, token: &str, request: Request) -> Result<Response, String> {
