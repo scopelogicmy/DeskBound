@@ -1,6 +1,7 @@
 mod process;
 
 use crate::{Service, new_id};
+use deskbound_protocol::AgentRole;
 use deskbound_protocol::application::*;
 use serde_json::{Value, json};
 use std::{process::Stdio, sync::Arc, time::Duration};
@@ -202,6 +203,21 @@ fn session_configuration(
     let resolved = crate::configuration::resolve(task)?;
     let mut instructions = task.configuration.instructions.clone();
     instructions.push_str(&format!("\nDeskBound task ID: {}. Original project: {}. Use DeskBound MCP tools for delegation; native subagents are disabled. Child TaskSpec parent_task_id must be this task ID and project_path must be the original project. Do not call finish_task before your actual work is complete.",task.id,task.spec.project_path));
+    match (&task.delivery, task.configuration.role) {
+        (Some(_), AgentRole::Builder) => instructions.push_str(
+            "\nThis is a delivery builder assignment. Implement the assigned change in your worktree, commit it, and finish only when the work is complete.",
+        ),
+        (Some(_), AgentRole::Reviewer) => instructions.push_str(
+            "\nThis is a delivery review. Inspect the candidate read-only and submit exactly one review with the deskbound submit_delivery_evidence tool: decision approve or request_correction, with concise findings.",
+        ),
+        (Some(_), AgentRole::Tester) => instructions.push_str(
+            "\nThis is a delivery test. Run the required commands with the deskbound run_verification tool, poll list_verifications until terminal, then submit test evidence with submit_delivery_evidence citing those verification IDs. Exit zero is a pass; any nonzero is a failure.",
+        ),
+        (None, AgentRole::Planner) => instructions.push_str(
+            "\nIf this task is a DeskBound delivery, submit your plan with the deskbound submit_delivery_plan tool. Name exactly one existing builder, reviewer, and tester profile; give each builder assignment a stable unique id, instructions, and dependencies.",
+        ),
+        _ => {}
+    }
     if task.continuation.is_some() {
         let context = service.continuation_context(
             &task.thread_id,

@@ -155,6 +155,18 @@ async fn mcp(
                             | ("report_message", Command::ReportMessage { .. })
                             | ("finish_task", Command::FinishTask { .. })
                             | ("request_approval", Command::RequestApproval { .. })
+                            | ("submit_delivery_plan", Command::SubmitDeliveryPlan { .. })
+                            | (
+                                "submit_delivery_evidence",
+                                Command::SubmitDeliveryEvidence { .. }
+                            )
+                            | ("run_verification", Command::RunVerification { .. })
+                            | ("list_verifications", Command::ListVerifications { .. })
+                            | ("cancel_verification", Command::CancelVerification { .. })
+                            | (
+                                "read_verification_output",
+                                Command::ReadVerificationOutput { .. }
+                            )
                     );
                     if !valid {
                         json!({"isError":true,"content":[{"type":"text","text":"Tool and command do not match"}]})

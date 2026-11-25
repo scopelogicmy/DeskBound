@@ -141,6 +141,25 @@ impl Service {
             .map_err(|error| error.to_string())?
     }
 
+    pub(crate) fn task_scope(&self, token: &str) -> Result<Option<String>, String> {
+        if hash(token) == self.admin_hash {
+            return Ok(None);
+        }
+        let database = rusqlite::Connection::open(self.data_dir.join("deskbound.sqlite"))
+            .map_err(|error| error.to_string())?;
+        database
+            .busy_timeout(std::time::Duration::from_secs(5))
+            .map_err(|error| error.to_string())?;
+        database
+            .query_row(
+                "SELECT task_id FROM principals WHERE hash=?1",
+                [hash(token)],
+                |row| row.get::<_, String>(0),
+            )
+            .map(Some)
+            .map_err(|_| "Unauthorized".to_owned())
+    }
+
     pub(crate) fn continuation_context(
         &self,
         thread_id: &str,
@@ -200,10 +219,8 @@ impl Service {
                 | Command::ListVerifications { .. }
                 | Command::ReadVerificationOutput { .. }
         ) {
-            if hash(token) != self.admin_hash {
-                return Err("Verification requires desktop authorization".into());
-            }
-            return verification::execute(self, &request.command);
+            let scope = self.task_scope(token)?;
+            return verification::execute(self, &request.command, scope.as_deref());
         }
         if matches!(
             request.command,

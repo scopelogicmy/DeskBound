@@ -1,4 +1,5 @@
 use crate::Service;
+use deskbound_protocol::AgentRole;
 use deskbound_protocol::application::{
     CandidateRevision, Command, MAXIMUM_VERIFICATION_ARGUMENT_BYTES,
     MAXIMUM_VERIFICATION_ARGUMENTS, MAXIMUM_VERIFICATION_OUTPUT_PAGE_BYTES, Response, RunId,
@@ -75,23 +76,34 @@ fn owned_processes() -> &'static Mutex<HashMap<String, Arc<OwnedProcess>>> {
     OWNED.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-pub(crate) fn execute(service: &Service, command: &Command) -> Result<Response, String> {
+pub(crate) fn execute(
+    service: &Service,
+    command: &Command,
+    scope: Option<&str>,
+) -> Result<Response, String> {
     match command {
         Command::RunVerification {
             task_id,
             program,
             arguments,
-        } => run(service, task_id, program, arguments),
+        } => run(service, task_id, program, arguments, scope),
         Command::CancelVerification { verification_id } => {
-            cancel(&service.data_dir, verification_id)
+            cancel(&service.data_dir, verification_id, scope)
         }
-        Command::ListVerifications { task_id } => list(&service.data_dir, task_id),
+        Command::ListVerifications { task_id } => list(&service.data_dir, task_id, scope),
         Command::ReadVerificationOutput {
             verification_id,
             offset,
             limit,
-        } => read_output(&service.data_dir, verification_id, *offset, *limit),
+        } => read_output(&service.data_dir, verification_id, *offset, *limit, scope),
         _ => Err("Unsupported verification command".into()),
+    }
+}
+
+fn ensure_scope(scope: Option<&str>, task_id: &str) -> Result<(), String> {
+    match scope {
+        Some(scope) if scope != task_id => Err("Verification outside task scope".into()),
+        _ => Ok(()),
     }
 }
 
@@ -121,7 +133,9 @@ fn run(
     task_id: &str,
     program: &str,
     arguments: &[String],
+    scope: Option<&str>,
 ) -> Result<Response, String> {
+    ensure_scope(scope, task_id)?;
     validate_command(program, arguments)?;
     let snapshot = service.snapshot()?;
     let task = snapshot
@@ -129,6 +143,9 @@ fn run(
         .iter()
         .find(|task| task.id == task_id)
         .ok_or("Unknown task")?;
+    if scope.is_some() && task.configuration.role != AgentRole::Tester {
+        return Err("Only a tester task can run verification through its credential".into());
+    }
     let worktree = crate::workspaces::recorded_worktree(task)?.to_path_buf();
     let candidate = CandidateRevision::parse(crate::workspaces::git_head(&worktree)?)?;
     let verification_id = crate::new_id();
@@ -363,9 +380,10 @@ fn wait_for_exit(owned: &OwnedProcess) -> Option<std::process::ExitStatus> {
     }
 }
 
-fn cancel(data_dir: &Path, verification_id: &str) -> Result<Response, String> {
+fn cancel(data_dir: &Path, verification_id: &str, scope: Option<&str>) -> Result<Response, String> {
     let database = database(data_dir)?;
     let stored = read_stored(&database, verification_id)?.ok_or("Unknown verification")?;
+    ensure_scope(scope, &stored.task_id)?;
     if !matches!(
         decode_state(&stored.state, stored.exit_code)?,
         VerificationState::Running
@@ -466,7 +484,8 @@ fn process_identity(pid: u32) -> Option<String> {
     }
 }
 
-fn list(data_dir: &Path, task_id: &str) -> Result<Response, String> {
+fn list(data_dir: &Path, task_id: &str, scope: Option<&str>) -> Result<Response, String> {
+    ensure_scope(scope, task_id)?;
     let database = database(data_dir)?;
     let query = format!(
         "SELECT {VERIFICATION_COLUMNS} FROM verification_runs WHERE task_id=?1 ORDER BY created_sequence ASC"
@@ -489,12 +508,14 @@ fn read_output(
     verification_id: &str,
     offset: u64,
     limit: usize,
+    scope: Option<&str>,
 ) -> Result<Response, String> {
     if limit == 0 || limit > MAXIMUM_VERIFICATION_OUTPUT_PAGE_BYTES {
         return Err("Verification output page limit must be between 1 and 64 KiB".into());
     }
     let database = database(data_dir)?;
     let stored = read_stored(&database, verification_id)?.ok_or("Unknown verification")?;
+    ensure_scope(scope, &stored.task_id)?;
     let output_path = Path::new(&stored.output_path);
     let total_bytes = std::fs::metadata(output_path)
         .map_err(|_| "Verification output is unavailable")?
@@ -770,6 +791,7 @@ mod tests {
                     program: program.into(),
                     arguments,
                 },
+                None,
             )
         };
         assert!(run("", Vec::new()).is_err());
@@ -786,6 +808,7 @@ mod tests {
                     program: "sh".into(),
                     arguments: Vec::new(),
                 },
+                None,
             )
             .is_err()
         );
@@ -797,6 +820,7 @@ mod tests {
                     offset: 0,
                     limit: 16,
                 },
+                None,
             )
             .is_err()
         );
@@ -834,6 +858,7 @@ mod tests {
                     offset,
                     limit,
                 },
+                None,
             )
         };
         let Response::VerificationOutput {
