@@ -95,7 +95,7 @@ python3 scripts/measure_combined.py --launch \
   --seconds 60 --list-only --report artifacts/combined-list-only.json
 ```
 
-The runner pairs desktop and service RSS at each sample, sums each pair, and reports the sampled peak against the hard 200,000,000-byte combined gate. External provider/tool processes are reported separately; GPU residency is unattributed and never subtracted. A sampled peak is not proof that no inter-sample spike occurred. Short 10-second idle and list-only runs on the final release build measured 138,608,640 and 132,890,624 bytes; those are smoke measurements, not the final 30-minute soak or the full scenario matrix. The older desktop-only `measure_native.py` remains as historical evidence and is not the release gate.
+The runner pairs desktop and service RSS at each sample, sums each pair, and reports the sampled peak against the hard 200,000,000-byte combined gate. External provider/tool processes are reported separately; GPU residency is unattributed and never subtracted. A sampled peak is not proof that no inter-sample spike occurred. Short 10-second idle and list-only runs on the final release build measured 138,608,640 and 132,890,624 bytes. A 30-minute idle soak sampled 1,800 paired points over 1,799.01 seconds and peaked at 132,104,192 bytes; the peak occurred in the first five minutes and later samples settled to a 73,793,536-byte median. No sample gaps or external processes were observed. The full scenario matrix and graphical observation remain pending. The older desktop-only `measure_native.py` remains as historical evidence and is not the release gate.
 
 ## Probe the installed runtime
 
