@@ -60,19 +60,12 @@ pub(crate) fn inspector(
                     .filter(|task| task.state == TaskState::Queued)
                     .count();
                 ui.collapsing(format!("{name} {occupied}/3 · {queued} waiting"), |ui| {
-                    for task in tasks.iter().rev() {
-                        let label = format!("{} · {:?}", task.configuration.name, task.state);
-                        if ui
-                            .selectable_label(
-                                office.selected_task.as_deref() == Some(&task.id),
-                                label,
-                            )
-                            .clicked()
-                        {
-                            office.selected_task = Some(task.id.clone());
-                            office.messages.clear();
-                            office.tab = 0;
-                        }
+                    let roots: Vec<_> = tasks
+                        .iter()
+                        .filter(|task| task.spec.parent_task_id.is_none())
+                        .collect();
+                    for task in roots {
+                        task_tree(ui, &tasks, task, 0, &mut office);
                     }
                 });
             }
@@ -155,6 +148,50 @@ pub(crate) fn inspector(
             });
         }
     });
+}
+
+fn task_tree(
+    ui: &mut egui::Ui,
+    tasks: &[deskbound_protocol::application::TaskRecord],
+    task: &deskbound_protocol::application::TaskRecord,
+    depth: usize,
+    office: &mut Office,
+) {
+    let children: Vec<_> = tasks
+        .iter()
+        .filter(|child| child.spec.parent_task_id.as_deref() == Some(&task.id))
+        .collect();
+    let label = format!("{} · {:?}", task.configuration.name, task.state);
+    let selected = office.selected_task.as_deref() == Some(&task.id);
+    ui.horizontal(|ui| {
+        ui.add_space(depth as f32 * 12.0);
+        if !children.is_empty() {
+            ui.collapsing(label, |ui| {
+                select_task(ui, task, selected, office);
+                for child in children {
+                    task_tree(ui, tasks, child, depth + 1, office);
+                }
+            });
+        } else {
+            select_task(ui, task, selected, office);
+        }
+    });
+}
+
+fn select_task(
+    ui: &mut egui::Ui,
+    task: &deskbound_protocol::application::TaskRecord,
+    selected: bool,
+    office: &mut Office,
+) {
+    if ui
+        .selectable_label(selected, format!("{} · {:?}", task.spec.title, task.state))
+        .clicked()
+    {
+        office.selected_task = Some(task.id.clone());
+        office.messages.clear();
+        office.tab = 0;
+    }
 }
 
 fn thread(ui: &mut egui::Ui, office: &mut Office, network: &Network) {
