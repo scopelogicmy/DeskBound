@@ -663,3 +663,38 @@ fn invalid_continuations_are_rejected() -> Result<(), Failure> {
     assert_eq!(service.snapshot()?.conversations.len(), 2);
     Ok(())
 }
+
+#[test]
+fn messages_target_the_latest_run_and_are_visibly_queued() -> Result<(), Failure> {
+    let directory = Directory::new()?;
+    let service = Service::open(&directory.0, TOKEN.into())?;
+    let (first, _) = delegate(&service, "first-run", "Initial request")?;
+    finish(&service, "first-finish", &first.id, Some("a".repeat(40)))?;
+    let (second, _) = continue_thread(
+        &service,
+        "second-run",
+        &first.thread_id,
+        "Continue the work",
+        None,
+    )?;
+    dispatch(
+        &service,
+        "queued-message",
+        Command::SendMessage {
+            thread_id: first.thread_id.clone(),
+            text: "Use the narrow fixture".into(),
+        },
+    )?;
+    let (messages, _) = read_thread(&service, "queued-history", &first.thread_id, None, 100)?;
+    assert!(messages.iter().any(|message| {
+        message.task_id == second.id
+            && message.text == "Use the narrow fixture"
+            && matches!(message.kind, MessageKind::User)
+    }));
+    assert!(messages.iter().any(|message| {
+        message.task_id == second.id
+            && matches!(message.kind, MessageKind::System)
+            && message.text.contains("queued for the next run")
+    }));
+    Ok(())
+}

@@ -357,7 +357,8 @@ pub(crate) fn mutate(
             let task = snapshot
                 .tasks
                 .iter()
-                .find(|task| task.thread_id == thread_id)
+                .filter(|task| task.thread_id == thread_id)
+                .max_by_key(|task| task.created_sequence)
                 .cloned()
                 .ok_or("Unknown thread")?;
             add_message(
@@ -367,6 +368,19 @@ pub(crate) fn mutate(
                 &new_id(),
                 MessageKind::User,
                 &text,
+                false,
+            )?;
+            add_message(
+                database,
+                snapshot,
+                &task.id,
+                &new_id(),
+                MessageKind::System,
+                if task.state.is_terminal() {
+                    "Message recorded; start a continuation to use it."
+                } else {
+                    "Message queued for the next run; steering an active provider is not supported."
+                },
                 false,
             )?;
             Ok(Response::Accepted)
