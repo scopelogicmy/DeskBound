@@ -73,6 +73,10 @@ The primary agent owns migrations, desktop state/UI, transport composition, mani
 - Keep modules private, names explicit, functions focused, and outcomes typed. Do not add narrative comments, TODO comments, production `unwrap` or `expect`, or generic helper layers.
 - Colocate unit tests. Put cross-boundary tests in each crate's `tests` directory. Execute actual files, Git commands, processes, and sockets when those are the behavior under test.
 
+## Real-codebase priority
+
+Use [the real-codebase dogfooding plan](2026-11-25-real-codebase-dogfooding.md) for the next execution order: native lifecycle, candidate inspection/application, and conversation continuation first; complete team delivery follows. This changes sequencing, not the product requirements or release gates below.
+
 ## Assignment schedule
 
 Reuse the three worker slots across waves. Letters identify a slot in that wave, not a requirement to reuse a conversation.
