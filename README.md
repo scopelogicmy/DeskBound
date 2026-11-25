@@ -8,12 +8,22 @@ The budget is 200 MB for the desktop and service combined. Earlier measurements 
 
 ## Run the connected application
 
+Build the workspace, then launch the desktop directly:
+
 ```sh
 cargo build --release --workspace
+./target/release/deskbound-desktop
+```
+
+The desktop resolves its private application data outside the checkout, ensures a `0600` token, launches the sibling `deskbound-service`, waits for authenticated readiness, and publishes a private launch record. A second launch attaches to the same service instead of starting another. Closing with queued, running, or cancelling work offers Return to app, Continue in background, or Cancel and quit; attached services are never killed by the desktop.
+
+The scripted developer launcher remains available and explicitly attaches to a service it starts:
+
+```sh
 python3 scripts/run_desktop.py --simulate
 ```
 
-The launcher creates private application data and a token outside the checkout, starts the service, and connects the desktop. With `--simulate`, a scripted coding team works on a disposable project through actual MCP calls and service-managed worktrees. Threads receive real tool results and incremental model-like text. Closing the desktop currently stops the owned service; work still in progress requires reconciliation on restart. Active-work confirmation is pending.
+With `--simulate`, a scripted coding team works on a disposable project through actual MCP calls and service-managed worktrees. To attach the desktop to a manually managed service, pass `--service-url http://127.0.0.1:PORT` and set `DESKBOUND_TOKEN`.
 
 To run the connected simulation without opening the desktop:
 
@@ -30,7 +40,7 @@ For a manually managed headless connected simulation, start `deskbound-service` 
 
 The workspace pins Rust 1.87.0, Bevy 0.16.1, and bevy_egui 0.34.1. These pins establish the current experiment, not a promise to track an older framework release indefinitely.
 
-Use the team panel to select tasks and read individual histories. Configure saved profiles for simulated or Codex execution. The Codex adapter uses a private, task-scoped DeskBound MCP connection; native subagents are disabled so delegation goes through DeskBound's scheduler. Unsupported provider restrictions are rejected rather than silently ignored. The live connection smoke has verified an actual read_task callback; broader lifecycle coverage remains pending.
+Use the team panel to select tasks and read individual histories. The Changes tab inspects the recorded base-to-candidate Git diff, runs a trusted service-owned verification command in the candidate worktree, pages its output, and applies the exact candidate by fast-forward only after explicit confirmation; dirty, stale, or conflicting targets leave the repository untouched. The Continue tab lists every run in the conversation, shows the bounded continuation summary, and creates a new run on an explicit base with a fresh credential. Configure saved profiles for simulated or Codex execution. The Codex adapter uses a private, task-scoped DeskBound MCP connection and injects the bounded continuation context for continued runs; native subagents are disabled so delegation goes through DeskBound's scheduler. Unsupported provider restrictions are rejected rather than silently ignored. The live connection smoke has verified an actual read_task callback; the full native journey remains pending.
 
 ## Run a coding workload simulation
 
@@ -56,7 +66,7 @@ cargo test --workspace
 python3 scripts/check_boundaries.py
 ```
 
-The integration test checks real parallel tool overlap, isolation, a failed first patch, streamed message assembly, and the integrated test result. A separate unit test checks bounded Unicode transcript updates. These checks do not constitute the complete release acceptance suite.
+The connected acceptance journey drives a real service, repository, worktree, failing executable check, repair, checkpoint, inspection, verification, explicit fast-forward, second run, and reopen. Lifecycle tests use real service processes. Candidate inspection caps a single diff at 4 MiB and the application lock assumes the target repository stores `.git` as a directory. Native graphical Gate A and a bounded live-Codex repo journey remain unverified, so these checks do not constitute release acceptance.
 
 ## Measure native memory
 
