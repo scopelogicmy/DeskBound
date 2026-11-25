@@ -56,6 +56,7 @@ pub(crate) fn authorize(
             .iter()
             .find(|task| task.thread_id == *thread_id)
             .is_some_and(|task| task_visible(snapshot, scope, &task.id)),
+        Command::ReadMessageOutput { message_id, .. } => !message_id.is_empty(),
         _ => false,
     };
     if authorized {
@@ -85,15 +86,34 @@ pub(crate) fn query(
         }
         Command::ReadThread{thread_id,before,limit,search}=>{
             let limit=(*limit).clamp(1,100);
-            let mut statement=database.prepare("SELECT id,thread_id,task_id,sequence,kind,text,run_id FROM messages WHERE thread_id=?1 AND sequence<?2 AND instr(text,?3)>0 ORDER BY sequence DESC LIMIT ?4").map_err(|error|error.to_string())?;
-            let rows=statement.query_map(params![thread_id,before.unwrap_or(i64::MAX as u64),search,limit+1],|row|Ok((row.get::<_,String>(0)?,row.get::<_,String>(1)?,row.get::<_,String>(2)?,row.get::<_,u64>(3)?,row.get::<_,String>(4)?,row.get::<_,String>(5)?,row.get::<_,String>(6)?))).map_err(|error|error.to_string())?;
+            let mut statement=database.prepare("SELECT id,thread_id,task_id,sequence,kind,substr(CAST(text AS BLOB),1,8192),run_id,length(CAST(text AS BLOB)) FROM messages WHERE thread_id=?1 AND sequence<?2 AND instr(text,?3)>0 ORDER BY sequence DESC LIMIT ?4").map_err(|error|error.to_string())?;
+            let rows=statement.query_map(params![thread_id,before.unwrap_or(i64::MAX as u64),search,limit+1],|row|Ok((row.get::<_,String>(0)?,row.get::<_,String>(1)?,row.get::<_,String>(2)?,row.get::<_,u64>(3)?,row.get::<_,String>(4)?,row.get::<_,Vec<u8>>(5)?,row.get::<_,String>(6)?,row.get::<_,u64>(7)?))).map_err(|error|error.to_string())?;
             let mut messages=Vec::new();
             for row in rows {
-                let (id,thread_id,task_id,sequence,kind,text,run_id)=row.map_err(|error|error.to_string())?;
-                messages.push(ThreadMessage{id,run_id:RunId::parse(run_id)?,thread_id,task_id,sequence,kind:serde_json::from_str(&kind).map_err(|error|error.to_string())?,text});
+                let (id,thread_id,task_id,sequence,kind,mut preview,run_id,total_bytes)=row.map_err(|error|error.to_string())?;
+                let valid_bytes=std::str::from_utf8(&preview).map_or_else(|error|error.valid_up_to(), |_|preview.len());
+                preview.truncate(valid_bytes);
+                let preview=String::from_utf8(preview).map_err(|error|error.to_string())?;
+                let output=(total_bytes>preview.len() as u64).then_some(MessageOutputReference{total_bytes,next_offset:preview.len() as u64});
+                messages.push(ThreadMessage{id,run_id:RunId::parse(run_id)?,thread_id,task_id,sequence,kind:serde_json::from_str(&kind).map_err(|error|error.to_string())?,text:preview,output});
             }
             let has_more=messages.len()>limit;messages.truncate(limit);messages.reverse();
             Ok(Some(Response::Messages{messages,has_more}))
+        }
+        Command::ReadMessageOutput{message_id,offset,limit}=>{
+            if *limit==0 || *limit>64*1024 { return Err("Output page limit must be between 1 and 64 KiB".into()); }
+            let (task_id,run_id,total_bytes):(String,String,u64)=database.query_row("SELECT task_id,run_id,length(CAST(text AS BLOB)) FROM messages WHERE id=?1",[message_id],|row|Ok((row.get(0)?,row.get(1)?,row.get(2)?))).map_err(|_|"Unknown message output")?;
+            if scope.is_some_and(|scope| !task_visible(snapshot,scope,&task_id)) { return Err("Output outside task scope".into()); }
+            if *offset>total_bytes { return Err("Invalid output cursor".into()); }
+            let continuation:Option<i64>=database.query_row("SELECT unicode(substr(CAST(text AS BLOB),?2+1,1)) FROM messages WHERE id=?1",params![message_id,offset],|row|row.get(0)).map_err(|error|error.to_string())?;
+            if continuation.is_some_and(|byte|(128..192).contains(&byte)) { return Err("Invalid output cursor".into()); }
+            let raw:Vec<u8>=database.query_row("SELECT substr(CAST(text AS BLOB),?2+1,?3) FROM messages WHERE id=?1",params![message_id,offset,limit],|row|row.get(0)).map_err(|error|error.to_string())?;
+            let mut page_end=raw.len();
+            while page_end>0 && std::str::from_utf8(&raw[..page_end]).is_err() { page_end-=1; }
+            let text=std::str::from_utf8(&raw[..page_end]).map_err(|_|"Invalid output cursor")?.to_owned();
+            let next_value=offset.saturating_add(page_end as u64);
+            let next_offset=(next_value<total_bytes).then_some(next_value);
+            Ok(Some(Response::MessageOutput{message_id:message_id.clone(),run_id:RunId::parse(run_id)?,offset:*offset,next_offset,total_bytes,text}))
         }
         Command::ProviderCapabilities=>Ok(Some(Response::Capabilities{description:"Simulated: external real-tool workload with scoped MCP. Codex: app-server stdio adapter; native subagent interception and native rollback unsupported. Read-only roles use provider sandbox; worktrees do not isolate shell side effects. Global native skill discovery remains runtime-owned.".into()})),
         _=>Ok(None),
@@ -109,6 +129,21 @@ fn add_message(
     text: &str,
     append: bool,
 ) -> Result<(), String> {
+    if id.is_empty() || id.len() > 160 {
+        return Err("Invalid message ID".into());
+    }
+    if let MessageKind::Tool {
+        call_id, operation, ..
+    } = &kind
+    {
+        if call_id.is_empty()
+            || call_id.len() > 160
+            || operation.is_empty()
+            || operation.len() > 256
+        {
+            return Err("Invalid tool message labels".into());
+        }
+    }
     let task = snapshot
         .tasks
         .iter()

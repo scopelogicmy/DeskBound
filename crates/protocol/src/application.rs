@@ -162,6 +162,14 @@ pub struct ThreadMessage {
     pub sequence: u64,
     pub kind: MessageKind,
     pub text: String,
+    #[serde(default)]
+    pub output: Option<MessageOutputReference>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MessageOutputReference {
+    pub total_bytes: u64,
+    pub next_offset: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -201,6 +209,11 @@ pub enum Command {
         before: Option<u64>,
         limit: usize,
         search: String,
+    },
+    ReadMessageOutput {
+        message_id: String,
+        offset: u64,
+        limit: usize,
     },
     SendMessage {
         thread_id: String,
@@ -273,6 +286,14 @@ pub enum Response {
     Messages {
         messages: Vec<ThreadMessage>,
         has_more: bool,
+    },
+    MessageOutput {
+        message_id: String,
+        run_id: RunId,
+        offset: u64,
+        next_offset: Option<u64>,
+        total_bytes: u64,
+        text: String,
     },
     ApprovalCreated {
         approval: ApprovalRequest,
