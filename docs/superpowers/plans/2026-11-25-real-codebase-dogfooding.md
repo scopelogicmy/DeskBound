@@ -42,12 +42,12 @@ At most three workers run concurrently. Assign exclusive files in each brief. Ne
 
 Owner: primary. Modify `crates/protocol/src/application.rs`, `crates/service/src/persistence/migrations.rs`, module declarations, and the two existing execution/delivery plans as needed.
 
-- [ ] Define lifecycle outcomes: owned service versus attached service, active-work close decision, graceful shutdown completion, and startup failure. A private launch record identifies the service instance and authenticated endpoint; a PID alone never grants ownership.
-- [ ] Define paged candidate inspection with task/run, repository identity, base SHA, candidate SHA, changed-path status, binary-file notice, and bounded diff cursors. Requests use recorded worktree ownership rather than arbitrary client-supplied paths. Page limits are 64 KiB and 200 paths; oversized/binary content has an explicit retrieval or unavailable outcome.
-- [ ] Define an application request bound to candidate SHA, expected target branch and HEAD. Outcomes include applied revision, dirty target, stale target, conflict, and interrupted operation requiring reconciliation. Only the human/admin command path can request application.
-- [ ] Define persisted conversation, task, and run relationships. Continuation creates a new run and credential in the same conversation, freezes configuration, and uses an explicit base. It must not relabel historical messages or reuse the prior credential. Native resume is optional and advertised separately.
-- [ ] Specify a bounded continuation context: last 80 messages, at most 64 KiB total UTF-8 text, current user request, selected base, and authenticated retrieval links for older history. Display the truncation and whether this is a fresh native session. Large output stays behind existing paged references.
-- [ ] Publish migration and private worker APIs before assigning implementation. Update every affected caller together; do not preserve an unused duplicate API.
+- [x] Define lifecycle outcomes: owned service versus attached service, active-work close decision, graceful shutdown completion, and startup failure. A private launch record identifies the service instance and authenticated endpoint; a PID alone never grants ownership.
+- [x] Define paged candidate inspection with task/run, repository identity, base SHA, candidate SHA, changed-path status, binary-file notice, and bounded diff cursors. Requests use recorded worktree ownership rather than arbitrary client-supplied paths. Page limits are 64 KiB and 200 paths; oversized/binary content has an explicit retrieval or unavailable outcome.
+- [x] Define an application request bound to candidate SHA, expected target branch and HEAD. Outcomes include applied revision, dirty target, stale target, conflict, and interrupted operation requiring reconciliation. Only the human/admin command path can request application.
+- [x] Define persisted conversation, task, and run relationships. Continuation creates a new run and credential in the same conversation, freezes configuration, and uses an explicit base. It must not relabel historical messages or reuse the prior credential. Native resume is optional and advertised separately.
+- [x] Specify a bounded continuation context: last 80 messages, at most 64 KiB total UTF-8 text, current user request, selected base, and authenticated retrieval links for older history. Display the truncation and whether this is a fresh native session. Large output stays behind existing paged references.
+- [x] Publish migration and private worker APIs before assigning implementation. Update every affected caller together; do not preserve an unused duplicate API.
 
 Acceptance: protocol serialization, legacy migration, authorization, and stale-request cases have explicit tests and expected outcomes. Each worker inherits a buildable commit containing its contracts. The primary records exact type names/signatures in its implementation brief; workers do not invent competing contracts.
 
@@ -55,11 +55,11 @@ Acceptance: protocol serialization, legacy migration, authorization, and stale-r
 
 Owner: Luna A. Create `crates/desktop/src/lifecycle.rs` and `crates/desktop/tests/lifecycle.rs`; modify `crates/service/src/main.rs` and new `crates/service/src/lifecycle.rs` under explicit transferred ownership. Primary wires `crates/desktop/src/main.rs`, shared service transport, and dependencies.
 
-- [ ] Resolve platform application-data directories outside the repository and installation; keep private credentials there. Launch a bundled/sibling service binary when no matching instance exists. An explicit developer attach mode remains available.
-- [ ] Publish a private launch record only after authenticated readiness. Verify instance identity before attaching; simultaneous launches converge on the service's instance lock. Report missing executable, incompatible service, occupied endpoint, and readiness timeout distinctly.
-- [ ] Intercept window close while tasks are queued/running/cancelling. Offer Return to app, Continue in background, and Cancel and quit only where implemented. Never silently terminate active work.
-- [ ] For cancel-and-quit, await terminal task states and owned process cleanup before stopping the owned service. For background, retain the service and persisted connection record; reopening attaches without duplicating providers. Closing an attached desktop does not kill an independently managed service.
-- [ ] Test actual startup, repeated launch, stale record, service crash, background reopen, and cancellation of a controlled long-running child. Bound waits and check PID identity after possible reparenting.
+- [x] Resolve platform application-data directories outside the repository and installation; keep private credentials there. Launch a bundled/sibling service binary when no matching instance exists. An explicit developer attach mode remains available.
+- [x] Publish a private launch record only after authenticated readiness. Verify instance identity before attaching; simultaneous launches converge on the service's instance lock. Report missing executable, incompatible service, occupied endpoint, and readiness timeout distinctly.
+- [x] Intercept window close while tasks are queued/running/cancelling. Offer Return to app, Continue in background, and Cancel and quit only where implemented. Never silently terminate active work.
+- [x] For cancel-and-quit, await terminal task states and owned process cleanup before stopping the owned service. For background, retain the service and persisted connection record; reopening attaches without duplicating providers. Closing an attached desktop does not kill an independently managed service.
+- [x] Test actual startup, repeated launch, stale record, service crash, background reopen, and cancellation of a controlled long-running child. Bound waits and check PID identity after possible reparenting.
 
 Run `cargo test -p deskbound-desktop --test lifecycle`, service lifecycle tests, and affected Clippy. Expected: one intended service, preserved history, no surviving owned cancelled child, and no unrelated process killed. Commit `feat(lifecycle): own native service startup and active-work close`.
 
@@ -67,12 +67,12 @@ Run `cargo test -p deskbound-desktop --test lifecycle`, service lifecycle tests,
 
 Owner: Luna B. Modify `crates/service/src/workspaces.rs`; create `crates/service/src/workspaces/inspection.rs`, `crates/service/src/workspaces/application.rs`, and `crates/service/tests/repository_changes.rs`. Primary owns RPC authorization, database requests, outbox integration, and desktop `crates/desktop/src/ui/changes.rs`.
 
-- [ ] Inspect the recorded base-to-candidate Git diff, including renames, deletions, untracked checkpointed files, and binary notices. Bound reads and record exact SHAs; label task output that has not checkpointed as incomplete.
+- [x] Inspect the recorded base-to-candidate Git diff, including renames, deletions, untracked checkpointed files, and binary notices. Bound reads and record exact SHAs; label task output that has not checkpointed as incomplete.
 - [ ] Display repository, base, worktree, candidate, actual changed files, and bounded diff in the desktop. Expose the worktree location for external inspection without invoking a shell command built from UI text.
 - [ ] Let the user run an explicit verification command in the candidate worktree. Persist command arguments, cwd, exit status, task/run, candidate SHA, and paged output through a trusted service-owned runner. Cancellation stops and reaps the runner. A successful arbitrary command proves only that command's outcome.
-- [ ] Apply only after an explicit user action. First version supports a clean target checkout whose HEAD equals the candidate base and fast-forwards it to the candidate. If target HEAD changed, return a conflict outcome and retain the candidate for manual integration; never auto-reset, auto-stash, or silently cherry-pick.
-- [ ] Serialize application per target repository and bind intent to expected branch/HEAD/candidate. Recheck immediately before the Git operation, verify the resulting HEAD afterward, and reconcile a crash before acknowledging success. Do not promise isolation from unrelated external Git processes.
-- [ ] Use real disposable Git repositories to prove successful fast-forward, dirty/untracked target rejection, stale branch/HEAD rejection, binary/Unicode/space-containing paths, conflicting changes, and restart after committed intent. Verify original branch remains unchanged before user action.
+- [x] Apply only after an explicit user action. First version supports a clean target checkout whose HEAD equals the candidate base and fast-forwards it to the candidate. If target HEAD changed, return a conflict outcome and retain the candidate for manual integration; never auto-reset, auto-stash, or silently cherry-pick.
+- [x] Serialize application per target repository and bind intent to expected branch/HEAD/candidate. Recheck immediately before the Git operation, verify the resulting HEAD afterward, and reconcile a crash before acknowledging success. Do not promise isolation from unrelated external Git processes.
+- [x] Use real disposable Git repositories to prove successful fast-forward, dirty/untracked target rejection, stale branch/HEAD rejection, binary/Unicode/space-containing paths, conflicting changes, and restart after committed intent. Verify original branch remains unchanged before user action.
 
 Run `cargo test -p deskbound-service --test repository_changes`, service Clippy, and the boundary script. Commit `feat(workspaces): inspect and explicitly apply candidate changes`.
 
@@ -80,12 +80,24 @@ Run `cargo test -p deskbound-service --test repository_changes`, service Clippy,
 
 Owner: Luna C. Create `crates/service/src/conversations.rs` and `crates/service/tests/conversations.rs`; implement the agreed database operations in a separately assigned `crates/service/src/persistence/conversations.rs`. Primary owns migration and shared worker wiring.
 
-- [ ] Migrate existing task/thread/run records without changing their IDs, source hashes, messages, or receipt attribution. Preserve all historical run configurations.
-- [ ] Continue a terminal conversation by creating a new run, scoped credential, configuration capture, and owned worktree at the chosen candidate. Return a conflict when another run is active; never restart an uncertain old run automatically.
-- [ ] Construct the bounded context from Stage 0, explicitly identify a fresh native session, and retain access to complete recorded history. Sending a message to an active provider must either use a verified steering capability or visibly queue it for a later run.
-- [ ] Test two successive runs with different configuration revisions, old/new credential scope, restart, concurrent continuation rejection, and transcript paging across runs. Run attribution must remain stable.
+- [x] Migrate existing task/thread/run records without changing their IDs, source hashes, messages, or receipt attribution. Preserve all historical run configurations.
+- [x] Continue a terminal conversation by creating a new run, scoped credential, configuration capture, and owned worktree at the chosen candidate. Return a conflict when another run is active; never restart an uncertain old run automatically.
+- [x] Construct the bounded context from Stage 0, explicitly identify a fresh native session, and retain access to complete recorded history. Sending a message to an active provider must either use a verified steering capability or visibly queue it for a later run.
+- [x] Test two successive runs with different configuration revisions, old/new credential scope, restart, concurrent continuation rejection, and transcript paging across runs. Run attribution must remain stable.
 
 Run `cargo test -p deskbound-service --test conversations` and service Clippy. Commit `feat(history): persist continuing conversations across runs`.
+
+## Stage 1 integration evidence
+
+Integrated on `main`: contracts `522e704`, boundaries `e9c9380`, conversations `fa3b1b1`, lifecycle `8991271` + cleanup `d6373dd`, repository changes `e77af71`.
+
+- Contracts and v2 migration: `cargo test -p deskbound-protocol -p deskbound-service --test persistence_contracts` passed; `application_intents` exists at schema version 2.
+- Lifecycle: `cargo test -p deskbound-desktop --test lifecycle` passed 20 real-process scenarios; service all-target Clippy passed.
+- Repository inspection/application: `cargo test -p deskbound-service --test repository_changes` passed 2 RPC-level tests; 14 colocated workspace tests passed; service Clippy passed.
+- Conversations: `cargo test -p deskbound-service --test conversations` passed 6 tests, including restart, credential expiry, concurrent rejection, and bounded 80-message/64 KiB context.
+- Full workspace tests, formatting, all-target Clippy, and `python3 scripts/check_boundaries.py` passed after integration.
+
+Known limits carried forward: the service-owned verification runner is not implemented; the desktop still needs lifecycle/candidate/conversation wiring; the provider launch does not yet inject the bounded continuation context; diff inspection caps raw output at 4 MiB; the application lock assumes the target `.git` is a directory; native graphical Gate A remains pending.
 
 ## Stage 2: Wire and prove Gate A
 
