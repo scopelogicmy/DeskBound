@@ -21,3 +21,7 @@ The references provide product and component organization cues, not contracts fo
 ## Verification boundary
 
 This is a source-level design record. It does not claim that the UI was driven by a person, that selection/IME/accessibility behavior has been tested, or that public reference behavior establishes real-provider compatibility.
+
+## Enlarged composer correction
+
+The initial fixed transcript reserve and the first default-height bottom panel both clipped Send at 125%. The composer now reserves a metric-based exact panel height before rendering conversation tools. Its main surface contains the reply textarea and one action row. Record-only notes and technical run context move into a scrollable More menu. This keeps optional content from changing the reply panel height. Native verification is required; compilation alone does not prove this arrangement fits.
