@@ -32,6 +32,7 @@ pub(crate) struct Worker {
 pub(crate) struct IdleResident {
     id: String,
     name: String,
+    role: AgentRole,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -259,19 +260,24 @@ fn synchronize_idle_residents(
         .filter(|task| !task.state.is_terminal())
         .map(|task| task.spec.agent_id.as_str())
         .collect();
-    let configured_agents: HashSet<_> = agents.iter().map(|agent| agent.id.as_str()).collect();
     for (entity, resident) in residents {
         if active_agents.contains(resident.id.as_str())
-            || !configured_agents.contains(resident.id.as_str())
+            || !agents.iter().any(|agent| {
+                agent.id == resident.id
+                    && agent.name == resident.name
+                    && agent.role == resident.role
+            })
         {
             commands.entity(entity).despawn();
         }
     }
     for (role, agent) in agents.iter().enumerate() {
         if active_agents.contains(agent.id.as_str())
-            || residents
-                .iter()
-                .any(|(_, resident)| resident.id == agent.id)
+            || residents.iter().any(|(_, resident)| {
+                resident.id == agent.id
+                    && resident.name == agent.name
+                    && resident.role == agent.role
+            })
         {
             continue;
         }
@@ -290,6 +296,7 @@ fn synchronize_idle_residents(
                 IdleResident {
                     id: agent.id.clone(),
                     name: agent.name.clone(),
+                    role: agent.role,
                 },
             ))
             .with_children(|parent| {
@@ -510,8 +517,12 @@ pub(crate) fn select_worker(
                     150.,
                 );
                 let size = label.size() + egui::vec2(16., 12.);
-                let card =
-                    egui::Rect::from_min_size(egui::pos2(point.x - size.x / 2., point.y), size);
+                let available = context.available_rect().shrink(8.);
+                let left = (point.x - size.x / 2.).clamp(
+                    available.left(),
+                    (available.right() - size.x).max(available.left()),
+                );
+                let card = egui::Rect::from_min_size(egui::pos2(left, point.y), size);
                 painter.rect_filled(
                     card,
                     6.,
@@ -675,6 +686,31 @@ mod tests {
         app.world_mut().resource_mut::<ResidentFixture>().list_only = true;
         app.update();
         assert!(residents(&mut app).is_empty());
+    }
+
+    #[test]
+    fn idle_resident_tracks_profile_name_and_role_changes() {
+        let mut app = resident_app(vec![agent("agent", "Old name")]);
+        app.update();
+        {
+            let mut fixture = app.world_mut().resource_mut::<ResidentFixture>();
+            fixture.agents[0].name = "New name".into();
+            fixture.agents[0].role = AgentRole::Reviewer;
+        }
+        app.update();
+        assert_eq!(
+            residents(&mut app),
+            vec![("agent".into(), "New name".into())]
+        );
+        let mut query = app.world_mut().query::<(&IdleResident, &Transform)>();
+        let (_, transform) = query
+            .iter(app.world())
+            .next()
+            .unwrap_or_else(|| panic!("resident missing"));
+        assert_eq!(
+            transform.translation.y,
+            position(role_index(AgentRole::Reviewer), 0).y - 55.
+        );
     }
 
     fn task(id: &str, sequence: u64, state: TaskState) -> TaskRecord {
