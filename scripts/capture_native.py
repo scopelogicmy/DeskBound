@@ -18,8 +18,9 @@ let records = windows.compactMap { window -> [String:Int]? in
           let bounds = window[kCGWindowBounds as String] as? [String:Any],
           let width = bounds["Width"] as? Double,
           let height = bounds["Height"] as? Double,
-          width >= 640, height >= 480 else { return nil }
-    return ["pid":pid, "id":id, "area":Int(width * height)]
+          width >= 300, height >= 200 else { return nil }
+    let main = (window[kCGWindowName as String] as? String) == "DeskBound" ? 1 : 0
+    return ["pid":pid, "id":id, "area":Int(width * height), "main":main]
 }
 let data = try JSONSerialization.data(withJSONObject: records)
 print(String(data: data, encoding: .utf8) ?? "[]")
@@ -45,7 +46,7 @@ def main():
         time.sleep(.25)
     if not windows:
         raise RuntimeError(f"No application-sized native window found for process {args.pid}")
-    window = max(windows, key=lambda window: window["area"])
+    window = max(windows, key=lambda window: (window["main"], window["area"]))
     args.output.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(["/usr/sbin/screencapture", "-x", "-l", str(window["id"]), str(args.output)], check=True, timeout=15)
     if not args.output.is_file() or args.output.stat().st_size == 0:

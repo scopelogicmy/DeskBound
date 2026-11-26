@@ -106,18 +106,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             focused_mode: UpdateMode::reactive_low_power(Duration::from_millis(33)),
             unfocused_mode: UpdateMode::reactive_low_power(Duration::from_millis(250)),
         })
-        .add_plugins(
-            DefaultPlugins.set(WindowPlugin {
-                primary_window: Some(Window {
-                    title: "DeskBound".into(),
-                    resolution: bevy::window::WindowResolution::new(width, height)
-                        .with_scale_factor_override(1.),
-                    ..default()
-                }),
-                close_when_requested: false,
+        .add_plugins(DefaultPlugins.set(WindowPlugin {
+            primary_window: Some(Window {
+                title: "DeskBound".into(),
+                resolution: bevy::window::WindowResolution::new(width, height),
                 ..default()
             }),
-        )
+            close_when_requested: false,
+            ..default()
+        }))
         .add_plugins(EguiPlugin {
             enable_multipass_for_primary_context: false,
         })
