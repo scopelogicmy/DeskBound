@@ -7,7 +7,6 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::mpsc::{self, SyncSender, TrySendError};
-use std::time::{Duration, Instant};
 
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -75,12 +74,14 @@ pub(crate) struct WorkspacePersistence {
     sender: Option<SyncSender<SavedWorkspace>>,
     errors: Mutex<mpsc::Receiver<String>>,
     saved: SavedWorkspace,
-    last_save: Instant,
+    latest: SavedWorkspace,
+    worker: Option<std::thread::JoinHandle<()>>,
 }
 
 impl WorkspacePersistence {
     pub(crate) fn start(path: Option<PathBuf>, office: &mut Office) -> Self {
         let (error_sender, errors) = mpsc::sync_channel(1);
+        let mut worker = None;
         let sender = path.map(|path| {
             match fs::read(&path) {
                 Ok(bytes) => match serde_json::from_slice::<SavedWorkspace>(&bytes) {
@@ -93,7 +94,7 @@ impl WorkspacePersistence {
                 Err(error) => office.error = format!("Saved workspace could not be read: {error}"),
             }
             let (sender, receiver) = mpsc::sync_channel::<SavedWorkspace>(1);
-            std::thread::spawn(move || {
+            worker = Some(std::thread::spawn(move || {
                 while let Ok(mut saved) = receiver.recv() {
                     while let Ok(newer) = receiver.try_recv() {
                         saved = newer;
@@ -103,14 +104,27 @@ impl WorkspacePersistence {
                             error_sender.try_send(format!("Workspace could not be saved: {error}"));
                     }
                 }
-            });
+            }));
             sender
         });
         Self {
             sender,
             errors: Mutex::new(errors),
             saved: SavedWorkspace::capture(office),
-            last_save: Instant::now(),
+            latest: SavedWorkspace::capture(office),
+            worker,
+        }
+    }
+}
+
+impl Drop for WorkspacePersistence {
+    fn drop(&mut self) {
+        if let Some(sender) = self.sender.take() {
+            let _ = sender.send(self.latest.clone());
+            drop(sender);
+        }
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
         }
     }
 }
@@ -153,11 +167,8 @@ pub(crate) fn persist_workspace(
             office.error = error;
         }
     }
-    if persistence.last_save.elapsed() < Duration::from_millis(500) {
-        return;
-    }
-    persistence.last_save = Instant::now();
     let saved = SavedWorkspace::capture(&office);
+    persistence.latest = saved.clone();
     if saved == persistence.saved {
         return;
     }

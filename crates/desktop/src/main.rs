@@ -59,6 +59,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         None
     };
     let persistence = preferences::WorkspacePersistence::start(preferences_path, &mut office);
+    if let Some(task) = value("--select-task") {
+        office.selected_task = Some(task.clone());
+    }
+    if args.iter().any(|arg| arg == "--work") {
+        office.workspace_view = state::WorkspaceView::Work;
+    }
+    if args.iter().any(|arg| arg == "--new-task") {
+        office.task_composer_open = true;
+    }
     let width = value("--window-width")
         .map(|value| value.parse::<f32>())
         .transpose()?
@@ -217,6 +226,9 @@ fn receive_updates(
                 }
             }
             Ok(Response::TaskCreated { task, .. }) => {
+                if office.task_submission_pending {
+                    office.task_title.clear();
+                }
                 office.task_submission_pending = false;
                 office.task_composer_open = false;
                 office.remember_project(task.spec.project_path.clone());
@@ -234,6 +246,9 @@ fn receive_updates(
                 office.status = "Task queued".into();
             }
             Ok(Response::DeliveryStarted { delivery, task, .. }) => {
+                if office.task_submission_pending {
+                    office.task_title.clear();
+                }
                 office.task_submission_pending = false;
                 office.task_composer_open = false;
                 office.remember_project(task.spec.project_path.clone());

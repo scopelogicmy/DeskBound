@@ -31,6 +31,12 @@ pub(super) fn show(context: &egui::Context, office: &mut Office, network: &Netwo
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.checkbox(&mut office.reduced_motion, "Reduced motion");
+                    if office.selected_task.is_some()
+                        && office.workspace_view == WorkspaceView::Office
+                        && ui.button("Task details").clicked()
+                    {
+                        office.task_details_open = true;
+                    }
                     ui.selectable_value(&mut office.workspace_view, WorkspaceView::Work, "Work");
                     ui.selectable_value(
                         &mut office.workspace_view,
@@ -119,21 +125,16 @@ pub(super) fn show(context: &egui::Context, office: &mut Office, network: &Netwo
 
     if office.selected_task.is_some() {
         match office.workspace_view {
-            WorkspaceView::Work | WorkspaceView::Office
-                if context.screen_rect().width() < 1400.
-                    || office.workspace_view == WorkspaceView::Work =>
-            {
+            WorkspaceView::Work => {
                 egui::CentralPanel::default()
                     .frame(
                         egui::Frame::new()
                             .fill(super::super::theme::CANVAS)
-                            .inner_margin(egui::Margin::same(18)),
+                            .inner_margin(18),
                     )
-                    .show(context, |ui| {
-                        task_detail(ui, office, network);
-                    });
+                    .show(context, |ui| task_detail(ui, office, network));
             }
-            _ => {
+            WorkspaceView::Office if context.screen_rect().width() >= 1400. => {
                 egui::SidePanel::right("task_inspector")
                     .default_width(390.)
                     .width_range(330. ..=620.)
@@ -141,8 +142,19 @@ pub(super) fn show(context: &egui::Context, office: &mut Office, network: &Netwo
                     .frame(super::super::theme::panel_frame())
                     .show(context, |ui| task_detail(ui, office, network));
             }
+            WorkspaceView::Office => {
+                let mut open = office.task_details_open;
+                egui::Window::new("Task details")
+                    .open(&mut open)
+                    .default_width(420.)
+                    .resizable(true)
+                    .vscroll(true)
+                    .show(context, |ui| task_detail(ui, office, network));
+                office.task_details_open = open;
+            }
         }
     }
+
     if office.task_composer_open {
         task_composer(context, office, network);
     }
@@ -157,14 +169,9 @@ fn task_detail(ui: &mut egui::Ui, office: &mut Office, network: &Network) {
         ui.label("Choose a task from the list to inspect its work.");
         return;
     };
-    ui.horizontal(|ui| {
-        ui.heading(&task.spec.title);
-        super::super::theme::status(
-            ui,
-            &format!("{:?}", task.state),
-            super::super::theme::ACCENT,
-        );
-    });
+    ui.heading(task.spec.title.lines().next().unwrap_or("Task"))
+        .on_hover_text(&task.spec.title);
+    super::super::theme::status(ui, &state_label(&task.state), super::super::theme::ACCENT);
     ui.horizontal(|ui| {
         ui.selectable_value(&mut office.tab, 5, "Overview");
         ui.selectable_value(&mut office.tab, 0, "Conversation");
@@ -210,8 +217,10 @@ fn task_row(
             ui.selectable_label(
                 selected,
                 format!(
-                    "{}\n{} · {:?}",
-                    task.spec.title, task.configuration.name, task.state
+                    "{}\n{} · {}",
+                    task.spec.title.lines().next().unwrap_or("Task"),
+                    task.configuration.name,
+                    state_label(&task.state)
                 ),
             )
         })
@@ -219,6 +228,7 @@ fn task_row(
     if response.clicked() {
         office.output_viewer.close();
         office.selected_task = Some(task.id.clone());
+        office.task_details_open = true;
         office.messages.clear();
         office.tab = 5;
     }
@@ -305,4 +315,17 @@ fn project_name(path: &str) -> &str {
         .next()
         .filter(|name| !name.is_empty())
         .unwrap_or("Choose a project")
+}
+
+fn state_label(state: &TaskState) -> String {
+    match state {
+        TaskState::Queued => "Queued".into(),
+        TaskState::Running { .. } => "Working".into(),
+        TaskState::AwaitingApproval { .. } => "Needs your approval".into(),
+        TaskState::Cancelling { .. } => "Stopping work".into(),
+        TaskState::Completed => "Completed".into(),
+        TaskState::Failed { reason } => format!("Failed: {reason}"),
+        TaskState::Cancelled => "Cancelled".into(),
+        TaskState::Interrupted => "Interrupted · recovery available".into(),
+    }
 }
