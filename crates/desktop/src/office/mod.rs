@@ -113,12 +113,12 @@ pub(crate) fn setup(mut commands: Commands, office: Res<Office>) {
     ));
     for (role, rug_color) in RUGS.into_iter().enumerate() {
         commands.spawn((
-            Sprite::from_color(Color::srgb(0.28, 0.23, 0.19), Vec2::new(424., 222.)),
-            Transform::from_translation(position(role, 1) + Vec3::new(0., 4., -4.)),
+            Sprite::from_color(Color::srgb(0.28, 0.23, 0.19), Vec2::new(424., 246.)),
+            Transform::from_translation(position(role, 1) + Vec3::new(0., -8., -4.)),
         ));
         commands.spawn((
-            Sprite::from_color(rug_color, Vec2::new(414., 212.)),
-            Transform::from_translation(position(role, 1) + Vec3::new(0., 8., -3.)),
+            Sprite::from_color(rug_color, Vec2::new(414., 236.)),
+            Transform::from_translation(position(role, 1) + Vec3::new(0., -4., -3.)),
         ));
         for desk in 0..3 {
             let home = position(role, desk);
