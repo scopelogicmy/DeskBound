@@ -21,7 +21,7 @@ pub(crate) fn thread(ui: &mut egui::Ui, office: &mut Office, network: &Network) 
         .resizable(false)
         .exact_height(
             ui.text_style_height(&egui::TextStyle::Body) * 2.
-                + 20.
+                + 40.
                 + super::theme::CONTROL_HEIGHT
                 + ui.spacing().item_spacing.y * 4.,
         )
@@ -190,7 +190,9 @@ fn message_entry(
                 .corner_radius(18)
                 .show(ui, |ui| {
                     ui.set_max_width(width);
-                    ui.add(egui::Label::new(&message.text).selectable(true).wrap());
+                    ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+                        ui.add(egui::Label::new(&message.text).selectable(true).wrap());
+                    });
                     output_link(ui, message, selected_output);
                 });
         });
@@ -202,9 +204,47 @@ fn message_entry(
                 .small()
                 .color(super::theme::MUTED),
         );
-        ui.add(egui::Label::new(&message.text).selectable(true).wrap());
+        assistant_prose(ui, &message.text);
         output_link(ui, message, selected_output);
         ui.add_space(16.);
+    }
+}
+
+fn assistant_prose(ui: &mut egui::Ui, text: &str) {
+    let mut code_block = false;
+    for line in text.lines() {
+        if line.starts_with("```") {
+            code_block = !code_block;
+            ui.add_space(8.);
+            continue;
+        }
+        if line.is_empty() {
+            ui.add_space(8.);
+            continue;
+        }
+        if code_block {
+            ui.add(
+                egui::Label::new(egui::RichText::new(line).monospace())
+                    .selectable(true)
+                    .wrap(),
+            );
+            continue;
+        }
+        let line = line
+            .strip_prefix("- ")
+            .map_or_else(|| line.to_owned(), |item| format!("•  {item}"));
+        let mut job = egui::text::LayoutJob::default();
+        for (index, part) in line.split("**").enumerate() {
+            let text = egui::RichText::new(part);
+            let text = if index % 2 == 1 { text.strong() } else { text };
+            text.append_to(
+                &mut job,
+                ui.style(),
+                egui::FontSelection::Default,
+                egui::Align::Min,
+            );
+        }
+        ui.add(egui::Label::new(job).selectable(true).wrap());
     }
 }
 

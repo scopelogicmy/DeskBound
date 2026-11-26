@@ -281,26 +281,34 @@ fn task_row(
     };
     let response = ui
         .push_id(&task.id, |ui| {
-            ui.scope(|ui| {
-                ui.spacing_mut().item_spacing.y = 2.;
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(task.spec.title.lines().next().unwrap_or("Task"))
-                            .strong(),
-                    )
-                    .truncate(),
-                );
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(owner_and_status)
-                            .small()
-                            .color(super::super::theme::MUTED),
-                    )
-                    .truncate(),
-                );
-            })
-            .response
-            .interact(egui::Sense::click())
+            egui::Frame::new()
+                .fill(if selected {
+                    super::super::theme::CANVAS
+                } else {
+                    egui::Color32::TRANSPARENT
+                })
+                .inner_margin(egui::Margin::symmetric(12, 10))
+                .corner_radius(8)
+                .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 4.;
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(task.spec.title.lines().next().unwrap_or("Task"))
+                                .strong(),
+                        )
+                        .truncate(),
+                    );
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(owner_and_status)
+                                .small()
+                                .color(super::super::theme::MUTED),
+                        )
+                        .truncate(),
+                    );
+                })
+                .response
+                .interact(egui::Sense::click())
         })
         .inner
         .on_hover_text(&task.spec.title);
