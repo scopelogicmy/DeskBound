@@ -9,9 +9,19 @@ use deskbound_protocol::application::*;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum WorkspaceView {
+    #[default]
+    Office,
+    Work,
+}
+
 #[derive(Resource)]
 pub(crate) struct Office {
     pub(crate) snapshot: Snapshot,
+    pub(crate) workspace_view: WorkspaceView,
+    pub(crate) task_composer_open: bool,
+    pub(crate) agent_configuration_open: bool,
     pub(crate) selected_task: Option<String>,
     pub(crate) selected_agent: String,
     pub(crate) reduced_motion: bool,
@@ -65,6 +75,9 @@ impl Office {
     ) -> Self {
         Self {
             snapshot: Snapshot::default(),
+            workspace_view: WorkspaceView::Office,
+            task_composer_open: false,
+            agent_configuration_open: false,
             selected_task: None,
             selected_agent: "builder".into(),
             reduced_motion,
