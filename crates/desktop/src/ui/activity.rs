@@ -28,13 +28,6 @@ pub(crate) fn thread(ui: &mut egui::Ui, office: &mut Office, network: &Network) 
         .show_inside(ui, |ui| {
             super::conversation::reply_composer(ui, office, network, &task);
         });
-    ui.horizontal_wrapped(|ui| {
-        ui.label(egui::RichText::new(&task.configuration.name).strong());
-        ui.label("Conversation");
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            cancellation_controls(ui, office, network, &task);
-        });
-    });
     if matches!(task.state, TaskState::Queued) {
         if let Some(position) = queue_position(office, &task) {
             ui.label(format!("Waiting in queue · position {position}"));
@@ -60,6 +53,9 @@ pub(crate) fn thread(ui: &mut egui::Ui, office: &mut Office, network: &Network) 
             }
         });
         ui.checkbox(&mut office.follow_live, "Follow live");
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            cancellation_controls(ui, office, network, &task);
+        });
         if !office.follow_live && ui.button("Jump to latest").clicked() {
             office.follow_live = true;
         }

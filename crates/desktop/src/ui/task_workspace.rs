@@ -46,6 +46,13 @@ pub(super) fn show(context: &egui::Context, office: &mut Office, network: &Netwo
                                 .show_value(false),
                         );
                         ui.checkbox(&mut office.reduced_motion, "Reduce motion");
+                        ui.separator();
+                        ui.label("Service connection");
+                        ui.add(
+                            egui::Label::new(&office.service_url)
+                                .selectable(true)
+                                .wrap(),
+                        );
                     });
                     if office.selected_task.is_some()
                         && office.workspace_view == WorkspaceView::Office
@@ -78,9 +85,6 @@ pub(super) fn show(context: &egui::Context, office: &mut Office, network: &Netwo
             if !office.status.is_empty() {
                 ui.label(&office.status);
             }
-            ui.collapsing("Connection details", |ui| {
-                ui.label(&office.service_url);
-            });
         });
 
     egui::SidePanel::left("task_workspace")
@@ -203,7 +207,11 @@ fn task_detail(ui: &mut egui::Ui, office: &mut Office, network: &Network) {
     };
     ui.heading(task.spec.title.lines().next().unwrap_or("Task"))
         .on_hover_text(&task.spec.title);
-    super::super::theme::status(ui, &state_label(&task.state), super::super::theme::ACCENT);
+    ui.label(
+        egui::RichText::new(state_label(&task.state))
+            .small()
+            .color(super::super::theme::MUTED),
+    );
     if !office.connected {
         ui.colored_label(
             super::super::theme::DANGER,
