@@ -9,6 +9,16 @@ use std::collections::HashSet;
 use std::time::Duration;
 
 const TERMINAL_RETENTION: Duration = Duration::from_secs(2);
+const FLOOR: Color = Color::srgb(0.88, 0.83, 0.72);
+const WALL: Color = Color::srgb(0.76, 0.68, 0.56);
+const WOOD: Color = Color::srgb(0.48, 0.31, 0.20);
+const WOOD_LIGHT: Color = Color::srgb(0.68, 0.48, 0.31);
+const RUGS: [Color; 4] = [
+    Color::srgb(0.68, 0.72, 0.59),
+    Color::srgb(0.76, 0.57, 0.43),
+    Color::srgb(0.53, 0.62, 0.65),
+    Color::srgb(0.72, 0.66, 0.52),
+];
 
 #[derive(Component)]
 pub(crate) struct Worker {
@@ -73,22 +83,71 @@ pub(crate) fn setup(mut commands: Commands, office: Res<Office>) {
     if office.list_only {
         return;
     }
-    for role in 0..4 {
+    commands.spawn((
+        Sprite::from_color(FLOOR, Vec2::new(1100., 760.)),
+        Transform::from_xyz(-90., 10., -10.),
+    ));
+    commands.spawn((
+        Sprite::from_color(WALL, Vec2::new(1100., 24.)),
+        Transform::from_xyz(-90., 390., -9.),
+    ));
+    commands.spawn((
+        Sprite::from_color(Color::srgb(0.57, 0.43, 0.31), Vec2::new(1100., 8.)),
+        Transform::from_xyz(-90., 376., -8.),
+    ));
+    for (role, rug_color) in RUGS.into_iter().enumerate() {
         commands.spawn((
-            Sprite::from_color(Color::srgb(0.75, 0.78, 0.66), Vec2::new(320., 210.)),
-            Transform::from_translation(position(role, 1) + Vec3::new(0., 10., -1.)),
+            Sprite::from_color(Color::srgb(0.28, 0.23, 0.19), Vec2::new(344., 222.)),
+            Transform::from_translation(position(role, 1) + Vec3::new(0., 4., -4.)),
+        ));
+        commands.spawn((
+            Sprite::from_color(rug_color, Vec2::new(334., 212.)),
+            Transform::from_translation(position(role, 1) + Vec3::new(0., 8., -3.)),
         ));
         for desk in 0..3 {
             let home = position(role, desk);
             commands.spawn((
-                Sprite::from_color(Color::srgb(0.62, 0.43, 0.28), Vec2::new(84., 50.)),
-                Transform::from_translation(home),
+                Sprite::from_color(Color::srgba(0.20, 0.16, 0.13, 0.24), Vec2::new(92., 52.)),
+                Transform::from_translation(home + Vec3::new(4., -5., -0.5)),
             ));
             commands.spawn((
-                Sprite::from_color(Color::srgb(0.14, 0.23, 0.22), Vec2::new(38., 20.)),
-                Transform::from_translation(home + Vec3::new(0., 14., 1.)),
+                Sprite::from_color(WOOD, Vec2::new(82., 42.)),
+                Transform::from_translation(home + Vec3::new(0., 7., 0.)),
+            ));
+            commands.spawn((
+                Sprite::from_color(WOOD_LIGHT, Vec2::new(78., 7.)),
+                Transform::from_translation(home + Vec3::new(0., 24., 0.5)),
+            ));
+            commands.spawn((
+                Sprite::from_color(Color::srgb(0.30, 0.36, 0.34), Vec2::new(33., 20.)),
+                Transform::from_translation(home + Vec3::new(0., 16., 1.)),
+            ));
+            commands.spawn((
+                Sprite::from_color(Color::srgb(0.35, 0.27, 0.21), Vec2::new(56., 12.)),
+                Transform::from_translation(home + Vec3::new(0., -34., -0.2)),
+            ));
+            commands.spawn((
+                Sprite::from_color(Color::srgb(0.68, 0.57, 0.43), Vec2::new(42., 10.)),
+                Transform::from_translation(home + Vec3::new(0., -37., 0.)),
             ));
         }
+        let section = position(role, 1);
+        commands.spawn((
+            Sprite::from_color(Color::srgb(0.37, 0.28, 0.21), Vec2::new(58., 12.)),
+            Transform::from_translation(section + Vec3::new(-132., 84., -1.)),
+        ));
+        commands.spawn((
+            Sprite::from_color(Color::srgb(0.32, 0.48, 0.34), Vec2::new(22., 36.)),
+            Transform::from_translation(section + Vec3::new(-132., 105., 0.)),
+        ));
+        commands.spawn((
+            Sprite::from_color(Color::srgb(0.52, 0.64, 0.43), Vec2::new(15., 22.)),
+            Transform::from_translation(section + Vec3::new(-143., 119., 0.)),
+        ));
+        commands.spawn((
+            Sprite::from_color(Color::srgb(0.43, 0.57, 0.38), Vec2::new(15., 24.)),
+            Transform::from_translation(section + Vec3::new(-122., 122., 0.)),
+        ));
     }
 }
 
@@ -251,12 +310,17 @@ pub(crate) fn select_worker(
             if let Ok(point) = camera
                 .world_to_viewport(camera_transform, position(role, 1) + Vec3::new(0., 98., 0.))
             {
+                let label = egui::Rect::from_center_size(
+                    egui::pos2(point.x, point.y),
+                    egui::vec2(210., 29.),
+                );
+                painter.rect_filled(label, 7., egui::Color32::from_rgb(77, 61, 48));
                 painter.text(
                     egui::pos2(point.x, point.y),
                     egui::Align2::CENTER_CENTER,
                     format!("{name} {occupied}/3 · {waiting} waiting"),
-                    egui::FontId::proportional(16.),
-                    egui::Color32::WHITE,
+                    egui::FontId::proportional(14.),
+                    egui::Color32::from_rgb(250, 239, 218),
                 );
             }
             for desk in 0..3 {
@@ -264,12 +328,21 @@ pub(crate) fn select_worker(
                     camera_transform,
                     position(role, desk) + Vec3::new(0., -6., 0.),
                 ) {
+                    let tag = egui::Rect::from_center_size(
+                        egui::pos2(point.x, point.y),
+                        egui::vec2(44., 16.),
+                    );
+                    painter.rect_filled(
+                        tag,
+                        4.,
+                        egui::Color32::from_rgba_unmultiplied(66, 52, 41, 220),
+                    );
                     painter.text(
                         egui::pos2(point.x, point.y),
                         egui::Align2::CENTER_CENTER,
                         format!("Desk {}", desk + 1),
-                        egui::FontId::proportional(10.),
-                        egui::Color32::WHITE,
+                        egui::FontId::proportional(9.),
+                        egui::Color32::from_rgb(250, 239, 218),
                     );
                 }
             }
@@ -328,12 +401,26 @@ pub(crate) fn select_worker(
                 camera_transform,
                 transform.translation + Vec3::new(0., -28., 0.),
             ) {
+                let name_size = egui::vec2(
+                    (task.configuration.name.chars().count() as f32 * 7.5 + 28.).clamp(96., 210.),
+                    43.,
+                );
+                let name_card = egui::Rect::from_min_size(
+                    egui::pos2(point.x - name_size.x / 2., point.y),
+                    name_size,
+                );
+                let label_color = if office.selected_task.as_deref() == Some(&task.id) {
+                    egui::Color32::from_rgb(78, 83, 57)
+                } else {
+                    egui::Color32::from_rgba_unmultiplied(72, 60, 49, 230)
+                };
+                painter.rect_filled(name_card, 6., label_color);
                 painter.text(
-                    egui::pos2(point.x, point.y),
+                    egui::pos2(point.x, point.y + 5.),
                     egui::Align2::CENTER_TOP,
                     format!("{}\n{status}{parent}{blocker}", task.configuration.name),
-                    egui::FontId::proportional(12.),
-                    egui::Color32::WHITE,
+                    egui::FontId::proportional(10.),
+                    egui::Color32::from_rgb(250, 239, 218),
                 );
             }
         }
