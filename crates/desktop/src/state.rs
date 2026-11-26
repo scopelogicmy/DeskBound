@@ -6,6 +6,8 @@ use crate::connection::Connection;
 use bevy::prelude::Resource;
 use deskbound_desktop::lifecycle::ServiceController;
 use deskbound_protocol::application::*;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -16,11 +18,22 @@ pub(crate) enum WorkspaceView {
     Work,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct ThreadDraft {
+    pub(crate) message: String,
+    pub(crate) follow_up: String,
+    pub(crate) base_revision: String,
+}
+
 #[derive(Resource)]
 pub(crate) struct Office {
     pub(crate) snapshot: Snapshot,
+    pub(crate) thread_drafts: BTreeMap<String, ThreadDraft>,
+    pub(crate) draft_thread: Option<String>,
+    pub(crate) recent_projects: Vec<String>,
     pub(crate) workspace_view: WorkspaceView,
     pub(crate) task_composer_open: bool,
+    pub(crate) task_submission_pending: bool,
     pub(crate) agent_configuration_open: bool,
     pub(crate) selected_task: Option<String>,
     pub(crate) selected_agent: String,
@@ -75,8 +88,12 @@ impl Office {
     ) -> Self {
         Self {
             snapshot: Snapshot::default(),
+            thread_drafts: BTreeMap::new(),
+            draft_thread: None,
+            recent_projects: Vec::new(),
             workspace_view: WorkspaceView::Office,
             task_composer_open: false,
+            task_submission_pending: false,
             agent_configuration_open: false,
             selected_task: None,
             selected_agent: "builder".into(),
@@ -121,6 +138,41 @@ impl Office {
             delivery_apply_confirmed: false,
             delivery_branch: "main".into(),
         }
+    }
+
+    pub(crate) fn reconcile_draft(&mut self) {
+        let thread = self.selected_thread();
+        if thread == self.draft_thread {
+            return;
+        }
+        if let Some(previous) = self.draft_thread.take() {
+            self.thread_drafts.insert(
+                previous,
+                ThreadDraft {
+                    message: std::mem::take(&mut self.composer),
+                    follow_up: std::mem::take(&mut self.continuation_title),
+                    base_revision: std::mem::take(&mut self.continuation_base),
+                },
+            );
+        }
+        let draft = thread
+            .as_ref()
+            .and_then(|id| self.thread_drafts.get(id))
+            .cloned()
+            .unwrap_or_default();
+        self.composer = draft.message;
+        self.continuation_title = draft.follow_up;
+        self.continuation_base = draft.base_revision;
+        self.draft_thread = thread;
+    }
+
+    pub(crate) fn remember_project(&mut self, project: String) {
+        if project.trim().is_empty() {
+            return;
+        }
+        self.recent_projects.retain(|existing| existing != &project);
+        self.recent_projects.insert(0, project);
+        self.recent_projects.truncate(8);
     }
 
     pub(crate) fn task(&self) -> Option<&TaskRecord> {

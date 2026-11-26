@@ -1,6 +1,7 @@
 mod connection;
 mod office;
 mod office_view;
+mod preferences;
 mod state;
 mod ui;
 
@@ -42,17 +43,29 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let instance = controller.start()?;
     let url = instance.endpoint.clone();
+    let mut office = Office::new(
+        url.clone(),
+        args.iter().any(|arg| arg == "--idle"),
+        args.iter().any(|arg| arg == "--list-only"),
+        benchmark,
+    );
+    let preferences_path = if benchmark.is_none() && value("--service-url").is_none() {
+        Some(
+            ApplicationPaths::resolve()?
+                .data_directory()
+                .join("workspace.json"),
+        )
+    } else {
+        None
+    };
+    let persistence = preferences::WorkspacePersistence::start(preferences_path, &mut office);
     App::new()
         .insert_resource(ClearColor(Color::srgb(0.957, 0.937, 0.902)))
         .insert_resource(Network::start(url.clone(), token))
         .insert_resource(Lifecycle::new(controller))
         .insert_resource(Shutdown::default())
-        .insert_resource(Office::new(
-            url,
-            args.iter().any(|arg| arg == "--idle"),
-            args.iter().any(|arg| arg == "--list-only"),
-            benchmark,
-        ))
+        .insert_resource(office)
+        .insert_resource(persistence)
         .insert_resource(WinitSettings {
             focused_mode: UpdateMode::reactive_low_power(Duration::from_millis(33)),
             unfocused_mode: UpdateMode::reactive_low_power(Duration::from_millis(250)),
@@ -77,7 +90,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 receive_updates,
                 office::synchronize,
                 office::animate_workers,
+                preferences::reconcile_draft,
                 ui::inspector,
+                preferences::persist_workspace,
                 office_view::fit_camera,
                 office::select_worker,
                 ui::shutdown_dialog,
@@ -189,11 +204,27 @@ fn receive_updates(
                 }
             }
             Ok(Response::TaskCreated { task, .. }) => {
-                office.selected_task = Some(task.id);
+                office.task_submission_pending = false;
+                office.task_composer_open = false;
+                office.remember_project(task.spec.project_path.clone());
+                office.workspace_view = state::WorkspaceView::Work;
+                office.selected_task = Some(task.id.clone());
+                if !office
+                    .snapshot
+                    .tasks
+                    .iter()
+                    .any(|existing| existing.id == task.id)
+                {
+                    office.snapshot.tasks.push(*task);
+                }
                 office.messages.clear();
                 office.status = "Task queued".into();
             }
             Ok(Response::DeliveryStarted { delivery, task, .. }) => {
+                office.task_submission_pending = false;
+                office.task_composer_open = false;
+                office.remember_project(task.spec.project_path.clone());
+                office.workspace_view = state::WorkspaceView::Work;
                 office.selected_delivery = Some(delivery.planner_task_id.clone());
                 office.selected_task = Some(task.id);
                 office.messages.clear();
@@ -224,6 +255,7 @@ fn receive_updates(
             }
             Ok(_) => office.status = "Saved".into(),
             Err(error) => {
+                office.task_submission_pending = false;
                 office.connected = false;
                 office.error = error;
             }
