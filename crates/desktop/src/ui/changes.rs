@@ -6,9 +6,9 @@ use deskbound_protocol::application::{
     MAXIMUM_VERIFICATION_OUTPUT_PAGE_BYTES, TaskRecord, VerificationRun, VerificationState,
 };
 
-const WARNING_COLOR: egui::Color32 = egui::Color32::from_rgb(0x8a, 0x5a, 0x00);
-const DANGER_COLOR: egui::Color32 = egui::Color32::from_rgb(0x9b, 0x1c, 0x1c);
-const SUCCESS_COLOR: egui::Color32 = egui::Color32::from_rgb(0x1b, 0x6b, 0x35);
+const WARNING_COLOR: egui::Color32 = super::theme::WARNING;
+const DANGER_COLOR: egui::Color32 = super::theme::DANGER;
+const SUCCESS_COLOR: egui::Color32 = super::theme::SUCCESS;
 
 pub(crate) fn changes(ui: &mut egui::Ui, office: &mut Office, network: &Network) {
     let Some(task) = office.task().cloned() else {
@@ -459,7 +459,7 @@ fn verification_state_label(state: &VerificationState) -> String {
 
 fn state_color(state: &VerificationState) -> egui::Color32 {
     match state {
-        VerificationState::Running => egui::Color32::from_rgb(0x1f, 0x4f, 0x8a),
+        VerificationState::Running => super::theme::ACCENT,
         VerificationState::Completed { exit_code: 0 } => SUCCESS_COLOR,
         VerificationState::Completed { .. }
         | VerificationState::Failed { .. }

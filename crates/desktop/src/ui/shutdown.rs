@@ -45,7 +45,7 @@ pub(crate) fn shutdown_dialog(
                 ui.label("Continue in background leaves the managed service running. Cancel and quit requests cancellation, waits for a bounded period, then stops only the service started by this desktop.");
             }
             if !shutdown.message.is_empty() {
-                ui.colored_label(egui::Color32::DARK_RED, &shutdown.message);
+                ui.colored_label(super::theme::DANGER, &shutdown.message);
             }
             ui.horizontal(|ui| {
                 if ui.button("Return to app").clicked() {
