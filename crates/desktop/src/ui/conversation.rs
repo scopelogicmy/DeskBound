@@ -1,4 +1,4 @@
-use crate::{Network, Office};
+use crate::state::{Network, Office};
 use bevy_egui::egui;
 use deskbound_protocol::application::{
     Command, ContinuationSummary, ConversationRecord, TaskRecord, TaskState,

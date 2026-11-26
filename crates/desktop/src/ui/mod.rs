@@ -1,7 +1,9 @@
-pub(crate) mod changes;
-pub(crate) mod conversation;
-pub(crate) mod delivery;
-pub(crate) mod inspector;
-pub(crate) mod output;
-pub(crate) mod shutdown;
-pub(crate) mod theme;
+mod changes;
+mod conversation;
+mod delivery;
+mod inspector;
+mod shutdown;
+mod theme;
+
+pub(crate) use inspector::inspector;
+pub(crate) use shutdown::shutdown_dialog;

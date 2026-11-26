@@ -1,4 +1,4 @@
-use crate::{Network, Office};
+use crate::state::{Network, Office};
 use bevy_egui::egui;
 use deskbound_protocol::application::{
     CandidateApplication, ChangedPath, ChangedPathStatus, Command, MAXIMUM_CANDIDATE_PATHS,
@@ -9,15 +9,6 @@ use deskbound_protocol::application::{
 const WARNING_COLOR: egui::Color32 = egui::Color32::from_rgb(0x8a, 0x5a, 0x00);
 const DANGER_COLOR: egui::Color32 = egui::Color32::from_rgb(0x9b, 0x1c, 0x1c);
 const SUCCESS_COLOR: egui::Color32 = egui::Color32::from_rgb(0x1b, 0x6b, 0x35);
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct VerificationPage {
-    pub(crate) verification_id: String,
-    pub(crate) offset: u64,
-    pub(crate) next_offset: Option<u64>,
-    pub(crate) total_bytes: u64,
-    pub(crate) text: String,
-}
 
 pub(crate) fn changes(ui: &mut egui::Ui, office: &mut Office, network: &Network) {
     let Some(task) = office.task().cloned() else {

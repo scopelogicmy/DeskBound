@@ -1,5 +1,4 @@
-use crate::Lifecycle;
-use crate::Shutdown;
+use crate::state::{Lifecycle, Shutdown};
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, egui};
 use deskbound_desktop::lifecycle::CloseOutcome;

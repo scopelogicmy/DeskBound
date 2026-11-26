@@ -1,0 +1,194 @@
+mod output;
+
+pub(crate) use output::{OutputPage, OutputViewer};
+
+use crate::connection::Connection;
+use bevy::prelude::Resource;
+use deskbound_desktop::lifecycle::ServiceController;
+use deskbound_protocol::application::*;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+#[derive(Resource)]
+pub(crate) struct Office {
+    pub(crate) snapshot: Snapshot,
+    pub(crate) selected_task: Option<String>,
+    pub(crate) selected_agent: String,
+    pub(crate) reduced_motion: bool,
+    pub(crate) list_only: bool,
+    pub(crate) started: Instant,
+    pub(crate) benchmark: Option<Duration>,
+    pub(crate) messages: Vec<ThreadMessage>,
+    pub(crate) has_more: bool,
+    pub(crate) search: String,
+    pub(crate) composer: String,
+    pub(crate) project: String,
+    pub(crate) task_title: String,
+    pub(crate) error: String,
+    pub(crate) connected: bool,
+    pub(crate) configuration: Option<AgentConfiguration>,
+    pub(crate) tab: usize,
+    pub(crate) documents: Vec<String>,
+    pub(crate) document: Option<Document>,
+    pub(crate) document_path: String,
+    pub(crate) service_url: String,
+    pub(crate) last_refresh: Instant,
+    pub(crate) status: String,
+    pub(crate) follow_live: bool,
+    pub(crate) output_viewer: OutputViewer,
+    pub(crate) candidate_changes: Option<CandidateChanges>,
+    pub(crate) candidate_path_offset: usize,
+    pub(crate) candidate_diff: Option<CandidateDiff>,
+    pub(crate) candidate_diff_request: Option<String>,
+    pub(crate) application: Option<CandidateApplication>,
+    pub(crate) apply_confirmed: bool,
+    pub(crate) verification_runs: Vec<VerificationRun>,
+    pub(crate) verification_output: Option<VerificationPage>,
+    pub(crate) verification_output_request: Option<String>,
+    pub(crate) verification_program: String,
+    pub(crate) verification_arguments: String,
+    pub(crate) continuation_title: String,
+    pub(crate) continuation_base: String,
+    pub(crate) selected_delivery: Option<String>,
+    pub(crate) delivery_base: String,
+    pub(crate) delivery_title: String,
+    pub(crate) delivery_apply_confirmed: bool,
+    pub(crate) delivery_branch: String,
+}
+
+impl Office {
+    pub(crate) fn new(
+        service_url: String,
+        reduced_motion: bool,
+        list_only: bool,
+        benchmark: Option<Duration>,
+    ) -> Self {
+        Self {
+            snapshot: Snapshot::default(),
+            selected_task: None,
+            selected_agent: "builder".into(),
+            reduced_motion,
+            list_only,
+            started: Instant::now(),
+            benchmark,
+            messages: Vec::new(),
+            has_more: false,
+            search: String::new(),
+            composer: String::new(),
+            project: String::new(),
+            task_title: String::new(),
+            error: String::new(),
+            connected: false,
+            configuration: None,
+            tab: 0,
+            documents: Vec::new(),
+            document: None,
+            document_path: "AGENTS.md".into(),
+            service_url,
+            last_refresh: Instant::now(),
+            status: String::new(),
+            follow_live: true,
+            output_viewer: OutputViewer::default(),
+            candidate_changes: None,
+            candidate_path_offset: 0,
+            candidate_diff: None,
+            candidate_diff_request: None,
+            application: None,
+            apply_confirmed: false,
+            verification_runs: Vec::new(),
+            verification_output: None,
+            verification_output_request: None,
+            verification_program: "cargo".into(),
+            verification_arguments: "test".into(),
+            continuation_title: String::new(),
+            continuation_base: String::new(),
+            selected_delivery: None,
+            delivery_base: String::new(),
+            delivery_title: String::new(),
+            delivery_apply_confirmed: false,
+            delivery_branch: "main".into(),
+        }
+    }
+
+    pub(crate) fn task(&self) -> Option<&TaskRecord> {
+        self.selected_task
+            .as_ref()
+            .and_then(|id| self.snapshot.tasks.iter().find(|task| task.id == *id))
+    }
+    pub(crate) fn selected_thread(&self) -> Option<String> {
+        self.task().map(|task| task.thread_id.clone())
+    }
+    pub(crate) fn request_history(
+        &self,
+        network: &Network,
+        before: Option<u64>,
+    ) -> Result<(), String> {
+        if let Some(thread_id) = self.selected_thread() {
+            network.send(Command::ReadThread {
+                thread_id,
+                before,
+                limit: 80,
+                search: self.search.clone(),
+            })?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct VerificationPage {
+    pub(crate) verification_id: String,
+    pub(crate) offset: u64,
+    pub(crate) next_offset: Option<u64>,
+    pub(crate) total_bytes: u64,
+    pub(crate) text: String,
+}
+
+#[derive(Resource)]
+pub(crate) struct Lifecycle(pub(crate) Mutex<ServiceController>);
+
+impl Lifecycle {
+    pub(crate) fn new(controller: ServiceController) -> Self {
+        Self(Mutex::new(controller))
+    }
+}
+
+#[derive(Resource, Default)]
+pub(crate) struct Shutdown {
+    pub(crate) prompt: Option<ShutdownPrompt>,
+    pub(crate) message: String,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct ShutdownPrompt {
+    pub(crate) active: ActiveWork,
+    pub(crate) force: bool,
+}
+
+#[derive(Resource)]
+pub(crate) struct Network(Mutex<Connection>);
+impl Network {
+    pub(crate) fn start(url: String, token: String) -> Self {
+        Self(Mutex::new(Connection::start(url, token)))
+    }
+
+    pub(crate) fn drain(&self) -> Vec<Result<Response, String>> {
+        let Ok(mut connection) = self.0.lock() else {
+            return Vec::new();
+        };
+        connection.drain()
+    }
+
+    pub(crate) fn is_connected(&self) -> bool {
+        self.0
+            .lock()
+            .is_ok_and(|connection| connection.is_connected())
+    }
+
+    pub(crate) fn send(&self, command: Command) -> Result<String, String> {
+        self.0
+            .lock()
+            .map_err(|_| "Network lock poisoned")?
+            .send(command)
+    }
+}

@@ -1,4 +1,4 @@
-use crate::{Network, Office};
+use crate::state::{Network, Office};
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, egui};
 use deskbound_protocol::application::Command;

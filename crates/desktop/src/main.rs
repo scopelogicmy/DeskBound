@@ -1,7 +1,7 @@
-use deskbound_protocol::application::{ActiveWork, ActiveWorkClose, Command};
 mod connection;
 mod office;
 mod office_view;
+mod state;
 mod ui;
 
 use bevy::{
@@ -9,108 +9,10 @@ use bevy::{
     winit::{UpdateMode, WinitSettings},
 };
 use bevy_egui::EguiPlugin;
-use connection::Connection;
 use deskbound_desktop::lifecycle::{ApplicationPaths, ServiceController};
-use deskbound_protocol::application::*;
-use std::{
-    sync::Mutex,
-    time::{Duration, Instant},
-};
-
-#[derive(Resource)]
-struct Network(Mutex<Connection>);
-impl Network {
-    pub(crate) fn send(&self, command: Command) -> Result<String, String> {
-        self.0
-            .lock()
-            .map_err(|_| "Network lock poisoned")?
-            .send(command)
-    }
-}
-
-#[derive(Resource)]
-pub(crate) struct Lifecycle(pub(crate) Mutex<ServiceController>);
-
-#[derive(Resource, Default)]
-pub(crate) struct Shutdown {
-    pub(crate) prompt: Option<ShutdownPrompt>,
-    pub(crate) message: String,
-}
-
-#[derive(Debug, Clone)]
-pub(crate) struct ShutdownPrompt {
-    pub(crate) active: ActiveWork,
-    pub(crate) force: bool,
-}
-
-#[derive(Resource)]
-struct Office {
-    snapshot: Snapshot,
-    selected_task: Option<String>,
-    selected_agent: String,
-    reduced_motion: bool,
-    list_only: bool,
-    started: Instant,
-    benchmark: Option<Duration>,
-    messages: Vec<ThreadMessage>,
-    has_more: bool,
-    search: String,
-    composer: String,
-    project: String,
-    task_title: String,
-    error: String,
-    connected: bool,
-    configuration: Option<AgentConfiguration>,
-    tab: usize,
-    documents: Vec<String>,
-    document: Option<Document>,
-    document_path: String,
-    service_url: String,
-    last_refresh: Instant,
-    status: String,
-    follow_live: bool,
-    output_viewer: ui::output::OutputViewer,
-    candidate_changes: Option<CandidateChanges>,
-    candidate_path_offset: usize,
-    candidate_diff: Option<CandidateDiff>,
-    candidate_diff_request: Option<String>,
-    application: Option<CandidateApplication>,
-    apply_confirmed: bool,
-    verification_runs: Vec<VerificationRun>,
-    verification_output: Option<ui::changes::VerificationPage>,
-    verification_output_request: Option<String>,
-    verification_program: String,
-    verification_arguments: String,
-    continuation_title: String,
-    continuation_base: String,
-    selected_delivery: Option<String>,
-    delivery_base: String,
-    delivery_title: String,
-    delivery_apply_confirmed: bool,
-    delivery_branch: String,
-}
-
-impl Office {
-    fn task(&self) -> Option<&TaskRecord> {
-        self.selected_task
-            .as_ref()
-            .and_then(|id| self.snapshot.tasks.iter().find(|task| task.id == *id))
-    }
-    fn selected_thread(&self) -> Option<String> {
-        self.task().map(|task| task.thread_id.clone())
-    }
-    fn request_history(&self, network: &Network, before: Option<u64>) -> Result<(), String> {
-        if let Some(thread_id) = self.selected_thread() {
-            network.send(Command::ReadThread {
-                thread_id,
-                before,
-                limit: 80,
-                search: self.search.clone(),
-            })?;
-        }
-        Ok(())
-    }
-}
+use deskbound_protocol::application::{ActiveWork, ActiveWorkClose, Response};
+use state::{Lifecycle, Network, Office, OutputPage, Shutdown, ShutdownPrompt, VerificationPage};
+use std::time::{Duration, Instant};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().collect();
@@ -142,54 +44,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let url = instance.endpoint.clone();
     App::new()
         .insert_resource(ClearColor(Color::srgb(0.957, 0.937, 0.902)))
-        .insert_resource(Network(Mutex::new(Connection::start(url.clone(), token))))
-        .insert_resource(Lifecycle(Mutex::new(controller)))
+        .insert_resource(Network::start(url.clone(), token))
+        .insert_resource(Lifecycle::new(controller))
         .insert_resource(Shutdown::default())
-        .insert_resource(Office {
-            snapshot: Snapshot::default(),
-            selected_task: None,
-            selected_agent: "builder".into(),
-            reduced_motion: args.iter().any(|arg| arg == "--idle"),
-            list_only: args.iter().any(|arg| arg == "--list-only"),
-            started: Instant::now(),
+        .insert_resource(Office::new(
+            url,
+            args.iter().any(|arg| arg == "--idle"),
+            args.iter().any(|arg| arg == "--list-only"),
             benchmark,
-            messages: Vec::new(),
-            has_more: false,
-            search: String::new(),
-            composer: String::new(),
-            project: String::new(),
-            task_title: String::new(),
-            error: String::new(),
-            connected: false,
-            configuration: None,
-            tab: 0,
-            documents: Vec::new(),
-            document: None,
-            document_path: "AGENTS.md".into(),
-            service_url: url,
-            last_refresh: Instant::now(),
-            status: String::new(),
-            follow_live: true,
-            output_viewer: ui::output::OutputViewer::default(),
-            candidate_changes: None,
-            candidate_path_offset: 0,
-            candidate_diff: None,
-            candidate_diff_request: None,
-            application: None,
-            apply_confirmed: false,
-            verification_runs: Vec::new(),
-            verification_output: None,
-            verification_output_request: None,
-            verification_program: "cargo".into(),
-            verification_arguments: "test".into(),
-            continuation_title: String::new(),
-            continuation_base: String::new(),
-            selected_delivery: None,
-            delivery_base: String::new(),
-            delivery_title: String::new(),
-            delivery_apply_confirmed: false,
-            delivery_branch: "main".into(),
-        })
+        ))
         .insert_resource(WinitSettings {
             focused_mode: UpdateMode::reactive_low_power(Duration::from_millis(33)),
             unfocused_mode: UpdateMode::reactive_low_power(Duration::from_millis(250)),
@@ -214,10 +77,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 receive_updates,
                 office::synchronize,
                 office::animate_workers,
-                ui::inspector::inspector,
+                ui::inspector,
                 office_view::fit_camera,
                 office::select_worker,
-                ui::shutdown::shutdown_dialog,
+                ui::shutdown_dialog,
                 request_close,
                 benchmark_exit,
             )
@@ -232,11 +95,8 @@ fn receive_updates(
     mut office: ResMut<Office>,
     mut settings: ResMut<WinitSettings>,
 ) {
-    let Ok(mut connection) = network.0.lock() else {
-        return;
-    };
-    office.connected &= connection.is_connected();
-    for result in connection.drain() {
+    office.connected &= network.is_connected();
+    for result in network.drain() {
         match result {
             Ok(Response::Snapshot { snapshot }) => {
                 office.snapshot = snapshot;
@@ -263,7 +123,7 @@ fn receive_updates(
                 let selected_run = office.task().map(|task| task.run_id.clone());
                 office.output_viewer.accept_page(
                     selected_run,
-                    ui::output::OutputPage {
+                    OutputPage {
                         request_id,
                         message_id,
                         run_id,
@@ -319,7 +179,7 @@ fn receive_updates(
                 text,
             }) => {
                 if office.verification_output_request.as_deref() == Some(&request_id) {
-                    office.verification_output = Some(ui::changes::VerificationPage {
+                    office.verification_output = Some(VerificationPage {
                         verification_id,
                         offset,
                         next_offset,
@@ -369,7 +229,6 @@ fn receive_updates(
             }
         }
     }
-    drop(connection);
     if office.last_refresh.elapsed() > Duration::from_millis(600)
         && office.selected_task.is_some()
         && office.follow_live
