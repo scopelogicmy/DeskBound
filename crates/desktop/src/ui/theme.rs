@@ -6,7 +6,7 @@ pub(crate) const PANEL: egui::Color32 = egui::Color32::from_rgb(251, 248, 242);
 pub(crate) const CANVAS: egui::Color32 = egui::Color32::from_rgb(244, 239, 230);
 pub(crate) const SURFACE: egui::Color32 = egui::Color32::from_rgb(255, 255, 255);
 pub(crate) const BORDER: egui::Color32 = egui::Color32::from_rgb(226, 218, 204);
-pub(crate) const ACCENT: egui::Color32 = egui::Color32::from_rgb(201, 111, 74);
+pub(crate) const ACCENT: egui::Color32 = egui::Color32::from_rgb(153, 72, 43);
 pub(crate) const SUCCESS: egui::Color32 = egui::Color32::from_rgb(79, 124, 106);
 pub(crate) const WARNING: egui::Color32 = egui::Color32::from_rgb(180, 132, 55);
 pub(crate) const DANGER: egui::Color32 = egui::Color32::from_rgb(181, 84, 74);
@@ -24,7 +24,7 @@ pub(crate) fn apply(context: &egui::Context) {
     style.visuals.window_corner_radius = egui::CornerRadius::same(12);
     style.visuals.menu_corner_radius = egui::CornerRadius::same(10);
     style.visuals.selection.bg_fill = ACCENT.gamma_multiply(0.18);
-    style.visuals.selection.stroke = egui::Stroke::new(1.0, ACCENT);
+    style.visuals.selection.stroke = egui::Stroke::new(2.0, ACCENT);
     style.visuals.hyperlink_color = ACCENT;
     style.visuals.warn_fg_color = WARNING;
     style.visuals.error_fg_color = DANGER;
@@ -47,11 +47,11 @@ pub(crate) fn apply(context: &egui::Context) {
     style.visuals.widgets.inactive.fg_stroke = egui::Stroke::new(1.0, INK);
     style.visuals.widgets.hovered.bg_fill = egui::Color32::from_rgb(237, 228, 215);
     style.visuals.widgets.hovered.weak_bg_fill = egui::Color32::from_rgb(245, 237, 225);
-    style.visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.0, ACCENT);
+    style.visuals.widgets.hovered.bg_stroke = egui::Stroke::new(2.0, ACCENT);
     style.visuals.widgets.hovered.fg_stroke = egui::Stroke::new(1.0, INK);
     style.visuals.widgets.active.bg_fill = ACCENT.gamma_multiply(0.22);
     style.visuals.widgets.active.weak_bg_fill = ACCENT.gamma_multiply(0.12);
-    style.visuals.widgets.active.bg_stroke = egui::Stroke::new(1.0, ACCENT);
+    style.visuals.widgets.active.bg_stroke = egui::Stroke::new(2.0, ACCENT);
     style.visuals.widgets.active.fg_stroke = egui::Stroke::new(1.0, INK);
     style.spacing.item_spacing = egui::vec2(8.0, 8.0);
     style.spacing.button_padding = egui::vec2(12.0, 8.0);
@@ -59,16 +59,16 @@ pub(crate) fn apply(context: &egui::Context) {
     style.spacing.indent = 16.0;
     style
         .text_styles
-        .insert(egui::TextStyle::Heading, egui::FontId::proportional(20.0));
+        .insert(egui::TextStyle::Heading, egui::FontId::proportional(24.0));
     style
         .text_styles
-        .insert(egui::TextStyle::Body, egui::FontId::proportional(14.0));
+        .insert(egui::TextStyle::Body, egui::FontId::proportional(16.0));
     style
         .text_styles
         .insert(egui::TextStyle::Button, egui::FontId::proportional(14.0));
     style
         .text_styles
-        .insert(egui::TextStyle::Small, egui::FontId::proportional(11.0));
+        .insert(egui::TextStyle::Small, egui::FontId::proportional(14.0));
     context.set_style(style);
 }
 
