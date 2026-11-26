@@ -330,7 +330,7 @@ pub(crate) fn select_worker(
                 ) {
                     let tag = egui::Rect::from_center_size(
                         egui::pos2(point.x, point.y),
-                        egui::vec2(44., 16.),
+                        egui::vec2(52., 20.),
                     );
                     painter.rect_filled(
                         tag,
@@ -341,7 +341,7 @@ pub(crate) fn select_worker(
                         egui::pos2(point.x, point.y),
                         egui::Align2::CENTER_CENTER,
                         format!("Desk {}", desk + 1),
-                        egui::FontId::proportional(9.),
+                        egui::FontId::proportional(11.),
                         egui::Color32::from_rgb(250, 239, 218),
                     );
                 }
@@ -401,10 +401,14 @@ pub(crate) fn select_worker(
                 camera_transform,
                 transform.translation + Vec3::new(0., -28., 0.),
             ) {
-                let name_size = egui::vec2(
-                    (task.configuration.name.chars().count() as f32 * 7.5 + 28.).clamp(96., 210.),
-                    43.,
+                let text_color = egui::Color32::from_rgb(250, 239, 218);
+                let label = painter.layout(
+                    format!("{}\n{status}{parent}{blocker}", task.configuration.name),
+                    egui::FontId::proportional(12.),
+                    text_color,
+                    184.,
                 );
+                let name_size = label.size() + egui::vec2(16., 12.);
                 let name_card = egui::Rect::from_min_size(
                     egui::pos2(point.x - name_size.x / 2., point.y),
                     name_size,
@@ -415,13 +419,7 @@ pub(crate) fn select_worker(
                     egui::Color32::from_rgba_unmultiplied(72, 60, 49, 230)
                 };
                 painter.rect_filled(name_card, 6., label_color);
-                painter.text(
-                    egui::pos2(point.x, point.y + 5.),
-                    egui::Align2::CENTER_TOP,
-                    format!("{}\n{status}{parent}{blocker}", task.configuration.name),
-                    egui::FontId::proportional(10.),
-                    egui::Color32::from_rgb(250, 239, 218),
-                );
+                painter.galley(name_card.min + egui::vec2(8., 6.), label, text_color);
             }
         }
     }
