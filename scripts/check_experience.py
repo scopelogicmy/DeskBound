@@ -68,6 +68,7 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--composer-only", action="store_true")
     parser.add_argument("--scale-only", action="store_true")
+    parser.add_argument("--ui-scale", type=float, default=1.25)
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=False)
     binaries = args.bin_dir.resolve()
@@ -126,10 +127,10 @@ def main():
                 report.update(occupied_by_role=counts, queued=queued, approvals=len(snapshot["approvals"]))
                 for width, height in ([] if args.scale_only else [(1024, 768), (1280, 800), (1500, 905)]):
                     report["captures"].append(capture(binaries / "deskbound-desktop", url, environment, args.output, width, height, []))
-                report["captures"].append(capture(binaries / "deskbound-desktop", url, environment, args.output, 1280, 800, ["--ui-scale", "1.25", "--idle"], label="enlarged-reduced-motion"))
+                report["captures"].append(capture(binaries / "deskbound-desktop", url, environment, args.output, 1280, 800, ["--ui-scale", str(args.ui_scale), "--idle"], label="enlarged-reduced-motion"))
                 if args.scale_only:
-                    report["captures"].append(capture(binaries / "deskbound-desktop", url, environment, args.output, 1280, 800, ["--ui-scale", "1.25", "--work", "--select-task", tasks[0]], label="enlarged-work"))
-                    report["captures"].append(capture(binaries / "deskbound-desktop", url, environment, args.output, 1280, 800, ["--ui-scale", "1.25", "--new-task", "--project", str(project)], label="enlarged-composer"))
+                    report["captures"].append(capture(binaries / "deskbound-desktop", url, environment, args.output, 1280, 800, ["--ui-scale", str(args.ui_scale), "--work", "--select-task", tasks[0]], label="enlarged-work"))
+                    report["captures"].append(capture(binaries / "deskbound-desktop", url, environment, args.output, 1280, 800, ["--ui-scale", str(args.ui_scale), "--new-task", "--project", str(project)], label="enlarged-composer"))
                     report["passed"] = True
                     (args.output / "report.json").write_text(json.dumps(report, indent=2) + "\n")
                     print(args.output / "report.json")

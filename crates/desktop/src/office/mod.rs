@@ -85,7 +85,7 @@ fn target_for(task: &TaskRecord, tasks: &[&TaskRecord]) -> Vec3 {
         role_origin
             + Vec3::new(
                 -108. + (queued % 5) as f32 * 54.,
-                -136. - (queued / 5) as f32 * 76.,
+                -146. - (queued / 5) as f32 * 76.,
                 2.,
             )
     }
@@ -519,7 +519,7 @@ pub(crate) fn select_worker(
                     ui_units,
                 )
                 .map_or(210., |left| ((point.x - left.x) * 3.).clamp(130., 210.));
-                let compact = sign_width < 205.;
+                let compact = sign_width < 205. && waiting > 0;
                 let label = egui::Rect::from_center_size(
                     egui::pos2(point.x, point.y),
                     egui::vec2(sign_width, if compact { 44. } else { 30. }),
@@ -528,8 +528,10 @@ pub(crate) fn select_worker(
                 painter.text(
                     egui::pos2(point.x, point.y),
                     egui::Align2::CENTER_CENTER,
-                    if compact {
-                        format!("{name}\n{occupied}/3 · {waiting} waiting")
+                    if waiting == 0 {
+                        format!("{name} {occupied}/3")
+                    } else if compact {
+                        format!("{name} {occupied}/3\n{waiting} waiting")
                     } else {
                         format!("{name} {occupied}/3 · {waiting} waiting")
                     },
