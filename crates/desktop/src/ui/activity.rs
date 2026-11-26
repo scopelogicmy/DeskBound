@@ -1,6 +1,6 @@
 use crate::state::{Network, Office};
 use bevy_egui::egui;
-use deskbound_protocol::application::Command;
+use deskbound_protocol::application::{Command, RunId};
 
 fn send(network: &Network, office: &mut Office, command: Command) {
     if let Err(error) = network.send(command) {
