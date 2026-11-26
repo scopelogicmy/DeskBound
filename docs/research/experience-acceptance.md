@@ -1,6 +1,6 @@
 # Experience acceptance record
 
-The final independent screenshot review meets the visual target at 90/100, with all ten domains scoring 9. Overall release acceptance remains open pending the resource run and human/input evidence.
+The final independent screenshot review meets the visual target at 90/100, with all ten domains scoring 9. That historical score predates the user-requested control and hierarchy corrections. Current visual acceptance remains open; the requested ten-minute resource gate has passed, while human/input evidence remains open.
 
 ## Implemented behavior
 
@@ -64,3 +64,11 @@ The control consistency pass also migrates all twelve single-line fields to a sh
 The user requested clearer priority and usable profile scrolling. The sidebar now uses one full-height scroll area, with active tasks first, expanded agent profiles next, and collapsible history last. Profile/history nested height caps are removed. The project takes precedence over the product wordmark in the header. Task Overview places delivery/results before collapsed technical context. Card and field horizontal padding use 16 points, task-card line spacing is 6 points, and button padding is 16 by 10 points. The approval strip no longer caps height below its controls plus panel padding. These changes await compilation and native size/scale verification after the exclusive frozen-binary resource run.
 
 The user shortened the required soak to 10 minutes. The interrupted 30-minute attempt produced no completed result and is not counted. The harness now defaults to 600 seconds and requires a full 600-second post-seed workload for duration acceptance, retaining the 10,000-message and hard memory gates. A new run must use the updated UI release after compilation and native captures.
+
+## Ten-minute resource result
+
+The final room-padding release passed the requested resource gate. Actual JSON records 703.254 sampled seconds after seeding, 21,421 retained messages, paired app RSS peak 146,112,512 bytes against 200,000,000, twelve successful actual file/process verifications, no failures, and all cleanup flags true. External process peak RSS is separately reported as 15,613,952 bytes; GPU attribution is unavailable and zero bytes were subtracted. See `experience-resource-review.md` and `artifacts/experience-resources-10min.json`. This is scripted workload resource evidence, not native input responsiveness or live-provider compatibility.
+
+The updated package contains matching release binaries. It is a local development bundle with linker ad-hoc signatures; bundle signature verification fails, and Developer ID signing/notarization were not performed. The latest visual review found aligned controls and normal-scale room labels but a crowded queue boundary. Its enlarged screenshot was black, so an enlarged recapture is required. No current 9/10 claim follows from the older review.
+
+A primary recapture using `check_experience.py --scale-only --ui-scale 1.25 --output artifacts/experience-enlarged-recapture` completed with all three Office/Work/composer PNGs and report.json. The Office image rendered successfully rather than black. Room headers and footer padding are visible; Reviewer identities are abbreviated and the five-person builder queue remains tight against the room boundary. This resolves the missing screenshot evidence only, not native input validation or the remaining visual polish.
