@@ -25,23 +25,38 @@ pub(crate) fn show(context: &egui::Context, office: &mut Office, network: &Netwo
             .unwrap_or_default()
     });
 
+    let pass = context.cumulative_pass_nr();
+    let first_open = context.data_mut(|data| {
+        let previous = data.get_temp::<u64>(egui::Id::new("composer_last_pass"));
+        data.insert_temp(egui::Id::new("composer_last_pass"), pass);
+        previous.is_none_or(|previous| pass > previous + 1)
+    });
     egui::Window::new("Start a task")
         .open(&mut open)
         .collapsible(false)
         .resizable(true)
-        .default_width(560.)
-        .vscroll(true)
+        .default_width(600.)
+        .default_height(640.)
         .show(context, |ui| {
+            let mut content = egui::ScrollArea::vertical()
+                .id_salt("task_composer_body")
+                .max_height((context.screen_rect().height() - 240.).max(220.))
+                .auto_shrink([false, true]);
+            if first_open { content = content.vertical_scroll_offset(0.); }
+            content.show(ui, |ui| {
             ui.heading("What should the agent work on?");
             ui.label("Describe the outcome you want. For example: Fix the failing login test and explain the cause.");
-            ui.add(
+            let request = ui.add(
                 egui::TextEdit::multiline(&mut office.task_title)
+                    .id_salt("new_task_request")
                     .hint_text("Describe the task")
-                    .desired_rows(5),
+                    .desired_width(f32::INFINITY)
+                    .desired_rows(4),
             );
+            if first_open { request.request_focus(); }
 
             ui.add_space(10.);
-            ui.heading("Project");
+            ui.label(egui::RichText::new("Project").size(20.));
             ui.horizontal(|ui| {
                 ui.text_edit_singleline(&mut office.project);
                 if ui
@@ -55,7 +70,7 @@ pub(crate) fn show(context: &egui::Context, office: &mut Office, network: &Netwo
             repository_status(ui, project_state.repository());
 
             ui.add_space(8.);
-            ui.heading("Agent and workflow");
+            ui.label(egui::RichText::new("Agent and workflow").size(20.));
             ui.horizontal(|ui| {
                 ui.selectable_value(&mut workflow, Workflow::SingleAgent, "Single agent");
                 ui.selectable_value(&mut workflow, Workflow::Reviewed, "Reviewed workflow");
@@ -65,6 +80,8 @@ pub(crate) fn show(context: &egui::Context, office: &mut Office, network: &Netwo
                 Workflow::Reviewed => reviewed_workflow(ui, office),
             }
 
+            });
+            ui.separator();
             if project_state.project_path() != office.project {
                 project_state = project::update(context, &office.project);
             }
@@ -133,13 +150,14 @@ fn repository_status(ui: &mut egui::Ui, repository: &project::RepositoryState) {
             ui.label("Checking repository…");
         }
         project::RepositoryState::Ready(repository) => {
-            ui.colored_label(super::theme::SUCCESS, "Git repository ready");
-            ui.label(format!(
-                "{} · {}",
-                repository.path.display(),
-                repository.branch
-            ));
-            ui.label(format!("Checked starting revision · {}", repository.head));
+            ui.colored_label(
+                super::theme::SUCCESS,
+                format!("Git repository ready · {}", repository.branch),
+            );
+            ui.collapsing("Repository details", |ui| {
+                ui.label(repository.path.display().to_string());
+                ui.label(format!("Checked starting revision · {}", repository.head));
+            });
             if repository.dirty {
                 ui.colored_label(
                     super::theme::WARNING,
@@ -174,6 +192,11 @@ fn single_agent(ui: &mut egui::Ui, office: &mut Office) {
         });
     if let Some(agent) = selected {
         agent_summary(ui, agent);
+        if ui.button("Agent settings").clicked() {
+            office.configuration = Some(agent.clone());
+            office.configuration_tab = 1;
+            office.agent_configuration_open = true;
+        }
     } else {
         ui.colored_label(
             super::theme::DANGER,
@@ -182,7 +205,7 @@ fn single_agent(ui: &mut egui::Ui, office: &mut Office) {
     }
 }
 
-fn reviewed_workflow(ui: &mut egui::Ui, office: &Office) {
+fn reviewed_workflow(ui: &mut egui::Ui, office: &mut Office) {
     ui.label("A planner prepares a plan for approval, then independent agents review and test the candidate before you accept it.");
     ui.label("The workflow starts from the committed HEAD shown above. Uncommitted checkout changes are not copied into the isolated worktree.");
     if let Some(planner) = office
@@ -190,9 +213,15 @@ fn reviewed_workflow(ui: &mut egui::Ui, office: &Office) {
         .agents
         .iter()
         .find(|agent| agent.role == AgentRole::Planner)
+        .cloned()
     {
         ui.label(format!("Planner · {}", planner.name));
-        agent_summary(ui, planner);
+        agent_summary(ui, &planner);
+        if ui.button("Planner settings").clicked() {
+            office.configuration = Some(planner);
+            office.configuration_tab = 1;
+            office.agent_configuration_open = true;
+        }
     } else {
         ui.colored_label(
             super::theme::DANGER,
@@ -207,6 +236,9 @@ fn agent_summary(ui: &mut egui::Ui, agent: &deskbound_protocol::application::Age
         RuntimeKind::Codex => "Codex runtime",
     };
     ui.label(format!("{} · {} · {}", agent.name, runtime, agent.model));
+    if agent.runtime == RuntimeKind::Simulated {
+        ui.label("This profile does not launch a coding runtime. Configure Codex in agent settings for real work.");
+    }
     ui.label(format!(
         "Permissions: {} edits · {} shell · {} approval",
         if agent.allow_edits {
