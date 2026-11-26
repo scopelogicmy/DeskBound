@@ -49,13 +49,16 @@ pub(crate) fn thread(ui: &mut egui::Ui, office: &mut Office, network: &Network) 
     }
 
     ui.horizontal_wrapped(|ui| {
-        super::theme::reserve_field_action(ui, "Search");
-        super::theme::text_field(ui, &mut office.search);
-        if ui.button("Search").clicked() {
-            if let Err(error) = office.request_history(network, None) {
-                office.error = error;
+        ui.menu_button("Search", |ui| {
+            ui.set_min_width(240.);
+            super::theme::text_field(ui, &mut office.search);
+            if ui.button("Search conversation").clicked() {
+                if let Err(error) = office.request_history(network, None) {
+                    office.error = error;
+                }
+                ui.close_menu();
             }
-        }
+        });
         ui.checkbox(&mut office.follow_live, "Follow live");
         if !office.follow_live && ui.button("Jump to latest").clicked() {
             office.follow_live = true;
@@ -71,9 +74,13 @@ pub(crate) fn thread(ui: &mut egui::Ui, office: &mut Office, network: &Network) 
         }
     });
 
+    let transcript_rect = ui.available_rect_before_wrap();
+    ui.set_clip_rect(ui.clip_rect().intersect(transcript_rect));
     let mut selected_output = None;
     egui::ScrollArea::vertical()
         .id_salt(&task.thread_id)
+        .max_height(transcript_rect.height().max(0.))
+        .min_scrolled_height(0.)
         .auto_shrink([false, false])
         .stick_to_bottom(office.follow_live)
         .show(ui, |ui| {
