@@ -579,7 +579,7 @@ fn persist_terminal(
     verification_id: &str,
     state: &VerificationState,
 ) -> Result<(), String> {
-    persist_state_if_running(data_dir, verification_id, state)?;
+    let (encoded, exit_code) = encode_terminal(state)?;
     let stored = read_stored(&database(data_dir)?, verification_id)?
         .ok_or("Verification record disappeared")?;
     let total_bytes = std::fs::metadata(&stored.output_path)
@@ -588,8 +588,12 @@ fn persist_terminal(
     let database = database(data_dir)?;
     database
         .execute(
-            "UPDATE verification_runs SET total_bytes=?2 WHERE id=?1",
-            params![verification_id, total_bytes],
+            "UPDATE verification_runs SET
+                state=CASE WHEN state='running' THEN ?2 ELSE state END,
+                exit_code=CASE WHEN state='running' THEN ?3 ELSE exit_code END,
+                total_bytes=?4
+             WHERE id=?1",
+            params![verification_id, encoded, exit_code, total_bytes],
         )
         .map_err(|error| error.to_string())?;
     Ok(())
@@ -774,6 +778,46 @@ mod tests {
         let stored = read_stored(&database(&directory.0)?, "reconcile-verification")?
             .ok_or("Verification row is missing")?;
         assert_eq!(stored.into_run()?.state, VerificationState::Interrupted);
+        Ok(())
+    }
+
+    #[test]
+    fn terminal_state_and_actual_output_size_are_persisted_together() -> Result<(), String> {
+        let directory = TemporaryDirectory::new("verification-terminal-metadata")?;
+        let service =
+            Service::open(&directory.0, TOKEN.into()).map_err(|error| error.to_string())?;
+        let output_directory = directory.0.join("verification");
+        create_private_directory(&output_directory)?;
+        let output_path = output_directory.join("terminal.log");
+        create_private_file(&output_path)?;
+        let output = vec![b'x'; 65_536];
+        std::fs::write(&output_path, &output).map_err(|error| error.to_string())?;
+        insert_running(
+            &directory.0,
+            "terminal-verification",
+            "terminal-task",
+            "terminal-run",
+            "terminal-revision",
+            "sh",
+            &[],
+            Path::new("/tmp"),
+            &output_path,
+        )?;
+
+        persist_terminal(
+            &directory.0,
+            "terminal-verification",
+            &VerificationState::Completed { exit_code: 0 },
+        )?;
+
+        let stored = read_stored(&database(&directory.0)?, "terminal-verification")?
+            .ok_or("Verification record disappeared")?;
+        assert_eq!(
+            decode_state(&stored.state, stored.exit_code)?,
+            VerificationState::Completed { exit_code: 0 }
+        );
+        assert_eq!(stored.total_bytes, output.len() as i64);
+        drop(service);
         Ok(())
     }
 
