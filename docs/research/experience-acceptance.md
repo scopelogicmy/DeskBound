@@ -1,6 +1,6 @@
 # Experience acceptance record
 
-Implementation and verification are in progress. No 9/10 score or release acceptance is claimed.
+The final independent screenshot review meets the visual target at 90/100, with all ten domains scoring 9. Overall release acceptance remains open pending the resource run and human/input evidence.
 
 ## Implemented behavior
 
@@ -23,7 +23,7 @@ Native window captures under `artifacts/experience-wave2-capacity-final` cover t
 
 ## Open acceptance gates
 
-- Independent ten-domain review on the final integrated build, average at least 9/10 and no domain below 8.
+- Independent ten-domain screenshot review passed at 90/100 for source `b2689f6`; see `experience-visual-final.md`. This closes the screenshot scoring gate only.
 - Five representative developers' unassisted journeys, timings, clarity, and confidence ratings.
 - Native input/focus, approval-window interaction, completed delivery inspection, and explicit branch application from the UI. Enlarged text capture is being added in the refinement pass.
 - Final release combined memory, heavy output with 10,000 retained messages, response latency, and a 30-minute mixed-workload soak.
@@ -46,3 +46,9 @@ The live workflow report records actual connected fixture changes and installed 
 The second independent review scored source `b7b6cd8` at 89/100, with typography at 8 and the other nine domains at 9. That score remains below the target. Source `b2689f6` widens office desk/name spacing, removes duplicate invalid-project guidance, and frames exact approval actions as selectable monospace text. Fresh native captures are recorded under `artifacts/experience-final-clarity-native`; an independent reassessment is pending.
 
 The final clarity release build succeeded. All 20 lifecycle integration tests and desktop all-target Clippy with warnings denied passed after test-only commit `2c260d0` isolated fixture executables. The original reparenting test passed alone after an intermittent shared-debug-executable launch failure; fixtures now build once and copy the executable into each owned temporary directory. Boundary checks passed. The local unsigned app bundle at `artifacts/DeskBound-experience.app` was refreshed from the clarity release binaries. No native input or long-soak acceptance is implied by these checks.
+
+## Final visual acceptance
+
+The independent final review inspected all twelve final-clarity captures and verified matching packaged/release executable hashes. It scored every domain 9, for 90/100 without rounding. Remaining visible polish includes truncated sidebar titles, dense approval paths, and schematic office artwork. Full titles are available on hover and in task details; that input behavior was not exercised by the reviewer.
+
+The exclusive 1,800-second post-seed resource benchmark with 10,000 requested messages has been delegated against the frozen release binaries. Its result is pending. No additional builds, native captures, or test workloads will run during this measurement. Native UI input latency and the five-developer study remain open.
