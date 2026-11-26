@@ -26,3 +26,5 @@ pub(crate) enum WorkspaceView {
 `Office.workspace_view` selects the presentation. `task_composer_open` and `agent_configuration_open` control their respective surfaces. Existing task/project/composer fields remain available. The office camera continues to fit `egui::Context::available_rect()`. A Work central panel covers the scene; Office keeps the central region available for its camera. There is one selected task across both views.
 
 Workers must request shared changes rather than independently editing this contract. Wave 1 native layout checks precede Wave 2 integration.
+
+The current source workspace test suite passed before UI integration. The existing release connected coding scenario also passed using `python3 scripts/check_connected.py --bin-dir target/release --output artifacts/experience-baseline-connected`. It exercised real fixture file/process behavior through the service; it was scripted and does not establish live-provider compatibility or native UI usability.
