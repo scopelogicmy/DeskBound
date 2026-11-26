@@ -299,15 +299,19 @@ def main():
                     raise RuntimeError("Desktop and service were not both observable")
 
                 measurement_started = time.monotonic()
-                seed_sampling_reserve = min(120, max(0, args.messages - 100) * 0.005)
+                seed_sampling_reserve = 120 if args.messages >= 10000 else 0
                 sampled_duration_target = args.seconds + seed_sampling_reserve
                 report["sampling_includes_seed_reserve_seconds"] = seed_sampling_reserve
+
+                def sampling_sleep(seconds):
+                    if stop_sampler.wait(seconds):
+                        raise RuntimeError("Sampling cancelled after workload failure")
 
                 def sample_resources():
                     try:
                         sampler_result["measurement"] = measure_combined.measure_pids(
                             desktop.pid, service.pid, sampled_duration_target, args.interval,
-                            mode="attached", data_directory=data_dir, desktop_bin=desktop_binary,
+                            mode="attached", data_directory=data_dir, desktop_bin=desktop_binary, sleep=sampling_sleep,
                             service_bin=service_binary, extra_limitations=(
                                 "Paired sampling begins after service and desktop launch; process initialization before the first paired sample is excluded.",
                                 "Scripted fixtures do not establish real-provider compatibility.",
@@ -350,11 +354,12 @@ def main():
                 report["rpc_latency"]["seed_sample_seconds"] = seed_history(
                     url, token, initial["thread_id"], args.messages, args.latency_samples)
                 history, _ = rpc(url, token, {"type": "read_thread", "thread_id": initial["thread_id"],
-                                               "before": None, "limit": 100, "search": ""})
+                                               "before": None, "limit": 80, "search": ""})
                 report["retained_message_count_before_sampling_end"] = len(history["messages"])
                 report["disk_retained_message_count_after_seed"] = retained_message_count(data_dir, initial["id"])
                 if report["disk_retained_message_count_after_seed"] < args.messages:
                     raise RuntimeError("Service database retained fewer scripted messages than requested")
+                report["history_seed_completed_at_sample_seconds"] = time.monotonic() - measurement_started
                 report["history_page_size"] = 80
                 report["tool_output_page_bytes"] = OUTPUT_BYTES
                 next_verification_at = time.monotonic() + min(VERIFICATION_PERIOD_SECONDS, max(1, args.seconds / 2))
@@ -439,11 +444,17 @@ def main():
         gate_reasons.append("workload or harness reported an error")
     if report.get("scheduler_workload", {}).get("running_execution_slots_total") != 12 or report.get("scheduler_workload", {}).get("queued_builder_tasks") != 5:
         gate_reasons.append("scheduler did not retain 12 active simulated slots and 5 queued builders")
+    post_seed_seconds = max(0, measurement.get("sampled_seconds", 0) - report.get("history_seed_completed_at_sample_seconds", 0))
+    report["post_seed_sampled_seconds"] = post_seed_seconds
+    if release_gate_requested and post_seed_seconds < args.seconds - args.interval:
+        gate_reasons.append("full retained-history workload did not span the requested duration")
+    if not all(report.get("cleanup", {}).values()):
+        gate_reasons.append("owned processes or verification threads did not stop")
     report["release_acceptance"] = release_gate_requested and not gate_reasons
     report["release_gate_reasons"] = gate_reasons
     args.output.write_text(json.dumps(report, indent=2) + "\n")
     print(args.output)
-    if report.get("failure") or report.get("measurement", {}).get("status") == "failed" or workload_failures or sampler_error:
+    if report.get("failure") or report.get("measurement", {}).get("status") == "failed" or workload_failures or sampler_error or not all(report.get("cleanup", {}).values()):
         return 1
     if release_gate_requested and not report["release_acceptance"]:
         return 1
