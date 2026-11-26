@@ -23,7 +23,8 @@ def stop(process):
 
 
 def capture(desktop_binary, url, environment, output, width, height, extra):
-    destination = output / f"{width}-{height}-{'work' if '--work' in extra else 'office'}.png"
+    mode = "new-task" if "--new-task" in extra else "work" if "--work" in extra else "office"
+    destination = output / f"{width}-{height}-{mode}.png"
     with (destination.with_suffix(".log")).open("w") as log:
         desktop = subprocess.Popen([
             str(desktop_binary), "--service-url", url, "--benchmark-seconds", "30",

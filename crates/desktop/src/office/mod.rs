@@ -1,4 +1,4 @@
-use crate::state::Office;
+use crate::state::{Office, WorkspaceView};
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, egui};
 use deskbound_protocol::{
@@ -367,7 +367,7 @@ pub(crate) fn select_worker(
     mut contexts: EguiContexts,
     mut office: ResMut<Office>,
 ) {
-    if office.list_only {
+    if office.list_only || office.workspace_view == WorkspaceView::Work {
         return;
     }
     if let (Ok(window), Ok((camera, camera_transform)), Some(context)) =
