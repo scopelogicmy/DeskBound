@@ -49,9 +49,9 @@ pub(super) fn settings(ui: &mut egui::Ui, office: &mut Office, network: &Network
     };
     ui.label("Profile changes apply to the next run. This run keeps its frozen settings.");
     ui.label("ID · change to create a new identity");
-    ui.text_edit_singleline(&mut configuration.id);
+    super::theme::text_field(ui, &mut configuration.id);
     ui.label("Name");
-    ui.text_edit_singleline(&mut configuration.name);
+    super::theme::text_field(ui, &mut configuration.name);
     egui::ComboBox::from_id_salt("role")
         .selected_text(format!("{:?}", configuration.role))
         .show_ui(ui, |ui| {
@@ -73,9 +73,9 @@ pub(super) fn settings(ui: &mut egui::Ui, office: &mut Office, network: &Network
         ui.selectable_value(&mut configuration.runtime, RuntimeKind::Codex, "Codex");
     });
     ui.label("Model · empty uses provider default");
-    ui.text_edit_singleline(&mut configuration.model);
+    super::theme::text_field(ui, &mut configuration.model);
     ui.label("Role instructions");
-    ui.add(egui::TextEdit::multiline(&mut configuration.instructions).desired_rows(8));
+    ui.add(super::theme::text_area(&mut configuration.instructions).desired_rows(8));
     ui.checkbox(&mut configuration.allow_edits, "Allow workspace edits");
     ui.checkbox(&mut configuration.allow_shell, "Allow shell tools");
     ui.checkbox(
@@ -84,7 +84,7 @@ pub(super) fn settings(ui: &mut egui::Ui, office: &mut Office, network: &Network
     );
     let mut skills = configuration.skills.join(", ");
     ui.label("Skills · comma-separated paths");
-    if ui.text_edit_singleline(&mut skills).changed() {
+    if super::theme::text_field(ui, &mut skills).changed() {
         configuration.skills = skills
             .split(',')
             .map(str::trim)
@@ -103,7 +103,7 @@ pub(super) fn settings(ui: &mut egui::Ui, office: &mut Office, network: &Network
 pub(super) fn documents(ui: &mut egui::Ui, office: &mut Office, network: &Network) {
     let mut document_to_save = None;
     ui.label("Project instruction and skill files");
-    ui.text_edit_singleline(&mut office.project);
+    super::theme::text_field(ui, &mut office.project);
     if ui.button("Discover files").clicked() {
         send(
             network,
@@ -126,7 +126,7 @@ pub(super) fn documents(ui: &mut egui::Ui, office: &mut Office, network: &Networ
             );
         }
     }
-    ui.text_edit_singleline(&mut office.document_path);
+    super::theme::text_field(ui, &mut office.document_path);
     if ui.button("Open / create file").clicked() {
         send(
             network,
@@ -139,7 +139,7 @@ pub(super) fn documents(ui: &mut egui::Ui, office: &mut Office, network: &Networ
     }
     if let Some(document) = &mut office.document {
         ui.label(&document.relative_path);
-        ui.add(egui::TextEdit::multiline(&mut document.text).desired_rows(16));
+        ui.add(super::theme::text_area(&mut document.text).desired_rows(16));
         if ui.button("Save with conflict check").clicked() {
             document_to_save = Some(Command::WriteDocument {
                 project_path: office.project.clone(),

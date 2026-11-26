@@ -330,9 +330,9 @@ fn verification_section(
     ui.separator();
     ui.heading("Verification");
     ui.label("Program");
-    ui.text_edit_singleline(&mut office.verification_program);
+    super::theme::text_field(ui, &mut office.verification_program);
     ui.label("Arguments");
-    ui.text_edit_singleline(&mut office.verification_arguments);
+    super::theme::text_field(ui, &mut office.verification_arguments);
     ui.label(
         "Arguments are split on whitespace; embedded spaces and shell syntax are not supported, and no shell is invoked.",
     );

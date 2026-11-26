@@ -20,7 +20,7 @@ pub(crate) fn thread(ui: &mut egui::Ui, office: &mut Office, network: &Network) 
     cancellation_controls(ui, office, network, &task);
     ui.separator();
     ui.horizontal(|ui| {
-        ui.text_edit_singleline(&mut office.search);
+        super::theme::text_field(ui, &mut office.search);
         if ui.button("Search conversation").clicked() {
             if let Err(error) = office.request_history(network, None) {
                 office.error = error;
@@ -61,7 +61,7 @@ pub(crate) fn thread(ui: &mut egui::Ui, office: &mut Office, network: &Network) 
     ui.separator();
     ui.collapsing("Add a note to the recorded conversation", |ui| {
         ui.label("This saves a note. Use a follow-up run below to ask the agent to do more work.");
-        ui.add(egui::TextEdit::multiline(&mut office.composer).desired_rows(3));
+        ui.add(super::theme::text_area(&mut office.composer).desired_rows(3));
         if ui
             .add_enabled(
                 office.connected

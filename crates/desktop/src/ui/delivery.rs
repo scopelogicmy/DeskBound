@@ -518,7 +518,7 @@ fn apply_section(
         return;
     };
     ui.label("Target branch");
-    ui.text_edit_singleline(&mut office.delivery_branch);
+    super::theme::text_field(ui, &mut office.delivery_branch);
     ui.add(
         egui::Label::new(format!(
             "Expected current branch head: {}",

@@ -113,12 +113,12 @@ fn summary_details(ui: &mut egui::Ui, summary: &ContinuationSummary) {
 fn continuation_form(ui: &mut egui::Ui, office: &mut Office, network: &Network, task: &TaskRecord) {
     ui.heading("Start a follow-up run");
     ui.label("What should the agent do next?");
-    ui.add(egui::TextEdit::multiline(&mut office.continuation_title).desired_rows(3));
+    ui.add(super::theme::text_area(&mut office.continuation_title).desired_rows(3));
     ui.collapsing("Advanced · choose a base commit", |ui| {
         ui.label(
             "Optional full 40 or 64 character commit SHA. Blank uses the latest recorded revision.",
         );
-        ui.text_edit_singleline(&mut office.continuation_base);
+        super::theme::text_field(ui, &mut office.continuation_base);
     });
 
     let title = validate_title(&office.continuation_title);

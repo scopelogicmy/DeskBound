@@ -53,11 +53,10 @@ pub(crate) fn show(context: &egui::Context, office: &mut Office, network: &Netwo
                 content = content.vertical_scroll_offset(0.);
             }
             content.show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 6.;
                 ui.heading("What should the agent work on?");
                 ui.label("For example: Fix the failing login test and explain the cause.");
                 let request = ui.add(
-                    egui::TextEdit::multiline(&mut office.task_title)
+                    super::theme::text_area(&mut office.task_title)
                         .id_salt("new_task_request")
                         .hint_text("Describe the task")
                         .desired_width(f32::INFINITY)
@@ -67,10 +66,10 @@ pub(crate) fn show(context: &egui::Context, office: &mut Office, network: &Netwo
                     request.request_focus();
                 }
 
-                ui.add_space(6.);
+                ui.add_space(8.);
                 ui.label(egui::RichText::new("Project").strong());
                 ui.horizontal(|ui| {
-                    ui.text_edit_singleline(&mut office.project);
+                    super::theme::text_field(ui, &mut office.project);
                     if ui
                         .add_enabled(
                             !project_state.browse_pending(),

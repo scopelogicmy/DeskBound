@@ -69,7 +69,7 @@ pub(crate) fn apply(context: &egui::Context) {
         .insert(egui::TextStyle::Body, egui::FontId::proportional(16.0));
     style
         .text_styles
-        .insert(egui::TextStyle::Button, egui::FontId::proportional(14.0));
+        .insert(egui::TextStyle::Button, egui::FontId::proportional(16.0));
     style
         .text_styles
         .insert(egui::TextStyle::Small, egui::FontId::proportional(14.0));
@@ -103,4 +103,22 @@ pub(crate) fn status(ui: &mut egui::Ui, text: &str, color: egui::Color32) {
                 ui.label(egui::RichText::new(text).small().color(INK));
             });
         });
+}
+
+pub(crate) fn text_field(ui: &mut egui::Ui, text: &mut String) -> egui::Response {
+    let vertical_padding =
+        ((CONTROL_HEIGHT - ui.text_style_height(&egui::TextStyle::Body)) / 2.).max(0.) as i8;
+    ui.add(
+        egui::TextEdit::singleline(text)
+            .font(egui::TextStyle::Body)
+            .margin(egui::Margin::symmetric(12, vertical_padding))
+            .min_size(egui::vec2(0., CONTROL_HEIGHT)),
+    )
+}
+
+pub(crate) fn text_area(text: &mut String) -> egui::TextEdit<'_> {
+    egui::TextEdit::multiline(text)
+        .font(egui::TextStyle::Body)
+        .margin(egui::Margin::symmetric(12, 10))
+        .desired_width(f32::INFINITY)
 }
