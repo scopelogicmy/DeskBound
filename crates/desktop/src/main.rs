@@ -1,6 +1,7 @@
 use deskbound_protocol::application::{ActiveWork, ActiveWorkClose, Command};
 mod connection;
 mod office;
+mod office_view;
 mod ui;
 
 use bevy::{
@@ -212,9 +213,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             (
                 receive_updates,
                 office::synchronize,
-                office::select_worker,
                 office::animate_workers,
                 ui::inspector::inspector,
+                office_view::fit_camera,
+                office::select_worker,
                 ui::shutdown::shutdown_dialog,
                 request_close,
                 benchmark_exit,
