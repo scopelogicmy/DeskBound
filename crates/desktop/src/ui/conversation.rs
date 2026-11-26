@@ -8,12 +8,13 @@ const SHORT_COMMIT_SHA_CHARACTERS: usize = 40;
 const LONG_COMMIT_SHA_CHARACTERS: usize = 64;
 
 pub(crate) fn conversation(ui: &mut egui::Ui, office: &mut Office, network: &Network) {
+    office.reconcile_draft();
     let Some(task) = office.task().cloned() else {
         ui.label("Select a task to continue its conversation.");
         return;
     };
     ui.heading("Continue conversation");
-    ui.label(format!("Conversation: {}", task.thread_id));
+    ui.label("Each continuation starts a separate run in this conversation.");
     ui.separator();
     ui.heading("Runs");
     match conversation_record(office, &task) {
@@ -52,25 +53,15 @@ fn conversation_record<'a>(
 fn run_details(ui: &mut egui::Ui, run: &TaskRecord, selected: bool) {
     ui.group(|ui| {
         let heading = if selected {
-            format!("Run {} · selected", run.run_id.as_str())
+            "Current run"
         } else {
-            format!("Run {} · historical", run.run_id.as_str())
+            "Earlier run"
         };
         ui.label(egui::RichText::new(heading).strong());
-        ui.label(format!("Task: {}", run.id));
         ui.label(format!("State: {}", state_text(&run.state)));
-        ui.label(format!(
-            "Configuration revision: {}",
-            run.configuration_revision
-        ));
-        ui.label(format!(
-            "Base revision: {}",
-            run.base_revision.as_deref().unwrap_or("not recorded")
-        ));
-        ui.label(format!(
-            "Recorded revision: {}",
-            run.revision.as_deref().unwrap_or("not checkpointed")
-        ));
+        if let Some(revision) = &run.revision {
+            ui.label(format!("Recorded revision: {}", short_revision(revision)));
+        }
     });
 }
 
@@ -88,8 +79,10 @@ fn state_text(state: &TaskState) -> String {
 }
 
 fn continuation_summary(ui: &mut egui::Ui, task: &TaskRecord) {
-    ui.label("Continuation starts a fresh native session with bounded recorded context.");
-    ui.label("Omitted output remains behind paged references in the original run.");
+    ui.label(
+        "A follow-up starts a new run. It cannot steer or interrupt a run that is already active.",
+    );
+    ui.label("The new run receives a bounded selection of recorded conversation context. Older output stays available in the original run.");
     match &task.continuation {
         Some(summary) => summary_details(ui, summary),
         None => {
@@ -101,14 +94,11 @@ fn continuation_summary(ui: &mut egui::Ui, task: &TaskRecord) {
 fn summary_details(ui: &mut egui::Ui, summary: &ContinuationSummary) {
     ui.group(|ui| {
         ui.label(egui::RichText::new("Recorded continuation context").strong());
-        ui.label(format!(
-            "Fresh native session: {}",
-            if summary.fresh_native_session {
-                "yes"
-            } else {
-                "no"
-            }
-        ));
+        ui.label(if summary.fresh_native_session {
+            "Starts a fresh native session"
+        } else {
+            "Session reuse was recorded"
+        });
         ui.label(format!("Included messages: {}", summary.included_messages));
         ui.label(format!("Included bytes: {}", summary.included_bytes));
         ui.label(format!(
@@ -131,17 +121,20 @@ fn summary_details(ui: &mut egui::Ui, summary: &ContinuationSummary) {
 }
 
 fn continuation_form(ui: &mut egui::Ui, office: &mut Office, network: &Network, task: &TaskRecord) {
-    ui.heading("Start continuation run");
-    ui.label("Request title");
-    ui.text_edit_singleline(&mut office.continuation_title);
-    ui.label("Base commit SHA · optional, full 40 or 64 hex characters");
-    ui.label("Blank uses the latest run's recorded revision.");
-    ui.text_edit_singleline(&mut office.continuation_base);
+    ui.heading("Start a follow-up run");
+    ui.label("What should the agent do next?");
+    ui.add(egui::TextEdit::multiline(&mut office.continuation_title).desired_rows(3));
+    ui.collapsing("Advanced · choose a base commit", |ui| {
+        ui.label(
+            "Optional full 40 or 64 character commit SHA. Blank uses the latest recorded revision.",
+        );
+        ui.text_edit_singleline(&mut office.continuation_base);
+    });
 
     let title = validate_title(&office.continuation_title);
     let base_revision = parse_base_revision(&office.continuation_base);
     if title.is_err() {
-        ui.label("Enter a request title to enable continuation.");
+        ui.label("Describe the follow-up to enable this new run.");
     }
     if let Err(message) = &base_revision {
         ui.colored_label(egui::Color32::DARK_RED, message);
@@ -149,11 +142,18 @@ fn continuation_form(ui: &mut egui::Ui, office: &mut Office, network: &Network, 
 
     let ready = title.is_ok() && base_revision.is_ok();
     if ui
-        .add_enabled(ready, egui::Button::new("Start continuation run"))
+        .add_enabled(ready, egui::Button::new("Start follow-up run"))
         .clicked()
     {
         submit_continuation(office, network, &task.thread_id, title, base_revision);
     }
+}
+
+fn short_revision(revision: &str) -> &str {
+    revision
+        .char_indices()
+        .nth(12)
+        .map_or(revision, |(index, _)| &revision[..index])
 }
 
 fn submit_continuation(

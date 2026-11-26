@@ -33,7 +33,7 @@ fn identity(ui: &mut egui::Ui, office: &Office, task: &TaskRecord) {
         .as_ref()
         .filter(|changes| changes.identity.task_id == task.id);
     ui.heading("Candidate");
-    ui.add(egui::Label::new(format!("Task: {} · {}", task.id, task.spec.title)).selectable(true));
+    ui.label(&task.spec.title);
     match &task.worktree_path {
         Some(path) => ui.add(egui::Label::new(format!("Worktree: {path}")).selectable(true)),
         None => ui.label("Worktree: not recorded"),
@@ -121,7 +121,7 @@ fn changed_path_label(path: &ChangedPath) -> String {
         ChangedPathStatus::Deleted => format!("Deleted · {}", path.path),
         ChangedPathStatus::Renamed { from } => format!("Renamed · {from} → {}", path.path),
         ChangedPathStatus::Copied { from } => format!("Copied · {from} → {}", path.path),
-        ChangedPathStatus::TypeChanged => format!("TypeChanged · {}", path.path),
+        ChangedPathStatus::TypeChanged => format!("File type changed · {}", path.path),
         ChangedPathStatus::Unmerged => format!("Unmerged · {}", path.path),
     }
 }
@@ -315,7 +315,10 @@ fn application_outcome(ui: &mut egui::Ui, office: &Office) {
 }
 
 fn short_revision(revision: &str) -> &str {
-    revision.get(..12).unwrap_or(revision)
+    revision
+        .char_indices()
+        .nth(12)
+        .map_or(revision, |(index, _)| &revision[..index])
 }
 
 fn verification_section(
