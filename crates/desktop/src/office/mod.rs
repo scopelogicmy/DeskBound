@@ -76,10 +76,11 @@ fn target_for(task: &TaskRecord, tasks: &[&TaskRecord]) -> Vec3 {
         position(role, desk) + Vec3::new(0., -38., 2.)
     } else {
         let queued = queue_position(task, tasks);
-        position(role, 0)
+        let role_origin = position(role, 1);
+        role_origin
             + Vec3::new(
-                (queued % 3) as f32 * 100.,
-                -90. - (queued / 3) as f32 * 58.,
+                -90. + (queued % 4) as f32 * 46.,
+                -104. - (queued / 4) as f32 * 44.,
                 2.,
             )
     }
@@ -212,7 +213,7 @@ pub(crate) fn synchronize(
             .spawn((
                 Sprite::from_color(
                     worker_color(task, office.selected_task.as_deref() == Some(&task.id)),
-                    Vec2::new(24., 30.),
+                    Vec2::new(30., 38.),
                 ),
                 Transform::from_translation(entry),
                 Worker {
@@ -228,8 +229,8 @@ pub(crate) fn synchronize(
             ))
             .with_children(|parent| {
                 parent.spawn((
-                    Sprite::from_color(Color::srgb(0.87, 0.66, 0.47), Vec2::new(19., 19.)),
-                    Transform::from_xyz(0., 20., 1.),
+                    Sprite::from_color(Color::srgb(0.87, 0.66, 0.47), Vec2::new(23., 23.)),
+                    Transform::from_xyz(0., 25., 1.),
                 ));
             });
     }
@@ -291,7 +292,7 @@ fn synchronize_idle_residents(
         let location = role_origin + Vec3::new(-70., -55. - role_residents as f32 * 46., 2.);
         commands
             .spawn((
-                Sprite::from_color(Color::srgb(0.58, 0.48, 0.37), Vec2::new(24., 30.)),
+                Sprite::from_color(Color::srgb(0.58, 0.48, 0.37), Vec2::new(30., 38.)),
                 Transform::from_translation(location),
                 IdleResident {
                     id: agent.id.clone(),
@@ -301,8 +302,8 @@ fn synchronize_idle_residents(
             ))
             .with_children(|parent| {
                 parent.spawn((
-                    Sprite::from_color(Color::srgb(0.87, 0.66, 0.47), Vec2::new(19., 19.)),
-                    Transform::from_xyz(0., 20., 1.),
+                    Sprite::from_color(Color::srgb(0.87, 0.66, 0.47), Vec2::new(23., 23.)),
+                    Transform::from_xyz(0., 25., 1.),
                 ));
             });
     }
@@ -369,10 +370,61 @@ pub(crate) fn select_worker(
     if office.list_only {
         return;
     }
-    if let (Ok(_window), Ok((camera, camera_transform)), Some(context)) =
+    if let (Ok(window), Ok((camera, camera_transform)), Some(context)) =
         (windows.single(), camera.single(), contexts.try_ctx_mut())
     {
         let painter = context.layer_painter(egui::LayerId::background());
+        let cursor = window
+            .cursor_position()
+            .map(|cursor| egui::pos2(cursor.x, cursor.y));
+        let mut hovered_task = None;
+        let mut hovered_agent = None;
+        for (transform, worker) in &workers {
+            let Ok(point) = camera.world_to_viewport(camera_transform, transform.translation)
+            else {
+                continue;
+            };
+            if cursor.is_some_and(|cursor| cursor.distance(egui::pos2(point.x, point.y)) <= 34.) {
+                hovered_task = Some(worker.id.as_str());
+            }
+            if office.selected_task.as_deref() == Some(&worker.id) {
+                painter.circle_stroke(
+                    egui::pos2(point.x, point.y),
+                    25.,
+                    egui::Stroke::new(3., egui::Color32::from_rgb(255, 236, 150)),
+                );
+            }
+        }
+        for (transform, resident) in &residents {
+            let Ok(point) = camera.world_to_viewport(camera_transform, transform.translation)
+            else {
+                continue;
+            };
+            if cursor.is_some_and(|cursor| cursor.distance(egui::pos2(point.x, point.y)) <= 34.) {
+                hovered_agent = Some(resident.id.as_str());
+            }
+            if office.selected_agent == resident.id {
+                painter.circle_stroke(
+                    egui::pos2(point.x, point.y),
+                    25.,
+                    egui::Stroke::new(3., egui::Color32::from_rgb(255, 236, 150)),
+                );
+            }
+        }
+        let detail_task = if hovered_task.is_some() {
+            hovered_task
+        } else if hovered_agent.is_none() {
+            office.selected_task.as_deref()
+        } else {
+            None
+        };
+        let detail_agent = if hovered_agent.is_some() {
+            hovered_agent
+        } else if hovered_task.is_none() && office.selected_task.is_none() {
+            (!office.selected_agent.is_empty()).then_some(office.selected_agent.as_str())
+        } else {
+            None
+        };
         for (role, name) in ["Planning", "Building", "Reviewing", "Testing"]
             .into_iter()
             .enumerate()
@@ -389,22 +441,61 @@ pub(crate) fn select_worker(
                 .iter()
                 .filter(|task| task.state.desk().is_some())
                 .count();
-            let waiting = tasks.len() - occupied;
+            let mut queued: Vec<_> = office
+                .snapshot
+                .tasks
+                .iter()
+                .filter(|task| {
+                    role_index(task.configuration.role) == role && task.state == TaskState::Queued
+                })
+                .collect();
+            queued.sort_by_key(|task| task.created_sequence);
+            let waiting = queued.len();
             if let Ok(point) = camera
                 .world_to_viewport(camera_transform, position(role, 1) + Vec3::new(0., 98., 0.))
             {
                 let label = egui::Rect::from_center_size(
                     egui::pos2(point.x, point.y),
-                    egui::vec2(210., 29.),
+                    egui::vec2(210., 30.),
                 );
                 painter.rect_filled(label, 7., egui::Color32::from_rgb(77, 61, 48));
                 painter.text(
                     egui::pos2(point.x, point.y),
                     egui::Align2::CENTER_CENTER,
                     format!("{name} {occupied}/3 · {waiting} waiting"),
-                    egui::FontId::proportional(14.),
+                    egui::FontId::proportional(15.),
                     egui::Color32::from_rgb(250, 239, 218),
                 );
+                if waiting > 0 {
+                    let shown = queued
+                        .iter()
+                        .take(3)
+                        .map(|task| task.configuration.name.as_str())
+                        .collect::<Vec<_>>()
+                        .join(" · ");
+                    let overflow = waiting.saturating_sub(3);
+                    let summary = if overflow > 0 {
+                        format!("Queue: {shown} · +{overflow}")
+                    } else {
+                        format!("Queue: {shown}")
+                    };
+                    let queue_label = painter.layout(
+                        summary,
+                        egui::FontId::proportional(12.),
+                        egui::Color32::from_rgb(250, 239, 218),
+                        200.,
+                    );
+                    let queue_rect = egui::Rect::from_min_size(
+                        egui::pos2(point.x - 100., point.y + 19.),
+                        egui::vec2(200., queue_label.size().y + 10.),
+                    );
+                    painter.rect_filled(queue_rect, 5., egui::Color32::from_rgb(77, 61, 48));
+                    painter.galley(
+                        queue_rect.min + egui::vec2(6., 5.),
+                        queue_label,
+                        egui::Color32::from_rgb(250, 239, 218),
+                    );
+                }
             }
             for desk in 0..3 {
                 if let Ok(point) = camera.world_to_viewport(
@@ -413,7 +504,7 @@ pub(crate) fn select_worker(
                 ) {
                     let tag = egui::Rect::from_center_size(
                         egui::pos2(point.x, point.y),
-                        egui::vec2(52., 20.),
+                        egui::vec2(56., 24.),
                     );
                     painter.rect_filled(
                         tag,
@@ -424,13 +515,16 @@ pub(crate) fn select_worker(
                         egui::pos2(point.x, point.y),
                         egui::Align2::CENTER_CENTER,
                         format!("Desk {}", desk + 1),
-                        egui::FontId::proportional(11.),
+                        egui::FontId::proportional(12.),
                         egui::Color32::from_rgb(250, 239, 218),
                     );
                 }
             }
         }
         for (transform, worker) in &workers {
+            if detail_task != Some(worker.id.as_str()) {
+                continue;
+            }
             let Some(task) = office
                 .snapshot
                 .tasks
@@ -486,8 +580,8 @@ pub(crate) fn select_worker(
             ) {
                 let text_color = egui::Color32::from_rgb(250, 239, 218);
                 let label = painter.layout(
-                    format!("{}\n{status}{parent}{blocker}", task.configuration.name),
-                    egui::FontId::proportional(12.),
+                    format!("{} · {status}{parent}{blocker}", task.configuration.name),
+                    egui::FontId::proportional(14.),
                     text_color,
                     184.,
                 );
@@ -506,13 +600,16 @@ pub(crate) fn select_worker(
             }
         }
         for (transform, resident) in &residents {
+            if detail_agent != Some(resident.id.as_str()) {
+                continue;
+            }
             if let Ok(point) = camera.world_to_viewport(
                 camera_transform,
                 transform.translation + Vec3::new(0., -28., 0.),
             ) {
                 let label = painter.layout(
-                    format!("{}\nIdle", resident.name),
-                    egui::FontId::proportional(12.),
+                    format!("{} · Idle", resident.name),
+                    egui::FontId::proportional(14.),
                     egui::Color32::from_rgb(250, 239, 218),
                     150.,
                 );
@@ -557,7 +654,7 @@ pub(crate) fn select_worker(
     };
     if let Some((_, worker)) = workers
         .iter()
-        .find(|(transform, _)| transform.translation.truncate().distance(world) < 30.)
+        .find(|(transform, _)| transform.translation.truncate().distance(world) < 38.)
     {
         office.selected_task = Some(worker.id.clone());
         office.messages.clear();
@@ -565,7 +662,7 @@ pub(crate) fn select_worker(
     }
     if let Some((_, resident)) = residents
         .iter()
-        .find(|(transform, _)| transform.translation.truncate().distance(world) < 30.)
+        .find(|(transform, _)| transform.translation.truncate().distance(world) < 38.)
     {
         office.selected_agent = resident.id.clone();
         office.configuration = office
@@ -767,6 +864,35 @@ mod tests {
             [0, 1, 2]
         );
         assert_ne!(target_for(&second, &tasks), target_for(&third, &tasks));
+    }
+
+    #[test]
+    fn queue_slots_remain_inside_their_role_area_and_do_not_overlap() {
+        let tasks: Vec<_> = (0..5)
+            .map(|index| task(&format!("queued-{index}"), index + 1, TaskState::Queued))
+            .collect();
+        let references: Vec<_> = tasks.iter().collect();
+        let positions: Vec<_> = tasks
+            .iter()
+            .map(|task| target_for(task, &references).truncate())
+            .collect();
+        for (index, first) in positions.iter().enumerate() {
+            for second in positions.iter().skip(index + 1) {
+                assert!(first.distance(*second) >= 44.);
+            }
+            assert!((first.x - position(1, 1).x).abs() <= 91.);
+            assert!(first.y < position(1, 0).y - 80.);
+        }
+    }
+
+    #[test]
+    fn each_role_has_three_distinct_working_desk_slots() {
+        for role in 0..4 {
+            let desks = (0..3).map(|desk| position(role, desk)).collect::<Vec<_>>();
+            assert_eq!(desks.len(), 3);
+            assert!(desks[0].distance(desks[1]) >= 100.);
+            assert!(desks[1].distance(desks[2]) >= 100.);
+        }
     }
 
     #[test]
