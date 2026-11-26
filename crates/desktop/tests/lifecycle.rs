@@ -50,6 +50,11 @@ fn workspace_root() -> PathBuf {
 }
 
 fn service_binary() -> Result<PathBuf, String> {
+    static BINARY: std::sync::OnceLock<Result<PathBuf, String>> = std::sync::OnceLock::new();
+    BINARY.get_or_init(build_service_binary).clone()
+}
+
+fn build_service_binary() -> Result<PathBuf, String> {
     let executable =
         std::env::current_exe().map_err(|error| format!("test executable unknown: {error}"))?;
     if let Some(binary) = service_binary_beside(&executable) {
@@ -98,7 +103,10 @@ impl Fixture {
             .canonicalize()
             .map_err(|error| format!("fixture root cannot be resolved: {error}"))?;
         let paths = ApplicationPaths::at(root.join("data"));
-        let executable = service_binary()?;
+        let source = service_binary()?;
+        let executable = root.join(SERVICE_EXECUTABLE_NAME);
+        fs::copy(source, &executable)
+            .map_err(|error| format!("fixture executable copy failed: {error}"))?;
         Ok(Self {
             root,
             paths,
