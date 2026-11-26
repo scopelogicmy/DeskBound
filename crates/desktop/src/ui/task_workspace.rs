@@ -67,7 +67,9 @@ pub(super) fn show(context: &egui::Context, office: &mut Office, network: &Netwo
                         if ui
                             .add_sized(
                                 [88., super::super::theme::CONTROL_HEIGHT],
-                                egui::Button::new(label).selected(office.workspace_view == view),
+                                egui::Button::new(label)
+                                    .corner_radius(8)
+                                    .selected(office.workspace_view == view),
                             )
                             .clicked()
                         {
@@ -139,7 +141,7 @@ pub(super) fn show(context: &egui::Context, office: &mut Office, network: &Netwo
                             if ui
                                 .add_sized(
                                     [ui.available_width(), super::super::theme::CONTROL_HEIGHT],
-                                    egui::Button::new(&agent.name).selected(
+                                    egui::Button::new(&agent.name).frame(false).selected(
                                         office
                                             .configuration
                                             .as_ref()
@@ -324,7 +326,14 @@ fn task_row(
         ui.painter().rect_stroke(
             response.rect.shrink(1.),
             8.,
-            egui::Stroke::new(2., super::super::theme::ACCENT),
+            egui::Stroke::new(
+                1.,
+                if response.has_focus() {
+                    super::super::theme::ACCENT
+                } else {
+                    super::super::theme::BORDER
+                },
+            ),
             egui::StrokeKind::Inside,
         );
     }
