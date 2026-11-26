@@ -166,33 +166,46 @@ fn message_entry(
     let is_user = matches!(message.kind, MessageKind::User);
     let is_tool = matches!(message.kind, MessageKind::Tool { .. });
     if is_tool {
+        ui.add_space(4.);
         ui.collapsing(tool_label(&message.kind), |ui| {
+            ui.add(egui::Label::new(&message.text).selectable(true).wrap());
+            output_link(ui, message, selected_output);
+        });
+        ui.add_space(4.);
+        return;
+    }
+    if matches!(message.kind, MessageKind::System) {
+        ui.collapsing(speaker_label(&message.kind), |ui| {
             ui.add(egui::Label::new(&message.text).selectable(true).wrap());
             output_link(ui, message, selected_output);
         });
         return;
     }
-    let fill = if is_user {
-        super::theme::CANVAS
-    } else {
-        super::theme::SURFACE
-    };
-    egui::Frame::new()
-        .fill(fill)
-        .inner_margin(egui::Margin::symmetric(14, 10))
-        .corner_radius(10)
-        .stroke(egui::Stroke::new(1., super::theme::BORDER))
-        .show(ui, |ui| {
-            ui.label(
-                egui::RichText::new(speaker_label(&message.kind))
-                    .small()
-                    .strong()
-                    .color(super::theme::MUTED),
-            );
-            ui.add(egui::Label::new(&message.text).selectable(true).wrap());
-            output_link(ui, message, selected_output);
+    if is_user {
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+            let width = (ui.available_width() * 0.78).min(660.);
+            egui::Frame::new()
+                .fill(egui::Color32::from_rgb(53, 86, 109))
+                .inner_margin(egui::Margin::symmetric(18, 14))
+                .corner_radius(18)
+                .show(ui, |ui| {
+                    ui.set_max_width(width);
+                    ui.add(egui::Label::new(&message.text).selectable(true).wrap());
+                    output_link(ui, message, selected_output);
+                });
         });
-    ui.add_space(4.);
+        ui.add_space(24.);
+    } else {
+        ui.add_space(14.);
+        ui.label(
+            egui::RichText::new(speaker_label(&message.kind))
+                .small()
+                .color(super::theme::MUTED),
+        );
+        ui.add(egui::Label::new(&message.text).selectable(true).wrap());
+        output_link(ui, message, selected_output);
+        ui.add_space(16.);
+    }
 }
 
 fn output_link(

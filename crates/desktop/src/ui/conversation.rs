@@ -13,45 +13,51 @@ pub(crate) fn reply_composer(
     network: &Network,
     task: &TaskRecord,
 ) {
-    ui.separator();
-    ui.add(super::theme::text_area(&mut office.continuation_title).desired_rows(2));
-    ui.horizontal(|ui| {
-        ui.menu_button("More", |ui| {
-            egui::ScrollArea::vertical()
-                .max_height(240.)
-                .show(ui, |ui| {
-                    reply_options(ui, office, network, task);
+    egui::Frame::new()
+        .fill(super::theme::PANEL)
+        .inner_margin(egui::Margin::symmetric(16, 10))
+        .stroke(egui::Stroke::new(1., super::theme::BORDER))
+        .show(ui, |ui| {
+            ui.add(super::theme::text_area(&mut office.continuation_title).desired_rows(2));
+            ui.horizontal(|ui| {
+                ui.menu_button("Options", |ui| {
+                    egui::ScrollArea::vertical()
+                        .max_height(240.)
+                        .show(ui, |ui| {
+                            reply_options(ui, office, network, task);
+                        });
                 });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let title = validate_title(&office.continuation_title);
+                    let active = office
+                        .snapshot
+                        .tasks
+                        .iter()
+                        .any(|run| run.thread_id == task.thread_id && !run.state.is_terminal());
+                    let pending =
+                        office.continuation_pending.as_deref() == Some(task.thread_id.as_str());
+                    let base_revision = parse_base_revision(&office.continuation_base);
+                    let title_is_empty = title.is_err();
+                    let ready = title.is_ok()
+                        && base_revision.is_ok()
+                        && office.connected
+                        && !active
+                        && !pending
+                        && office.continuation_title.len() <= 65_536;
+                    if ui.add_enabled(ready, egui::Button::new("Send")).clicked() {
+                        submit_continuation(office, network, &task.thread_id, title, base_revision);
+                    }
+                    if active {
+                        ui.label("Run active · draft saved")
+                            .on_hover_text("Finish or stop this run to send your reply.");
+                    } else if pending {
+                        ui.label("Sending…");
+                    } else if title_is_empty {
+                        ui.label("Write a reply");
+                    }
+                });
+            });
         });
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let title = validate_title(&office.continuation_title);
-            let active = office
-                .snapshot
-                .tasks
-                .iter()
-                .any(|run| run.thread_id == task.thread_id && !run.state.is_terminal());
-            let pending = office.continuation_pending.as_deref() == Some(task.thread_id.as_str());
-            let base_revision = parse_base_revision(&office.continuation_base);
-            let title_is_empty = title.is_err();
-            let ready = title.is_ok()
-                && base_revision.is_ok()
-                && office.connected
-                && !active
-                && !pending
-                && office.continuation_title.len() <= 65_536;
-            if ui.add_enabled(ready, egui::Button::new("Send")).clicked() {
-                submit_continuation(office, network, &task.thread_id, title, base_revision);
-            }
-            if active {
-                ui.label("Run active · draft saved")
-                    .on_hover_text("Finish or stop this run to send your reply.");
-            } else if pending {
-                ui.label("Sending…");
-            } else if title_is_empty {
-                ui.label("Write a reply");
-            }
-        });
-    });
 }
 
 fn reply_options(ui: &mut egui::Ui, office: &mut Office, network: &Network, task: &TaskRecord) {

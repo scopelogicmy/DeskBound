@@ -21,7 +21,7 @@ pub(super) fn show(context: &egui::Context, office: &mut Office, network: &Netwo
                     .unwrap_or(&office.project);
                 ui.label(
                     egui::RichText::new(project_name(project))
-                        .size(20.)
+                        .size(16.)
                         .strong(),
                 );
                 super::super::theme::status(
@@ -93,7 +93,11 @@ pub(super) fn show(context: &egui::Context, office: &mut Office, network: &Netwo
         .resizable(true)
         .frame(super::super::theme::panel_frame())
         .show(context, |ui| {
-            ui.heading("Tasks");
+            ui.label(
+                egui::RichText::new("Tasks")
+                    .small()
+                    .color(super::super::theme::MUTED),
+            );
             let tasks = office.snapshot.tasks.clone();
             let active: Vec<_> = tasks
                 .iter()
@@ -123,7 +127,7 @@ pub(super) fn show(context: &egui::Context, office: &mut Office, network: &Netwo
                     for task in &active {
                         task_row(ui, task, office);
                     }
-                    ui.add_space(16.);
+                    ui.add_space(8.);
                     ui.separator();
                     egui::CollapsingHeader::new(format!(
                         "Agent profiles · {}",
@@ -150,7 +154,7 @@ pub(super) fn show(context: &egui::Context, office: &mut Office, network: &Netwo
                             }
                         }
                     });
-                    ui.add_space(16.);
+                    ui.add_space(8.);
                     ui.collapsing(format!("History · {}", history.len()), |ui| {
                         for task in &history {
                             task_row(ui, task, office);
@@ -205,8 +209,12 @@ fn task_detail(ui: &mut egui::Ui, office: &mut Office, network: &Network) {
         ui.label("Choose a task from the list to inspect its work.");
         return;
     };
-    ui.heading(task.spec.title.lines().next().unwrap_or("Task"))
-        .on_hover_text(&task.spec.title);
+    ui.label(
+        egui::RichText::new(task.spec.title.lines().next().unwrap_or("Task"))
+            .size(19.)
+            .strong(),
+    )
+    .on_hover_text(&task.spec.title);
     ui.label(
         egui::RichText::new(state_label(&task.state))
             .small()
@@ -273,28 +281,26 @@ fn task_row(
     };
     let response = ui
         .push_id(&task.id, |ui| {
-            super::super::theme::card_frame()
-                .show(ui, |ui| {
-                    ui.set_min_width(ui.available_width());
-                    ui.spacing_mut().item_spacing.y = 6.;
-                    ui.add(
-                        egui::Label::new(
-                            egui::RichText::new(task.spec.title.lines().next().unwrap_or("Task"))
-                                .strong(),
-                        )
-                        .truncate(),
-                    );
-                    ui.add(
-                        egui::Label::new(
-                            egui::RichText::new(owner_and_status)
-                                .small()
-                                .color(super::super::theme::MUTED),
-                        )
-                        .truncate(),
-                    );
-                })
-                .response
-                .interact(egui::Sense::click())
+            ui.scope(|ui| {
+                ui.spacing_mut().item_spacing.y = 2.;
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(task.spec.title.lines().next().unwrap_or("Task"))
+                            .strong(),
+                    )
+                    .truncate(),
+                );
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(owner_and_status)
+                            .small()
+                            .color(super::super::theme::MUTED),
+                    )
+                    .truncate(),
+                );
+            })
+            .response
+            .interact(egui::Sense::click())
         })
         .inner
         .on_hover_text(&task.spec.title);
@@ -320,7 +326,7 @@ fn task_row(
         office.task_details_open = true;
         office.reconcile_draft();
         office.messages.clear();
-        office.tab = 5;
+        office.tab = 0;
     }
 }
 
