@@ -2,31 +2,33 @@ use bevy_egui::egui;
 
 pub(crate) const CONTROL_HEIGHT: f32 = 40.;
 
-pub(crate) const INK: egui::Color32 = egui::Color32::from_rgb(43, 42, 40);
-pub(crate) const MUTED: egui::Color32 = egui::Color32::from_rgb(106, 100, 89);
-pub(crate) const PANEL: egui::Color32 = egui::Color32::from_rgb(251, 248, 242);
-pub(crate) const CANVAS: egui::Color32 = egui::Color32::from_rgb(244, 239, 230);
-pub(crate) const SURFACE: egui::Color32 = egui::Color32::from_rgb(255, 255, 255);
-pub(crate) const BORDER: egui::Color32 = egui::Color32::from_rgb(226, 218, 204);
-pub(crate) const ACCENT: egui::Color32 = egui::Color32::from_rgb(153, 72, 43);
-pub(crate) const SUCCESS: egui::Color32 = egui::Color32::from_rgb(61, 108, 87);
-pub(crate) const WARNING: egui::Color32 = egui::Color32::from_rgb(130, 88, 24);
-pub(crate) const DANGER: egui::Color32 = egui::Color32::from_rgb(155, 60, 48);
+pub(crate) const INK: egui::Color32 = egui::Color32::from_rgb(227, 226, 233);
+pub(crate) const MUTED: egui::Color32 = egui::Color32::from_rgb(199, 204, 212);
+pub(crate) const PANEL: egui::Color32 = egui::Color32::from_rgb(29, 41, 52);
+pub(crate) const CANVAS: egui::Color32 = egui::Color32::from_rgb(23, 35, 45);
+pub(crate) const SURFACE: egui::Color32 = egui::Color32::from_rgb(32, 45, 57);
+pub(crate) const BORDER: egui::Color32 = egui::Color32::from_rgb(58, 72, 84);
+pub(crate) const ACCENT: egui::Color32 = egui::Color32::from_rgb(92, 210, 235);
+#[allow(dead_code)]
+pub(crate) const USER_BUBBLE: egui::Color32 = egui::Color32::from_rgb(53, 86, 109);
+pub(crate) const SUCCESS: egui::Color32 = egui::Color32::from_rgb(117, 204, 157);
+pub(crate) const WARNING: egui::Color32 = egui::Color32::from_rgb(242, 190, 103);
+pub(crate) const DANGER: egui::Color32 = egui::Color32::from_rgb(245, 124, 119);
 
 pub(crate) fn apply(context: &egui::Context) {
     let mut style = (*context.style()).clone();
-    style.visuals = egui::Visuals::light();
+    style.visuals = egui::Visuals::dark();
     style.visuals.override_text_color = Some(INK);
     style.visuals.panel_fill = PANEL;
     style.visuals.window_fill = PANEL;
     style.visuals.extreme_bg_color = CANVAS;
-    style.visuals.faint_bg_color = egui::Color32::from_rgb(248, 244, 237);
-    style.visuals.code_bg_color = egui::Color32::from_rgb(240, 235, 227);
+    style.visuals.faint_bg_color = egui::Color32::from_rgb(26, 38, 49);
+    style.visuals.code_bg_color = egui::Color32::from_rgb(20, 31, 41);
     style.visuals.window_stroke = egui::Stroke::new(1.0, BORDER);
     style.visuals.window_corner_radius = egui::CornerRadius::same(12);
     style.visuals.menu_corner_radius = egui::CornerRadius::same(10);
-    style.visuals.selection.bg_fill = ACCENT.gamma_multiply(0.18);
-    style.visuals.selection.stroke = egui::Stroke::new(2.0, ACCENT);
+    style.visuals.selection.bg_fill = ACCENT.gamma_multiply(0.2);
+    style.visuals.selection.stroke = egui::Stroke::new(1.0, ACCENT);
     style.visuals.hyperlink_color = ACCENT;
     style.visuals.warn_fg_color = WARNING;
     style.visuals.error_fg_color = DANGER;
@@ -43,17 +45,16 @@ pub(crate) fn apply(context: &egui::Context) {
     style.visuals.widgets.noninteractive.weak_bg_fill = PANEL;
     style.visuals.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0, BORDER);
     style.visuals.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0, MUTED);
-    style.visuals.widgets.inactive.bg_fill = egui::Color32::from_rgb(243, 238, 230);
-    style.visuals.widgets.inactive.weak_bg_fill = egui::Color32::from_rgb(247, 243, 236);
-    style.visuals.widgets.inactive.bg_stroke =
-        egui::Stroke::new(1.0, egui::Color32::from_rgb(144, 134, 119));
+    style.visuals.widgets.inactive.bg_fill = egui::Color32::from_rgb(35, 49, 61);
+    style.visuals.widgets.inactive.weak_bg_fill = egui::Color32::from_rgb(31, 44, 56);
+    style.visuals.widgets.inactive.bg_stroke = egui::Stroke::new(1.0, BORDER);
     style.visuals.widgets.inactive.fg_stroke = egui::Stroke::new(1.0, INK);
-    style.visuals.widgets.hovered.bg_fill = egui::Color32::from_rgb(237, 228, 215);
-    style.visuals.widgets.hovered.weak_bg_fill = egui::Color32::from_rgb(245, 237, 225);
+    style.visuals.widgets.hovered.bg_fill = egui::Color32::from_rgb(41, 58, 72);
+    style.visuals.widgets.hovered.weak_bg_fill = egui::Color32::from_rgb(37, 53, 67);
     style.visuals.widgets.hovered.bg_stroke = egui::Stroke::new(2.0, ACCENT);
     style.visuals.widgets.hovered.fg_stroke = egui::Stroke::new(1.0, INK);
-    style.visuals.widgets.active.bg_fill = ACCENT.gamma_multiply(0.22);
-    style.visuals.widgets.active.weak_bg_fill = ACCENT.gamma_multiply(0.12);
+    style.visuals.widgets.active.bg_fill = egui::Color32::from_rgb(47, 68, 84);
+    style.visuals.widgets.active.weak_bg_fill = egui::Color32::from_rgb(40, 60, 75);
     style.visuals.widgets.active.bg_stroke = egui::Stroke::new(2.0, ACCENT);
     style.visuals.widgets.active.fg_stroke = egui::Stroke::new(1.0, INK);
     style.spacing.item_spacing = egui::vec2(8.0, 8.0);
@@ -90,21 +91,14 @@ pub(crate) fn card_frame() -> egui::Frame {
         .fill(SURFACE)
         .inner_margin(egui::Margin::same(16))
         .corner_radius(10)
-        .stroke(egui::Stroke::new(1., BORDER))
 }
 
 pub(crate) fn status(ui: &mut egui::Ui, text: &str, color: egui::Color32) {
-    egui::Frame::new()
-        .fill(CANVAS)
-        .inner_margin(egui::Margin::symmetric(8, 4))
-        .corner_radius(12)
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                let (rect, _) = ui.allocate_exact_size(egui::vec2(8., 8.), egui::Sense::hover());
-                ui.painter().circle_filled(rect.center(), 3., color);
-                ui.label(egui::RichText::new(text).small().color(INK));
-            });
-        });
+    ui.horizontal(|ui| {
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(8., 8.), egui::Sense::hover());
+        ui.painter().circle_filled(rect.center(), 3., color);
+        ui.label(egui::RichText::new(text).small().color(INK));
+    });
 }
 
 pub(crate) fn text_field(ui: &mut egui::Ui, text: &mut String) -> egui::Response {
@@ -173,5 +167,34 @@ mod tests {
                 });
             });
         }
+    }
+
+    #[test]
+    fn body_and_muted_text_meet_contrast_target_on_surfaces() {
+        for background in [CANVAS, PANEL, SURFACE, USER_BUBBLE] {
+            assert!(contrast_ratio(INK, background) >= 4.5);
+        }
+        for background in [CANVAS, PANEL, SURFACE, USER_BUBBLE] {
+            assert!(contrast_ratio(MUTED, background) >= 4.5);
+        }
+    }
+
+    fn contrast_ratio(foreground: egui::Color32, background: egui::Color32) -> f32 {
+        let foreground_luminance = relative_luminance(foreground);
+        let background_luminance = relative_luminance(background);
+        (foreground_luminance.max(background_luminance) + 0.05)
+            / (foreground_luminance.min(background_luminance) + 0.05)
+    }
+
+    fn relative_luminance(color: egui::Color32) -> f32 {
+        let channel = |value: u8| {
+            let value = f32::from(value) / 255.0;
+            if value <= 0.04045 {
+                value / 12.92
+            } else {
+                ((value + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * channel(color.r()) + 0.7152 * channel(color.g()) + 0.0722 * channel(color.b())
     }
 }
