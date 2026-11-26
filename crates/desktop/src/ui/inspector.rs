@@ -22,6 +22,9 @@ pub(crate) fn inspector(
     let Some(context) = contexts.try_ctx_mut() else {
         return;
     };
+    if (context.zoom_factor() - office.ui_scale).abs() > 0.001 {
+        context.set_zoom_factor(office.ui_scale);
+    }
     if !*themed {
         super::theme::apply(context);
         *themed = true;

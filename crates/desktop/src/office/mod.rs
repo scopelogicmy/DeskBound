@@ -227,12 +227,7 @@ pub(crate) fn synchronize(
                     elapsed: 0.,
                 },
             ))
-            .with_children(|parent| {
-                parent.spawn((
-                    Sprite::from_color(Color::srgb(0.87, 0.66, 0.47), Vec2::new(23., 23.)),
-                    Transform::from_xyz(0., 25., 1.),
-                ));
-            });
+            .with_children(add_person_features);
     }
     synchronize_idle_residents(
         &mut commands,
@@ -241,6 +236,46 @@ pub(crate) fn synchronize(
         false,
         &residents,
     );
+}
+
+fn add_person_features(parent: &mut ChildSpawnerCommands) {
+    for (color, size, offset) in [
+        (
+            Color::srgb(0.87, 0.66, 0.47),
+            Vec2::new(23., 23.),
+            Vec3::new(0., 25., 1.),
+        ),
+        (
+            Color::srgb(0.26, 0.20, 0.17),
+            Vec2::new(23., 8.),
+            Vec3::new(0., 34., 2.),
+        ),
+        (
+            Color::srgb(0.87, 0.66, 0.47),
+            Vec2::new(7., 9.),
+            Vec3::new(-18., -9., 1.),
+        ),
+        (
+            Color::srgb(0.87, 0.66, 0.47),
+            Vec2::new(7., 9.),
+            Vec3::new(18., -9., 1.),
+        ),
+        (
+            Color::srgb(0.25, 0.27, 0.28),
+            Vec2::new(11., 10.),
+            Vec3::new(-7., -21., 1.),
+        ),
+        (
+            Color::srgb(0.25, 0.27, 0.28),
+            Vec2::new(11., 10.),
+            Vec3::new(7., -21., 1.),
+        ),
+    ] {
+        parent.spawn((
+            Sprite::from_color(color, size),
+            Transform::from_translation(offset),
+        ));
+    }
 }
 
 fn synchronize_idle_residents(
@@ -300,12 +335,7 @@ fn synchronize_idle_residents(
                     role: agent.role,
                 },
             ))
-            .with_children(|parent| {
-                parent.spawn((
-                    Sprite::from_color(Color::srgb(0.87, 0.66, 0.47), Vec2::new(23., 23.)),
-                    Transform::from_xyz(0., 25., 1.),
-                ));
-            });
+            .with_children(add_person_features);
     }
 }
 
@@ -355,6 +385,18 @@ pub(crate) fn animate_workers(
     }
 }
 
+fn office_ui_position(
+    camera: &Camera,
+    transform: &GlobalTransform,
+    location: Vec3,
+    ui_units: f32,
+) -> Option<Vec2> {
+    camera
+        .world_to_viewport(transform, location)
+        .ok()
+        .map(|point| point / ui_units)
+}
+
 pub(crate) fn select_worker(
     buttons: Res<ButtonInput<MouseButton>>,
     windows: Query<&Window>,
@@ -370,14 +412,16 @@ pub(crate) fn select_worker(
     if let (Ok(window), Ok((camera, camera_transform)), Some(context)) =
         (windows.single(), camera.single(), contexts.try_ctx_mut())
     {
+        let ui_units = context.pixels_per_point() / window.scale_factor();
         let painter = context.layer_painter(egui::LayerId::background());
         let cursor = window
             .cursor_position()
-            .map(|cursor| egui::pos2(cursor.x, cursor.y));
+            .map(|cursor| egui::pos2(cursor.x / ui_units, cursor.y / ui_units));
         let mut hovered_task = None;
         let mut hovered_agent = None;
         for (transform, worker) in &workers {
-            let Ok(point) = camera.world_to_viewport(camera_transform, transform.translation)
+            let Some(point) =
+                office_ui_position(camera, camera_transform, transform.translation, ui_units)
             else {
                 continue;
             };
@@ -388,12 +432,13 @@ pub(crate) fn select_worker(
                 painter.circle_stroke(
                     egui::pos2(point.x, point.y),
                     25.,
-                    egui::Stroke::new(3., egui::Color32::from_rgb(153, 72, 43)),
+                    egui::Stroke::new(3., egui::Color32::from_rgb(43, 42, 40)),
                 );
             }
         }
         for (transform, resident) in &residents {
-            let Ok(point) = camera.world_to_viewport(camera_transform, transform.translation)
+            let Some(point) =
+                office_ui_position(camera, camera_transform, transform.translation, ui_units)
             else {
                 continue;
             };
@@ -408,7 +453,7 @@ pub(crate) fn select_worker(
                 painter.circle_stroke(
                     egui::pos2(point.x, point.y),
                     25.,
-                    egui::Stroke::new(3., egui::Color32::from_rgb(153, 72, 43)),
+                    egui::Stroke::new(3., egui::Color32::from_rgb(43, 42, 40)),
                 );
             }
         }
@@ -452,26 +497,43 @@ pub(crate) fn select_worker(
                 .collect();
             queued.sort_by_key(|task| task.created_sequence);
             let waiting = queued.len();
-            if let Ok(point) = camera
-                .world_to_viewport(camera_transform, position(role, 1) + Vec3::new(0., 98., 0.))
-            {
+            if let Some(point) = office_ui_position(
+                camera,
+                camera_transform,
+                position(role, 1) + Vec3::new(0., 98., 0.),
+                ui_units,
+            ) {
+                let sign_width = office_ui_position(
+                    camera,
+                    camera_transform,
+                    position(role, 0) + Vec3::new(0., 98., 0.),
+                    ui_units,
+                )
+                .map_or(210., |left| ((point.x - left.x) * 3.).clamp(130., 210.));
+                let compact = sign_width < 205.;
                 let label = egui::Rect::from_center_size(
                     egui::pos2(point.x, point.y),
-                    egui::vec2(210., 30.),
+                    egui::vec2(sign_width, if compact { 44. } else { 30. }),
                 );
                 painter.rect_filled(label, 7., egui::Color32::from_rgb(77, 61, 48));
                 painter.text(
                     egui::pos2(point.x, point.y),
                     egui::Align2::CENTER_CENTER,
-                    format!("{name} {occupied}/3 · {waiting} waiting"),
+                    if compact {
+                        format!("{name}\n{occupied}/3 · {waiting} waiting")
+                    } else {
+                        format!("{name} {occupied}/3 · {waiting} waiting")
+                    },
                     egui::FontId::proportional(15.),
                     egui::Color32::from_rgb(250, 239, 218),
                 );
             }
             for desk in 0..3 {
-                if let Ok(point) = camera.world_to_viewport(
+                if let Some(point) = office_ui_position(
+                    camera,
                     camera_transform,
-                    position(role, desk) + Vec3::new(0., -6., 0.),
+                    position(role, desk) + Vec3::new(30., 22., 0.),
+                    ui_units,
                 ) {
                     painter.text(
                         egui::pos2(point.x, point.y),
@@ -485,6 +547,40 @@ pub(crate) fn select_worker(
         }
         for (transform, worker) in &workers {
             if detail_task != Some(worker.id.as_str()) {
+                if let Some(task) = office
+                    .snapshot
+                    .tasks
+                    .iter()
+                    .find(|task| task.id == worker.id && task.state.desk().is_some())
+                {
+                    if let Some(point) = office_ui_position(
+                        camera,
+                        camera_transform,
+                        transform.translation + Vec3::new(0., -35., 0.),
+                        ui_units,
+                    ) {
+                        let width = office_ui_position(
+                            camera,
+                            camera_transform,
+                            transform.translation + Vec3::new(96., -35., 0.),
+                            ui_units,
+                        )
+                        .map_or(72., |right| (right.x - point.x).abs());
+                        let mut text = egui::text::LayoutJob::simple(
+                            task.configuration.name.clone(),
+                            egui::FontId::proportional(14.),
+                            egui::Color32::from_rgb(43, 42, 40),
+                            width,
+                        );
+                        text.wrap.max_rows = 1;
+                        let label = painter.layout_job(text);
+                        painter.galley(
+                            egui::pos2(point.x - label.size().x / 2., point.y),
+                            label,
+                            egui::Color32::from_rgb(43, 42, 40),
+                        );
+                    }
+                }
                 continue;
             }
             let Some(task) = office
@@ -536,9 +632,11 @@ pub(crate) fn select_worker(
             } else {
                 String::new()
             };
-            if let Ok(point) = camera.world_to_viewport(
+            if let Some(point) = office_ui_position(
+                camera,
                 camera_transform,
                 transform.translation + Vec3::new(0., -28., 0.),
+                ui_units,
             ) {
                 let text_color = egui::Color32::from_rgb(250, 239, 218);
                 let label = painter.layout(
@@ -565,9 +663,11 @@ pub(crate) fn select_worker(
             if detail_agent != Some(resident.id.as_str()) {
                 continue;
             }
-            if let Ok(point) = camera.world_to_viewport(
+            if let Some(point) = office_ui_position(
+                camera,
                 camera_transform,
                 transform.translation + Vec3::new(0., -28., 0.),
+                ui_units,
             ) {
                 let label = painter.layout(
                     format!("{} · Idle", resident.name),

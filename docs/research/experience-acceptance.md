@@ -17,7 +17,7 @@ Implementation and verification are in progress. No 9/10 score or release accept
 
 The baseline release idle sample peaked at 139,608,064 bytes for desktop and service together. This is baseline feasibility evidence, not the redesigned release's memory result. GPU attribution was unavailable and no GPU residency was subtracted. External workloads were absent.
 
-The workspace suite passed after initial delivery integration and restoration of explicit attached-task cancellation. Desktop-specific suites and focused repository/draft tests also passed. The original connected release coding scenario passed against actual fixture files/processes. These results do not establish the final release's native workflow or live-provider compatibility.
+The workspace suite passed after initial delivery integration and restoration of explicit attached-task cancellation. The real-process transport test then passed after updating its startup wait for socket-derived connection state and adding a rejected-command health assertion. Desktop-specific suites and focused repository/draft tests also passed. The original connected release coding scenario passed against actual fixture files/processes. These results do not establish the final release's native workflow or live-provider compatibility.
 
 Native window captures under `artifacts/experience-wave2-capacity-final` cover twelve executions held at provider-start approvals, five queued builders, three target window sizes, and Work view. No provider-start approval was granted and no model turn was executed. Captures exposed defects that were corrected during integration; final captures are still required after the last changes.
 
@@ -25,12 +25,18 @@ Native window captures under `artifacts/experience-wave2-capacity-final` cover t
 
 - Independent ten-domain review on the final integrated build, average at least 9/10 and no domain below 8.
 - Five representative developers' unassisted journeys, timings, clarity, and confidence ratings.
-- Native input/focus and enlarged-text checks, approval-window interaction, completed delivery inspection, and explicit branch application from the UI.
+- Native input/focus, approval-window interaction, completed delivery inspection, and explicit branch application from the UI. Enlarged text capture is being added in the refinement pass.
 - Final release combined memory, heavy output with 10,000 retained messages, response latency, and a 30-minute mixed-workload soak.
-- Fresh real-provider execution, scoped approval/cancellation, and configuration compatibility evidence.
+- Fresh real-provider execution and scoped approval/cancellation passed for the installed Codex lifecycle/provenance journeys. Broader provider behavior remains outside this evidence.
 - Configuration-derived model labels do not prove provider/model availability. The UI does not yet have a verified live model catalog check before submission.
 - Durable wall-clock task duration is not exposed by the current task contract. No fabricated elapsed times or ETAs are displayed.
 
 ## Review rules
 
 Score the same ten domains and state/size matrix as the baseline. Report missing evidence as unverified. Scripted models and source inspection cannot prove native input behavior or live-provider compatibility. Every final report must identify its build revision and actual checks.
+
+## Independent review and refinement
+
+The first independent screenshot review scored the release 82/100. The target was not met. A second implementation pass reduces permanent attention space, keeps stale status visible locally, compacts task rows, simplifies task setup, surfaces recovery before history, and adds legible seated-worker names. Display settings now support persisted 100–150% UI scale and reduced motion. The enlarged office projection uses the same coordinate conversion as egui. A new independent review and final resource measurements must assess the refined build.
+
+The live workflow report records actual connected fixture changes and installed Codex approval denial, one audited callback plus native command success, cancellation without surviving tracked descendants, and matching skill/configuration provenance. Lifecycle and provenance were run in separate supported script modes. These are bounded compatibility checks, not proof of every provider capability.

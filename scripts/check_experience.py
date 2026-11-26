@@ -81,6 +81,16 @@ def main():
             service, url = start_service(binaries / "deskbound-service", root / "state", environment, log)
             try:
                 snapshot = post(url, token, {"type": "snapshot"})["snapshot"]
+                report["captures"].append(capture(binaries / "deskbound-desktop", url, environment, args.output, 1280, 800, ["--new-task"], label="first-run"))
+                configured = next(agent for agent in snapshot["agents"] if agent["id"] == "builder")
+                configured.update(runtime="codex", model="gpt-6-luna", allow_shell=True)
+                post(url, token, {"type": "configure_agent", "configuration": configured})
+                workspace_file = root / "workspace.json"
+                workspace_file.write_text(json.dumps({"project": str(project), "recent_projects": [str(project)], "selected_agent": "builder", "task_title": "Fix the login regression and report the check results."}))
+                report["captures"].append(capture(binaries / "deskbound-desktop", url, environment, args.output, 1280, 800, ["--new-task", "--workspace-file", str(workspace_file)], label="returning-task"))
+                invalid = root / "not-a-repository"
+                invalid.mkdir()
+                report["captures"].append(capture(binaries / "deskbound-desktop", url, environment, args.output, 1280, 800, ["--new-task", "--workspace-file", str(workspace_file), "--project", str(invalid)], label="invalid-project"))
                 report["captures"].append(capture(binaries / "deskbound-desktop", url, environment, args.output, 1280, 800, ["--new-task", "--project", str(project)]))
                 if args.composer_only:
                     report["passed"] = True
@@ -111,6 +121,7 @@ def main():
                 report.update(occupied_by_role=counts, queued=queued, approvals=len(snapshot["approvals"]))
                 for width, height in [(1024, 768), (1280, 800), (1500, 905)]:
                     report["captures"].append(capture(binaries / "deskbound-desktop", url, environment, args.output, width, height, []))
+                report["captures"].append(capture(binaries / "deskbound-desktop", url, environment, args.output, 1280, 800, ["--ui-scale", "1.25", "--idle"], label="enlarged-reduced-motion"))
                 report["captures"].append(capture(binaries / "deskbound-desktop", url, environment, args.output, 1280, 800, ["--work", "--select-task", tasks[0]]))
                 report["captures"].append(capture(binaries / "deskbound-desktop", url, environment, args.output, 1280, 800, ["--review-approval", snapshot["approvals"][0]["id"]], label="approval"))
                 report["captures"].append(capture(binaries / "deskbound-desktop", url, environment, args.output, 1280, 800, ["--work", "--select-task", tasks[0]], label="disconnected", before_capture=lambda: stop(service)))

@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::mpsc::{self, SyncSender, TrySendError};
 
-#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 struct SavedWorkspace {
     project: String,
@@ -17,6 +17,7 @@ struct SavedWorkspace {
     selected_agent: String,
     task_title: String,
     work_view: bool,
+    ui_scale: f32,
     reduced_motion: bool,
     thread_drafts: BTreeMap<String, ThreadDraft>,
 }
@@ -46,6 +47,7 @@ impl SavedWorkspace {
             selected_agent: office.selected_agent.clone(),
             task_title: office.task_title.clone(),
             work_view: office.workspace_view == WorkspaceView::Work,
+            ui_scale: office.ui_scale,
             reduced_motion: office.reduced_motion,
             thread_drafts,
         }
@@ -63,6 +65,11 @@ impl SavedWorkspace {
             WorkspaceView::Work
         } else {
             WorkspaceView::Office
+        };
+        office.ui_scale = if (1. ..=1.5).contains(&self.ui_scale) {
+            self.ui_scale
+        } else {
+            1.
         };
         office.reduced_motion = self.reduced_motion;
         office.thread_drafts = self.thread_drafts;
@@ -238,5 +245,17 @@ mod tests {
         assert_eq!(saved.task_title, office.task_title);
         fs::remove_dir_all(directory)?;
         Ok(())
+    }
+    #[test]
+    fn restoring_legacy_preferences_uses_a_readable_default_text_scale() {
+        let mut office = Office::new("http://127.0.0.1".into(), false, false, None);
+        SavedWorkspace::default().restore(&mut office);
+        assert_eq!(office.ui_scale, 1.);
+        SavedWorkspace {
+            ui_scale: 1.25,
+            ..default()
+        }
+        .restore(&mut office);
+        assert_eq!(office.ui_scale, 1.25);
     }
 }

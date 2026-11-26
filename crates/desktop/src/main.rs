@@ -49,7 +49,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         args.iter().any(|arg| arg == "--list-only"),
         benchmark,
     );
-    let preferences_path = if benchmark.is_none() && value("--service-url").is_none() {
+    let preferences_path = if let Some(path) = value("--workspace-file") {
+        Some(std::path::PathBuf::from(path))
+    } else if benchmark.is_none() && value("--service-url").is_none() {
         Some(
             ApplicationPaths::resolve()?
                 .data_directory()
@@ -59,6 +61,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         None
     };
     let persistence = preferences::WorkspacePersistence::start(preferences_path, &mut office);
+    if let Some(scale) = value("--ui-scale") {
+        let scale = scale.parse::<f32>()?;
+        if !(1. ..=1.5).contains(&scale) {
+            return Err("UI scale must be between 1.0 and 1.5".into());
+        }
+        office.ui_scale = scale;
+    }
+    if args.iter().any(|arg| arg == "--idle") {
+        office.reduced_motion = true;
+    }
     office.approval_to_open = value("--review-approval").cloned();
     if let Some(project) = value("--project") {
         office.project = project.clone();

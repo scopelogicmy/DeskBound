@@ -30,7 +30,15 @@ pub(super) fn show(context: &egui::Context, office: &mut Office, network: &Netwo
                     },
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.checkbox(&mut office.reduced_motion, "Reduced motion");
+                    ui.menu_button("Display", |ui| {
+                        ui.label(format!("Text size · {:.0}%", office.ui_scale * 100.));
+                        ui.add(
+                            egui::Slider::new(&mut office.ui_scale, 1. ..=1.5)
+                                .step_by(0.05)
+                                .show_value(false),
+                        );
+                        ui.checkbox(&mut office.reduced_motion, "Reduce motion");
+                    });
                     if office.selected_task.is_some()
                         && office.workspace_view == WorkspaceView::Office
                         && ui.button("Task details").clicked()
@@ -81,7 +89,15 @@ pub(super) fn show(context: &egui::Context, office: &mut Office, network: &Netwo
                 .id_salt("task_list")
                 .show(ui, |ui| {
                     if active.is_empty() {
-                        ui.label("No active tasks yet. Start with a new task.");
+                        if office.snapshot.tasks.is_empty() {
+                            ui.label(egui::RichText::new("Start your first task").strong());
+                            ui.label("Choose a project and describe the change you want.");
+                            if ui.link("Create a task").clicked() {
+                                office.task_composer_open = true;
+                            }
+                        } else {
+                            ui.label("No active tasks. Completed work is in History.");
+                        }
                     }
                     for task in &active {
                         task_row(ui, task, office);
@@ -230,39 +246,66 @@ fn task_row(
     office: &mut Office,
 ) {
     let selected = office.selected_task.as_deref() == Some(&task.id);
-    let mut status = state_label(&task.state);
-    if !office.connected {
-        status.push_str(" · Last known / Stale");
-    }
-    let title = truncate_row_text(task.spec.title.lines().next().unwrap_or("Task"), 24);
-    let owner_and_status =
-        truncate_row_text(&format!("{} · {status}", task.configuration.name), 30);
-    let row = format!("{title}\n{owner_and_status}");
-    let response = super::super::theme::card_frame()
-        .show(ui, |ui| {
-            ui.add_sized(
-                [ui.available_width(), 42.],
-                egui::SelectableLabel::new(selected, row),
-            )
+    let status = state_label(&task.state);
+    let owner_and_status = if office.connected {
+        format!("{} · {status}", task.configuration.name)
+    } else {
+        format!(
+            "Last known · {} · {}",
+            task.configuration.name,
+            state_label(&task.state)
+        )
+    };
+    let response = ui
+        .push_id(&task.id, |ui| {
+            super::super::theme::card_frame()
+                .show(ui, |ui| {
+                    ui.set_min_width(ui.available_width());
+                    ui.spacing_mut().item_spacing.y = 3.;
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(task.spec.title.lines().next().unwrap_or("Task"))
+                                .strong(),
+                        )
+                        .truncate(),
+                    );
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(owner_and_status)
+                                .small()
+                                .color(super::super::theme::MUTED),
+                        )
+                        .truncate(),
+                    );
+                })
+                .response
+                .interact(egui::Sense::click())
         })
         .inner
         .on_hover_text(&task.spec.title);
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(
+            egui::WidgetType::SelectableLabel,
+            ui.is_enabled(),
+            selected,
+            &task.spec.title,
+        )
+    });
+    if selected || response.has_focus() || response.hovered() {
+        ui.painter().rect_stroke(
+            response.rect.shrink(1.),
+            8.,
+            egui::Stroke::new(2., super::super::theme::ACCENT),
+            egui::StrokeKind::Inside,
+        );
+    }
     if response.clicked() {
         office.output_viewer.close();
         office.selected_task = Some(task.id.clone());
         office.task_details_open = true;
+        office.reconcile_draft();
         office.messages.clear();
         office.tab = 5;
-    }
-}
-
-fn truncate_row_text(value: &str, max_characters: usize) -> String {
-    let mut characters = value.chars();
-    let shortened: String = characters.by_ref().take(max_characters).collect();
-    if characters.next().is_some() {
-        format!("{shortened}…")
-    } else {
-        shortened
     }
 }
 
