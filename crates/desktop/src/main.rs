@@ -1,4 +1,3 @@
-mod capture;
 mod connection;
 mod office;
 mod office_view;
@@ -72,10 +71,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err("Window dimensions must be between 640×480 and 7680×4320".into());
     }
     App::new()
-        .insert_resource(capture::WindowCapture {
-            destination: value("--capture-output").map(std::path::PathBuf::from),
-            started: Instant::now(),
-        })
         .insert_resource(ClearColor(Color::srgb(0.957, 0.937, 0.902)))
         .insert_resource(Network::start(url.clone(), token))
         .insert_resource(Lifecycle::new(controller))
@@ -115,7 +110,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 office::select_worker,
                 ui::shutdown_dialog,
                 request_close,
-                capture::capture_window,
                 benchmark_exit,
             )
                 .chain(),
