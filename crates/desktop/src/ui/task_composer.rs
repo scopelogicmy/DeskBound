@@ -69,6 +69,7 @@ pub(crate) fn show(context: &egui::Context, office: &mut Office, network: &Netwo
                 ui.add_space(8.);
                 ui.label(egui::RichText::new("Project").strong());
                 ui.horizontal(|ui| {
+                    super::theme::reserve_field_action(ui, "Browse…");
                     super::theme::text_field(ui, &mut office.project);
                     if ui
                         .add_enabled(

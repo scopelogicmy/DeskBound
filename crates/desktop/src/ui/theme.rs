@@ -60,6 +60,8 @@ pub(crate) fn apply(context: &egui::Context) {
     style.spacing.button_padding = egui::vec2(12.0, 8.0);
     style.spacing.interact_size.y = CONTROL_HEIGHT;
     style.spacing.menu_margin = egui::Margin::same(8);
+    style.spacing.window_margin = egui::Margin::same(16);
+    style.spacing.text_edit_width = f32::INFINITY;
     style.spacing.indent = 16.0;
     style
         .text_styles
@@ -111,6 +113,7 @@ pub(crate) fn text_field(ui: &mut egui::Ui, text: &mut String) -> egui::Response
     ui.add(
         egui::TextEdit::singleline(text)
             .font(egui::TextStyle::Body)
+            .desired_width(ui.spacing().text_edit_width.min(ui.available_width()))
             .margin(egui::Margin::symmetric(12, vertical_padding))
             .min_size(egui::vec2(0., CONTROL_HEIGHT)),
     )
@@ -121,4 +124,14 @@ pub(crate) fn text_area(text: &mut String) -> egui::TextEdit<'_> {
         .font(egui::TextStyle::Body)
         .margin(egui::Margin::symmetric(12, 10))
         .desired_width(f32::INFINITY)
+}
+
+pub(crate) fn reserve_field_action(ui: &mut egui::Ui, label: &str) {
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let text_width = ui.fonts(|fonts| fonts.layout_no_wrap(label.to_owned(), font, INK).size().x);
+    ui.spacing_mut().text_edit_width = (ui.available_width()
+        - text_width
+        - ui.spacing().button_padding.x * 2.
+        - ui.spacing().item_spacing.x)
+        .max(40.);
 }

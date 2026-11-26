@@ -20,6 +20,7 @@ pub(crate) fn thread(ui: &mut egui::Ui, office: &mut Office, network: &Network) 
     cancellation_controls(ui, office, network, &task);
     ui.separator();
     ui.horizontal(|ui| {
+        super::theme::reserve_field_action(ui, "Search conversation");
         super::theme::text_field(ui, &mut office.search);
         if ui.button("Search conversation").clicked() {
             if let Err(error) = office.request_history(network, None) {
