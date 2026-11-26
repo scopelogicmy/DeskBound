@@ -13,30 +13,20 @@ pub(crate) fn conversation(ui: &mut egui::Ui, office: &mut Office, network: &Net
         ui.label("Select a task to continue its conversation.");
         return;
     };
-    ui.heading("Continue conversation");
-    ui.label("Each continuation starts a separate run in this conversation.");
-    ui.separator();
-    ui.heading("Runs");
-    match conversation_record(office, &task) {
-        Some(record) => {
-            for task_id in &record.run_task_ids {
-                match office.snapshot.tasks.iter().find(|run| run.id == *task_id) {
-                    Some(run) => run_details(ui, run, run.id == task.id),
-                    None => {
-                        ui.label(format!("{task_id} · run record is no longer available"));
+    continuation_form(ui, office, network, &task);
+    ui.collapsing("Run history and recorded context", |ui| {
+        match conversation_record(office, &task) {
+            Some(record) => {
+                for task_id in &record.run_task_ids {
+                    if let Some(run) = office.snapshot.tasks.iter().find(|run| run.id == *task_id) {
+                        run_details(ui, run, run.id == task.id);
                     }
                 }
             }
+            None => run_details(ui, &task, true),
         }
-        None => {
-            ui.label("The service did not report the conversation record for this thread.");
-            run_details(ui, &task, true);
-        }
-    }
-    ui.separator();
-    continuation_summary(ui, &task);
-    ui.separator();
-    continuation_form(ui, office, network, &task);
+        continuation_summary(ui, &task);
+    });
 }
 
 fn conversation_record<'a>(
@@ -140,7 +130,24 @@ fn continuation_form(ui: &mut egui::Ui, office: &mut Office, network: &Network, 
         ui.colored_label(egui::Color32::DARK_RED, message);
     }
 
-    let ready = title.is_ok() && base_revision.is_ok();
+    let has_active_run = office
+        .snapshot
+        .tasks
+        .iter()
+        .any(|run| run.thread_id == task.thread_id && !run.state.is_terminal());
+    if has_active_run {
+        ui.label(
+            "Finish or stop the current run before starting a follow-up. Your draft is saved.",
+        );
+    }
+    if office.continuation_pending.is_some() {
+        ui.label("Waiting for the service to accept the follow-up…");
+    }
+    let ready = title.is_ok()
+        && base_revision.is_ok()
+        && office.connected
+        && !has_active_run
+        && office.continuation_pending.is_none();
     if ui
         .add_enabled(ready, egui::Button::new("Start follow-up run"))
         .clicked()
@@ -176,10 +183,8 @@ fn submit_continuation(
         base_revision,
     }) {
         Ok(_) => {
-            office.continuation_title.clear();
-            office.continuation_base.clear();
-            office.status =
-                "Continuation queued; the new run appears under this conversation.".into();
+            office.continuation_pending = Some(thread_id.to_owned());
+            office.status = "Follow-up submitted; waiting for service acceptance.".into();
         }
         Err(error) => office.error = error,
     }

@@ -7,6 +7,7 @@ pub(crate) fn attention(context: &egui::Context, office: &mut Office, network: &
         return;
     }
     egui::TopBottomPanel::bottom("approvals")
+        .max_height(180.)
         .frame(super::theme::panel_frame())
         .show(context, |ui| {
             ui.label(
@@ -18,7 +19,7 @@ pub(crate) fn attention(context: &egui::Context, office: &mut Office, network: &
             );
             egui::ScrollArea::vertical()
                 .id_salt("approval-requests")
-                .max_height(180.)
+                .max_height(120.)
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     for request in office.snapshot.approvals.clone() {
@@ -52,6 +53,9 @@ pub(crate) fn attention(context: &egui::Context, office: &mut Office, network: &
                                 ));
                                 if ui.link("Open conversation").clicked() {
                                     office.selected_task = Some(task.id.clone());
+                                    office.workspace_view = crate::state::WorkspaceView::Work;
+                                    office.task_details_open = true;
+                                    office.reconcile_draft();
                                     office.tab = 0;
                                     office.messages.clear();
                                 }

@@ -229,6 +229,17 @@ fn receive_updates(
                 }
             }
             Ok(Response::TaskCreated { task, .. }) => {
+                if office.continuation_pending.as_deref() == Some(&task.thread_id) {
+                    office.continuation_pending = None;
+                    if office.draft_thread.as_deref() == Some(&task.thread_id) {
+                        office.continuation_title.clear();
+                        office.continuation_base.clear();
+                    }
+                    if let Some(draft) = office.thread_drafts.get_mut(&task.thread_id) {
+                        draft.follow_up.clear();
+                        draft.base_revision.clear();
+                    }
+                }
                 if office.task_submission_pending {
                     office.task_title.clear();
                 }
@@ -287,6 +298,7 @@ fn receive_updates(
             Ok(_) => office.status = "Saved".into(),
             Err(error) => {
                 office.task_submission_pending = false;
+                office.continuation_pending = None;
                 office.connected = false;
                 office.error = error;
             }

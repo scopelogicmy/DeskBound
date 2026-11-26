@@ -7,8 +7,8 @@ pub(crate) const CANVAS: egui::Color32 = egui::Color32::from_rgb(244, 239, 230);
 pub(crate) const SURFACE: egui::Color32 = egui::Color32::from_rgb(255, 255, 255);
 pub(crate) const BORDER: egui::Color32 = egui::Color32::from_rgb(226, 218, 204);
 pub(crate) const ACCENT: egui::Color32 = egui::Color32::from_rgb(153, 72, 43);
-pub(crate) const SUCCESS: egui::Color32 = egui::Color32::from_rgb(79, 124, 106);
-pub(crate) const WARNING: egui::Color32 = egui::Color32::from_rgb(180, 132, 55);
+pub(crate) const SUCCESS: egui::Color32 = egui::Color32::from_rgb(61, 108, 87);
+pub(crate) const WARNING: egui::Color32 = egui::Color32::from_rgb(130, 88, 24);
 pub(crate) const DANGER: egui::Color32 = egui::Color32::from_rgb(155, 60, 48);
 
 pub(crate) fn apply(context: &egui::Context) {

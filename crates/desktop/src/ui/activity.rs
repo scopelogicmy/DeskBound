@@ -46,6 +46,7 @@ pub(crate) fn thread(ui: &mut egui::Ui, office: &mut Office, network: &Network) 
     let mut selected_output = None;
     egui::ScrollArea::vertical()
         .id_salt(&task.thread_id)
+        .max_height(320.)
         .auto_shrink([false, false])
         .stick_to_bottom(office.follow_live)
         .show(ui, |ui| {
@@ -58,34 +59,34 @@ pub(crate) fn thread(ui: &mut egui::Ui, office: &mut Office, network: &Network) 
     }
     show_output_window(ui.ctx(), office, network);
     ui.separator();
-    ui.heading("Message this conversation");
-    ui.label("This records a message in the thread. It does not steer an active run.");
-    ui.add(egui::TextEdit::multiline(&mut office.composer).desired_rows(3));
-    let can_send = !office.composer.trim().is_empty();
-    if ui
-        .add_enabled(can_send, egui::Button::new("Send message"))
-        .clicked()
-    {
-        let text = std::mem::take(&mut office.composer);
-        send(
-            network,
-            office,
-            Command::SendMessage {
-                thread_id: task.thread_id,
-                text,
-            },
-        );
-    }
+    ui.collapsing("Add a note to the recorded conversation", |ui| {
+        ui.label("This saves a note. Use a follow-up run below to ask the agent to do more work.");
+        ui.add(egui::TextEdit::multiline(&mut office.composer).desired_rows(3));
+        if ui
+            .add_enabled(
+                office.connected && !office.composer.trim().is_empty(),
+                egui::Button::new("Save note"),
+            )
+            .clicked()
+        {
+            match network.send(Command::SendMessage {
+                thread_id: task.thread_id.clone(),
+                text: office.composer.clone(),
+            }) {
+                Ok(_) => office.composer.clear(),
+                Err(error) => office.error = error,
+            }
+        }
+    });
 }
 
 fn task_summary(ui: &mut egui::Ui, office: &Office, task: &TaskRecord) {
-    ui.heading(&task.spec.title);
     ui.label(format!(
         "{} · {}",
         task.configuration.name,
         role_label(task.configuration.role)
     ));
-    ui.label(format!("State: {}", state_label(&task.state)));
+
     if matches!(task.state, TaskState::Queued) {
         if let Some(position) = queue_position(office, task) {
             ui.label(format!("Queue position: {position}"));
@@ -105,19 +106,6 @@ fn role_label(role: deskbound_protocol::AgentRole) -> &'static str {
         deskbound_protocol::AgentRole::Builder => "Builder",
         deskbound_protocol::AgentRole::Reviewer => "Reviewer",
         deskbound_protocol::AgentRole::Tester => "Tester",
-    }
-}
-
-fn state_label(state: &TaskState) -> String {
-    match state {
-        TaskState::Queued => "Queued".into(),
-        TaskState::Running { desk } => format!("Working · desk {desk}"),
-        TaskState::AwaitingApproval { .. } => "Waiting for approval".into(),
-        TaskState::Cancelling { .. } => "Stopping".into(),
-        TaskState::Completed => "Completed".into(),
-        TaskState::Failed { reason } => format!("Failed · {reason}"),
-        TaskState::Cancelled => "Cancelled".into(),
-        TaskState::Interrupted => "Interrupted".into(),
     }
 }
 
@@ -204,7 +192,7 @@ fn activity_label(kind: &MessageKind) -> String {
 }
 
 fn humanize(operation: &str) -> String {
-    operation.replace('_', " ").replace('-', " ")
+    operation.replace(['_', '-'], " ")
 }
 
 fn message_entry(

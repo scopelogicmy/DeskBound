@@ -388,7 +388,7 @@ pub(crate) fn select_worker(
                 painter.circle_stroke(
                     egui::pos2(point.x, point.y),
                     25.,
-                    egui::Stroke::new(3., egui::Color32::from_rgb(255, 236, 150)),
+                    egui::Stroke::new(3., egui::Color32::from_rgb(153, 72, 43)),
                 );
             }
         }
@@ -400,11 +400,15 @@ pub(crate) fn select_worker(
             if cursor.is_some_and(|cursor| cursor.distance(egui::pos2(point.x, point.y)) <= 34.) {
                 hovered_agent = Some(resident.id.as_str());
             }
-            if office.selected_agent == resident.id {
+            if office
+                .configuration
+                .as_ref()
+                .is_some_and(|agent| agent.id == resident.id)
+            {
                 painter.circle_stroke(
                     egui::pos2(point.x, point.y),
                     25.,
-                    egui::Stroke::new(3., egui::Color32::from_rgb(255, 236, 150)),
+                    egui::Stroke::new(3., egui::Color32::from_rgb(153, 72, 43)),
                 );
             }
         }
@@ -418,7 +422,7 @@ pub(crate) fn select_worker(
         let detail_agent = if hovered_agent.is_some() {
             hovered_agent
         } else if hovered_task.is_none() && office.selected_task.is_none() {
-            (!office.selected_agent.is_empty()).then_some(office.selected_agent.as_str())
+            office.configuration.as_ref().map(|agent| agent.id.as_str())
         } else {
             None
         };
@@ -499,20 +503,11 @@ pub(crate) fn select_worker(
                     camera_transform,
                     position(role, desk) + Vec3::new(0., -6., 0.),
                 ) {
-                    let tag = egui::Rect::from_center_size(
-                        egui::pos2(point.x, point.y),
-                        egui::vec2(56., 24.),
-                    );
-                    painter.rect_filled(
-                        tag,
-                        4.,
-                        egui::Color32::from_rgba_unmultiplied(66, 52, 41, 220),
-                    );
                     painter.text(
                         egui::pos2(point.x, point.y),
                         egui::Align2::CENTER_CENTER,
-                        format!("Desk {}", desk + 1),
-                        egui::FontId::proportional(12.),
+                        format!("{}", desk + 1),
+                        egui::FontId::proportional(14.),
                         egui::Color32::from_rgb(250, 239, 218),
                     );
                 }
