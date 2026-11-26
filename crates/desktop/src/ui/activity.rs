@@ -15,25 +15,40 @@ pub(crate) fn thread(ui: &mut egui::Ui, office: &mut Office, network: &Network) 
         return;
     };
     office.output_viewer.retain_for_run(Some(&task.run_id));
-    task_summary(ui, office, &task);
-    parent_link(ui, office, &task);
-    cancellation_controls(ui, office, network, &task);
-    ui.separator();
-    ui.horizontal(|ui| {
-        super::theme::reserve_field_action(ui, "Search conversation");
+
+    ui.horizontal_wrapped(|ui| {
+        ui.label(egui::RichText::new(&task.configuration.name).strong());
+        ui.label("Conversation");
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            cancellation_controls(ui, office, network, &task);
+        });
+    });
+    if matches!(task.state, TaskState::Queued) {
+        if let Some(position) = queue_position(office, &task) {
+            ui.label(format!("Waiting in queue · position {position}"));
+        }
+    }
+    if let Some(parent) = &task.spec.parent_task_id {
+        if ui.link("Open parent task").clicked() {
+            office.output_viewer.close();
+            office.selected_task = Some(parent.clone());
+            office.messages.clear();
+        }
+    }
+
+    ui.horizontal_wrapped(|ui| {
+        super::theme::reserve_field_action(ui, "Search");
         super::theme::text_field(ui, &mut office.search);
-        if ui.button("Search conversation").clicked() {
+        if ui.button("Search").clicked() {
             if let Err(error) = office.request_history(network, None) {
                 office.error = error;
             }
         }
-    });
-    ui.horizontal(|ui| {
-        ui.checkbox(&mut office.follow_live, "Follow live activity");
+        ui.checkbox(&mut office.follow_live, "Follow live");
         if !office.follow_live && ui.button("Jump to latest").clicked() {
             office.follow_live = true;
         }
-        if office.has_more && ui.button("Load older messages").clicked() {
+        if office.has_more && ui.button("Load older").clicked() {
             office.follow_live = false;
             if let Err(error) = office.request_history(
                 network,
@@ -44,10 +59,25 @@ pub(crate) fn thread(ui: &mut egui::Ui, office: &mut Office, network: &Network) 
         }
     });
 
+    if office.messages.is_empty() {
+        ui.label("The task request starts this conversation.");
+        ui.add(egui::Label::new(&task.spec.title).selectable(true).wrap());
+    } else if !office
+        .messages
+        .iter()
+        .any(|message| matches!(message.kind, MessageKind::User) && message.text == task.spec.title)
+    {
+        ui.collapsing("Original task request", |ui| {
+            ui.add(egui::Label::new(&task.spec.title).selectable(true).wrap());
+        });
+    }
+
+    let available_height = ui.available_height();
+    let transcript_height = (available_height - 205.).max(72.);
     let mut selected_output = None;
     egui::ScrollArea::vertical()
         .id_salt(&task.thread_id)
-        .max_height(320.)
+        .max_height(transcript_height)
         .auto_shrink([false, false])
         .stick_to_bottom(office.follow_live)
         .show(ui, |ui| {
@@ -58,73 +88,8 @@ pub(crate) fn thread(ui: &mut egui::Ui, office: &mut Office, network: &Network) 
     if let Some((message_id, run_id)) = selected_output {
         request_output(network, office, message_id, run_id, 0);
     }
+    super::conversation::reply_composer(ui, office, network, &task);
     show_output_window(ui.ctx(), office, network);
-    ui.separator();
-    ui.collapsing("Add a note to the recorded conversation", |ui| {
-        ui.label("This saves a note. Use a follow-up run below to ask the agent to do more work.");
-        ui.add(super::theme::text_area(&mut office.composer).desired_rows(3));
-        if ui
-            .add_enabled(
-                office.connected
-                    && office.pending_note.is_none()
-                    && !office.composer.trim().is_empty()
-                    && office.composer.len() <= 65_536,
-                egui::Button::new("Save note"),
-            )
-            .clicked()
-        {
-            match network.send(Command::SendMessage {
-                thread_id: task.thread_id.clone(),
-                text: office.composer.clone(),
-            }) {
-                Ok(_) => {
-                    office.pending_note = Some(crate::state::PendingNote {
-                        thread_id: task.thread_id.clone(),
-                        text: office.composer.clone(),
-                        after_sequence: office.snapshot.sequence,
-                    });
-                    office.search.clear();
-                    office.follow_live = true;
-                    if let Err(error) = office.request_history(network, None) {
-                        office.error = error;
-                    }
-                }
-                Err(error) => office.error = error,
-            }
-        }
-        if office.pending_note.is_some() {
-            ui.label("Waiting for the recorded note. Your draft is retained until confirmation.");
-        }
-    });
-}
-
-fn task_summary(ui: &mut egui::Ui, office: &Office, task: &TaskRecord) {
-    ui.label(format!(
-        "{} · {}",
-        task.configuration.name,
-        role_label(task.configuration.role)
-    ));
-
-    if matches!(task.state, TaskState::Queued) {
-        if let Some(position) = queue_position(office, task) {
-            ui.label(format!("Queue position: {position}"));
-        }
-    }
-    if let Some(latest) = office.messages.last() {
-        ui.label(format!(
-            "Latest observed activity: {}",
-            activity_label(&latest.kind)
-        ));
-    }
-}
-
-fn role_label(role: deskbound_protocol::AgentRole) -> &'static str {
-    match role {
-        deskbound_protocol::AgentRole::Planner => "Planner",
-        deskbound_protocol::AgentRole::Builder => "Builder",
-        deskbound_protocol::AgentRole::Reviewer => "Reviewer",
-        deskbound_protocol::AgentRole::Tester => "Tester",
-    }
 }
 
 fn queue_position(office: &Office, task: &TaskRecord) -> Option<usize> {
@@ -144,16 +109,6 @@ fn queue_position(office: &Office, task: &TaskRecord) -> Option<usize> {
         .map(|index| index + 1)
 }
 
-fn parent_link(ui: &mut egui::Ui, office: &mut Office, task: &TaskRecord) {
-    if let Some(parent) = &task.spec.parent_task_id {
-        if ui.button("Open parent task").clicked() {
-            office.output_viewer.close();
-            office.selected_task = Some(parent.clone());
-            office.messages.clear();
-        }
-    }
-}
-
 fn cancellation_controls(
     ui: &mut egui::Ui,
     office: &mut Office,
@@ -162,7 +117,7 @@ fn cancellation_controls(
 ) {
     match task.state {
         TaskState::Queued | TaskState::Running { .. } | TaskState::AwaitingApproval { .. } => {
-            ui.horizontal(|ui| {
+            ui.menu_button("Stop", |ui| {
                 if ui.button("Stop this task").clicked() {
                     send(
                         network,
@@ -172,6 +127,7 @@ fn cancellation_controls(
                             cascade: false,
                         },
                     );
+                    ui.close_menu();
                 }
                 if ui.button("Stop task and children").clicked() {
                     send(
@@ -182,6 +138,7 @@ fn cancellation_controls(
                             cascade: true,
                         },
                     );
+                    ui.close_menu();
                 }
             });
         }
@@ -192,50 +149,80 @@ fn cancellation_controls(
     }
 }
 
-fn activity_label(kind: &MessageKind) -> String {
-    match kind {
-        MessageKind::User => "Message sent".into(),
-        MessageKind::Assistant => "Agent update".into(),
-        MessageKind::System => "Task update".into(),
-        MessageKind::Tool {
-            operation,
-            exit_code,
-            ..
-        } => match exit_code {
-            Some(0) => format!("{} · finished", humanize(operation)),
-            Some(code) => format!("{} · exited {code}", humanize(operation)),
-            None => format!("{} · running", humanize(operation)),
-        },
-    }
-}
-
-fn humanize(operation: &str) -> String {
-    operation.replace(['_', '-'], " ")
-}
-
 fn message_entry(
     ui: &mut egui::Ui,
     message: &deskbound_protocol::application::ThreadMessage,
     selected_output: &mut Option<(String, RunId)>,
 ) {
-    ui.group(|ui| {
-        ui.label(egui::RichText::new(activity_label(&message.kind)).strong());
-        if let MessageKind::Tool { operation, .. } = &message.kind {
-            ui.collapsing("Tool details", |ui| {
-                ui.add(egui::Label::new(operation).selectable(true));
-            });
+    let is_user = matches!(message.kind, MessageKind::User);
+    let is_tool = matches!(message.kind, MessageKind::Tool { .. });
+    if is_tool {
+        ui.collapsing(tool_label(&message.kind), |ui| {
+            ui.add(egui::Label::new(&message.text).selectable(true).wrap());
+            output_link(ui, message, selected_output);
+        });
+        return;
+    }
+    let fill = if is_user {
+        super::theme::CANVAS
+    } else {
+        super::theme::SURFACE
+    };
+    egui::Frame::new()
+        .fill(fill)
+        .inner_margin(egui::Margin::symmetric(14, 10))
+        .corner_radius(10)
+        .stroke(egui::Stroke::new(1., super::theme::BORDER))
+        .show(ui, |ui| {
+            ui.label(
+                egui::RichText::new(speaker_label(&message.kind))
+                    .small()
+                    .strong()
+                    .color(super::theme::MUTED),
+            );
+            ui.add(egui::Label::new(&message.text).selectable(true).wrap());
+            output_link(ui, message, selected_output);
+        });
+    ui.add_space(4.);
+}
+
+fn output_link(
+    ui: &mut egui::Ui,
+    message: &deskbound_protocol::application::ThreadMessage,
+    selected_output: &mut Option<(String, RunId)>,
+) {
+    if let Some(output) = &message.output {
+        ui.label(format!("Recorded output · {} bytes", output.total_bytes));
+        if ui.small_button("Open output pages").clicked() {
+            *selected_output = Some((message.id.clone(), message.run_id.clone()));
         }
-        ui.add(egui::Label::new(&message.text).selectable(true));
-        if let Some(output) = &message.output {
-            ui.label(format!(
-                "Preview shortened · {} bytes recorded",
-                output.total_bytes
-            ));
-            if ui.button("View full recorded output").clicked() {
-                *selected_output = Some((message.id.clone(), message.run_id.clone()));
-            }
-        }
-    });
+    }
+}
+
+fn speaker_label(kind: &MessageKind) -> &'static str {
+    match kind {
+        MessageKind::User => "You",
+        MessageKind::Assistant => "Agent",
+        MessageKind::System => "DeskBound",
+        MessageKind::Tool { .. } => "Tool activity",
+    }
+}
+
+fn tool_label(kind: &MessageKind) -> String {
+    let MessageKind::Tool {
+        operation,
+        exit_code,
+        ..
+    } = kind
+    else {
+        return "Activity".into();
+    };
+    let operation = operation.replace(['_', '-'], " ");
+    match exit_code {
+        Some(0) => format!("{operation} · finished"),
+        Some(code) => format!("{operation} · exited {code}"),
+        None => format!("{operation} · running"),
+    }
 }
 
 fn request_output(
@@ -278,7 +265,7 @@ fn show_output_window(context: &egui::Context, office: &mut Office, network: &Ne
                 egui::ScrollArea::vertical()
                     .max_height(400.)
                     .show(ui, |ui| {
-                        ui.add(egui::Label::new(&page.text).selectable(true));
+                        ui.add(egui::Label::new(&page.text).selectable(true).wrap());
                     });
                 ui.horizontal(|ui| {
                     next = page.next_offset.is_some() && ui.button("Next page").clicked();

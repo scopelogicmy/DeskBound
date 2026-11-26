@@ -216,47 +216,35 @@ fn task_detail(ui: &mut egui::Ui, office: &mut Office, network: &Network) {
         ui.selectable_value(&mut office.tab, 3, "Changes");
     });
     ui.separator();
-    egui::ScrollArea::vertical()
-        .id_salt("task_detail")
-        .show(ui, |ui| match office.tab {
-            0 => {
-                if matches!(
-                    task.state,
-                    TaskState::Completed
-                        | TaskState::Failed { .. }
-                        | TaskState::Cancelled
-                        | TaskState::Interrupted
-                ) {
-                    super::super::conversation::conversation(ui, office, network);
-                    ui.separator();
-                    super::super::activity::thread(ui, office, network);
-                } else {
-                    super::super::activity::thread(ui, office, network);
-                    ui.separator();
-                    super::super::conversation::conversation(ui, office, network);
-                }
-            }
-            3 => super::super::changes::changes(ui, office, network),
-            _ => {
-                ui.label(format!(
-                    "{} · {:?}",
-                    task.configuration.name, task.configuration.role
-                ));
-                ui.add_space(8.);
-                super::super::delivery::delivery(ui, office, network);
-                ui.add_space(16.);
-                ui.collapsing("Task context", |ui| {
-                    ui.label(format!("Project · {}", task.spec.project_path));
-                    ui.label(format!("Run · {}", task.run_id.as_str()));
-                });
-                if let Some(parent) = &task.spec.parent_task_id {
-                    if ui.button("Open parent task").clicked() {
-                        office.selected_task = Some(parent.clone());
-                        office.messages.clear();
+    if office.tab == 0 {
+        super::super::activity::thread(ui, office, network);
+    } else {
+        egui::ScrollArea::vertical()
+            .id_salt("task_detail")
+            .auto_shrink([false, false])
+            .show(ui, |ui| match office.tab {
+                3 => super::super::changes::changes(ui, office, network),
+                _ => {
+                    ui.label(format!(
+                        "{} · {:?}",
+                        task.configuration.name, task.configuration.role
+                    ));
+                    ui.add_space(8.);
+                    super::super::delivery::delivery(ui, office, network);
+                    ui.add_space(16.);
+                    ui.collapsing("Task context", |ui| {
+                        ui.label(format!("Project · {}", task.spec.project_path));
+                        ui.label(format!("Run · {}", task.run_id.as_str()));
+                    });
+                    if let Some(parent) = &task.spec.parent_task_id {
+                        if ui.button("Open parent task").clicked() {
+                            office.selected_task = Some(parent.clone());
+                            office.messages.clear();
+                        }
                     }
                 }
-            }
-        });
+            });
+    }
 }
 
 fn task_row(

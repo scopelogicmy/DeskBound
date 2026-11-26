@@ -7,15 +7,85 @@ use deskbound_protocol::application::{
 const SHORT_COMMIT_SHA_CHARACTERS: usize = 40;
 const LONG_COMMIT_SHA_CHARACTERS: usize = 64;
 
-pub(crate) fn conversation(ui: &mut egui::Ui, office: &mut Office, network: &Network) {
-    office.reconcile_draft();
-    let Some(task) = office.task().cloned() else {
-        ui.label("Select a task to continue its conversation.");
-        return;
-    };
-    continuation_form(ui, office, network, &task);
-    ui.collapsing("Run history and recorded context", |ui| {
-        match conversation_record(office, &task) {
+pub(crate) fn reply_composer(
+    ui: &mut egui::Ui,
+    office: &mut Office,
+    network: &Network,
+    task: &TaskRecord,
+) {
+    ui.separator();
+    ui.add(super::theme::text_area(&mut office.continuation_title).desired_rows(2));
+    ui.horizontal(|ui| {
+        ui.label("Reply");
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let title = validate_title(&office.continuation_title);
+            let active = office
+                .snapshot
+                .tasks
+                .iter()
+                .any(|run| run.thread_id == task.thread_id && !run.state.is_terminal());
+            let pending = office.continuation_pending.as_deref() == Some(task.thread_id.as_str());
+            let base_revision = parse_base_revision(&office.continuation_base);
+            let title_is_empty = title.is_err();
+            let ready = title.is_ok()
+                && base_revision.is_ok()
+                && office.connected
+                && !active
+                && !pending
+                && office.continuation_title.len() <= 65_536;
+            if ui.add_enabled(ready, egui::Button::new("Send")).clicked() {
+                submit_continuation(office, network, &task.thread_id, title, base_revision);
+            }
+            if active {
+                ui.label("Saved draft · sending is available when this run ends");
+            } else if pending {
+                ui.label("Waiting for the service to accept your reply…");
+            } else if title_is_empty {
+                ui.label("Write a message to continue");
+            }
+        });
+    });
+    ui.collapsing("Add a note · record only", |ui| {
+        ui.label("A note is saved to the transcript and does not start agent work.");
+        ui.add(super::theme::text_area(&mut office.composer).desired_rows(2));
+        let can_save = office.connected
+            && office.pending_note.is_none()
+            && !office.composer.trim().is_empty()
+            && office.composer.len() <= 65_536;
+        if ui
+            .add_enabled(can_save, egui::Button::new("Save note"))
+            .clicked()
+        {
+            match network.send(Command::SendMessage {
+                thread_id: task.thread_id.clone(),
+                text: office.composer.clone(),
+            }) {
+                Ok(_) => {
+                    office.pending_note = Some(crate::state::PendingNote {
+                        thread_id: task.thread_id.clone(),
+                        text: office.composer.clone(),
+                        after_sequence: office.snapshot.sequence,
+                    });
+                    office.search.clear();
+                    office.follow_live = true;
+                    if let Err(error) = office.request_history(network, None) {
+                        office.error = error;
+                    }
+                }
+                Err(error) => office.error = error,
+            }
+        }
+        if office.pending_note.is_some() {
+            ui.label("Waiting for confirmation · draft retained until recorded");
+        }
+    });
+    ui.collapsing("Advanced · run history and recorded context", |ui| {
+        ui.label("Optional base commit · blank uses the latest recorded revision");
+        super::theme::text_field(ui, &mut office.continuation_base);
+        if let Err(message) = parse_base_revision(&office.continuation_base) {
+            ui.colored_label(egui::Color32::DARK_RED, message);
+        }
+        match conversation_record(office, task) {
             Some(record) => {
                 for task_id in &record.run_task_ids {
                     if let Some(run) = office.snapshot.tasks.iter().find(|run| run.id == *task_id) {
@@ -23,9 +93,9 @@ pub(crate) fn conversation(ui: &mut egui::Ui, office: &mut Office, network: &Net
                     }
                 }
             }
-            None => run_details(ui, &task, true),
+            None => run_details(ui, task, true),
         }
-        continuation_summary(ui, &task);
+        continuation_summary(ui, task);
     });
 }
 
@@ -108,52 +178,6 @@ fn summary_details(ui: &mut egui::Ui, summary: &ContinuationSummary) {
             }
         ));
     });
-}
-
-fn continuation_form(ui: &mut egui::Ui, office: &mut Office, network: &Network, task: &TaskRecord) {
-    ui.heading("Start a follow-up run");
-    ui.label("What should the agent do next?");
-    ui.add(super::theme::text_area(&mut office.continuation_title).desired_rows(3));
-    ui.collapsing("Advanced · choose a base commit", |ui| {
-        ui.label(
-            "Optional full 40 or 64 character commit SHA. Blank uses the latest recorded revision.",
-        );
-        super::theme::text_field(ui, &mut office.continuation_base);
-    });
-
-    let title = validate_title(&office.continuation_title);
-    let base_revision = parse_base_revision(&office.continuation_base);
-    if title.is_err() {
-        ui.label("Describe the follow-up to enable this new run.");
-    }
-    if let Err(message) = &base_revision {
-        ui.colored_label(egui::Color32::DARK_RED, message);
-    }
-
-    let has_active_run = office
-        .snapshot
-        .tasks
-        .iter()
-        .any(|run| run.thread_id == task.thread_id && !run.state.is_terminal());
-    if has_active_run {
-        ui.label(
-            "Finish or stop the current run before starting a follow-up. Your draft is saved.",
-        );
-    }
-    if office.continuation_pending.is_some() {
-        ui.label("Waiting for the service to accept the follow-up…");
-    }
-    let ready = title.is_ok()
-        && base_revision.is_ok()
-        && office.connected
-        && !has_active_run
-        && office.continuation_pending.is_none();
-    if ui
-        .add_enabled(ready, egui::Button::new("Start follow-up run"))
-        .clicked()
-    {
-        submit_continuation(office, network, &task.thread_id, title, base_revision);
-    }
 }
 
 fn short_revision(revision: &str) -> &str {
