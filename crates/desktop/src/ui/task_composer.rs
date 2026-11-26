@@ -102,7 +102,14 @@ pub(crate) fn show(context: &egui::Context, office: &mut Office, network: &Netwo
             let validation = validate_submission(office, project_state.repository(), workflow);
             ui.add_space(12.);
             if let Some(message) = validation.as_ref() {
-                ui.label(egui::RichText::new(message).color(super::theme::MUTED));
+                let already_shown = match project_state.repository() {
+                    project::RepositoryState::NotRepository(error)
+                    | project::RepositoryState::Unavailable(error) => message == error,
+                    _ => false,
+                };
+                if !already_shown {
+                    ui.label(egui::RichText::new(message).color(super::theme::MUTED));
+                }
             }
             let action = match workflow {
                 Workflow::SingleAgent => "Start task",

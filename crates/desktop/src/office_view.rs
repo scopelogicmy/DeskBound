@@ -9,7 +9,7 @@ struct ViewLayout {
 
 impl ViewLayout {
     fn fit(window: Vec2, available: Rect) -> Self {
-        let room = Rect::from_corners(Vec2::new(-560., -340.), Vec2::new(240., 340.));
+        let room = Rect::from_corners(crate::office::SCENE_MIN, crate::office::SCENE_MAX);
         let usable = (available.size() - Vec2::splat(48.)).max(Vec2::ONE);
         let scale = (room.width() / usable.x).max(room.height() / usable.y);
         let offset = available.center() - window / 2.;
@@ -82,7 +82,7 @@ mod tests {
                 return;
             }
             let layout = ViewLayout::fit(window, available);
-            for corner in [Vec2::new(-540., -320.), Vec2::new(210., 320.)] {
+            for corner in [Vec2::new(-600., -320.), Vec2::new(310., 320.)] {
                 assert!(
                     available.contains(projected(corner, &layout, window)),
                     "{corner:?} falls behind a panel: {layout:?}"

@@ -126,7 +126,7 @@ impl Office {
             connected: false,
             configuration: None,
             tab: 0,
-            configuration_tab: 0,
+            configuration_tab: 1,
             documents: Vec::new(),
             document: None,
             document_path: "AGENTS.md".into(),

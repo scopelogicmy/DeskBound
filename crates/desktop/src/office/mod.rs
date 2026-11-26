@@ -8,6 +8,9 @@ use deskbound_protocol::{
 use std::collections::HashSet;
 use std::time::Duration;
 
+pub(crate) const SCENE_MIN: Vec2 = Vec2::new(-610., -340.);
+pub(crate) const SCENE_MAX: Vec2 = Vec2::new(320., 340.);
+
 const MAXIMUM_VISIBLE_WAITING_PEOPLE: usize = 5;
 const TERMINAL_RETENTION: Duration = Duration::from_secs(2);
 const FLOOR: Color = Color::srgb(0.88, 0.83, 0.72);
@@ -54,7 +57,7 @@ fn role_index(role: AgentRole) -> usize {
 
 fn position(role: usize, desk: u8) -> Vec3 {
     Vec3::new(
-        -450. + (role % 2) as f32 * 370. + f32::from(desk) * 100.,
+        -500. + (role % 2) as f32 * 450. + f32::from(desk) * 130.,
         160. - (role / 2) as f32 * 290.,
         0.,
     )
@@ -110,11 +113,11 @@ pub(crate) fn setup(mut commands: Commands, office: Res<Office>) {
     ));
     for (role, rug_color) in RUGS.into_iter().enumerate() {
         commands.spawn((
-            Sprite::from_color(Color::srgb(0.28, 0.23, 0.19), Vec2::new(344., 222.)),
+            Sprite::from_color(Color::srgb(0.28, 0.23, 0.19), Vec2::new(424., 222.)),
             Transform::from_translation(position(role, 1) + Vec3::new(0., 4., -4.)),
         ));
         commands.spawn((
-            Sprite::from_color(rug_color, Vec2::new(334., 212.)),
+            Sprite::from_color(rug_color, Vec2::new(414., 212.)),
             Transform::from_translation(position(role, 1) + Vec3::new(0., 8., -3.)),
         ));
         for desk in 0..3 {
@@ -573,7 +576,7 @@ pub(crate) fn select_worker(
                         let width = office_ui_position(
                             camera,
                             camera_transform,
-                            transform.translation + Vec3::new(96., -35., 0.),
+                            transform.translation + Vec3::new(120., -35., 0.),
                             ui_units,
                         )
                         .map_or(72., |right| (right.x - point.x).abs());

@@ -131,6 +131,7 @@ pub(super) fn show(context: &egui::Context, office: &mut Office, network: &Netwo
                                         .clicked()
                                     {
                                         office.configuration = Some(agent);
+                                        office.configuration_tab = 1;
                                         office.agent_configuration_open = true;
                                     }
                                 }
