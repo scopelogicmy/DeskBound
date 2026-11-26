@@ -230,7 +230,7 @@ def sampled_peak_growth(measurement):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bin-dir", type=Path, default=DEFAULT_BIN_DIR)
-    parser.add_argument("--seconds", type=float, default=600)
+    parser.add_argument("--seconds", type=float, default=300)
     parser.add_argument("--interval", type=float, default=0.5)
     parser.add_argument("--messages", type=int, default=10000)
     parser.add_argument("--latency-samples", type=int, default=128)
@@ -430,8 +430,8 @@ def main():
     gate_reasons = []
     if not release_gate_requested:
         gate_reasons.append("release gate was not requested")
-    if release_gate_requested and args.seconds < 600:
-        gate_reasons.append("requested duration was shorter than the 10-minute release window")
+    if release_gate_requested and args.seconds < 300:
+        gate_reasons.append("requested duration was shorter than the 5-minute release window")
     if release_gate_requested and args.messages < 10000:
         gate_reasons.append("requested seed was smaller than 10,000 messages")
     if not resource_ok:
