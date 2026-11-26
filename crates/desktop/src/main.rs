@@ -1,3 +1,4 @@
+mod capture;
 mod connection;
 mod office;
 mod office_view;
@@ -59,7 +60,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         None
     };
     let persistence = preferences::WorkspacePersistence::start(preferences_path, &mut office);
+    let width = value("--window-width")
+        .map(|value| value.parse::<f32>())
+        .transpose()?
+        .unwrap_or(1220.);
+    let height = value("--window-height")
+        .map(|value| value.parse::<f32>())
+        .transpose()?
+        .unwrap_or(800.);
+    if !(640. ..=7680.).contains(&width) || !(480. ..=4320.).contains(&height) {
+        return Err("Window dimensions must be between 640×480 and 7680×4320".into());
+    }
     App::new()
+        .insert_resource(capture::WindowCapture {
+            destination: value("--capture-output").map(std::path::PathBuf::from),
+            started: Instant::now(),
+        })
         .insert_resource(ClearColor(Color::srgb(0.957, 0.937, 0.902)))
         .insert_resource(Network::start(url.clone(), token))
         .insert_resource(Lifecycle::new(controller))
@@ -70,16 +86,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             focused_mode: UpdateMode::reactive_low_power(Duration::from_millis(33)),
             unfocused_mode: UpdateMode::reactive_low_power(Duration::from_millis(250)),
         })
-        .add_plugins(DefaultPlugins.set(WindowPlugin {
-            primary_window: Some(Window {
-                title: "DeskBound".into(),
-                resolution:
-                    bevy::window::WindowResolution::new(1220., 800.).with_scale_factor_override(1.),
+        .add_plugins(
+            DefaultPlugins.set(WindowPlugin {
+                primary_window: Some(Window {
+                    title: "DeskBound".into(),
+                    resolution: bevy::window::WindowResolution::new(width, height)
+                        .with_scale_factor_override(1.),
+                    ..default()
+                }),
+                close_when_requested: false,
                 ..default()
             }),
-            close_when_requested: false,
-            ..default()
-        }))
+        )
         .add_plugins(EguiPlugin {
             enable_multipass_for_primary_context: false,
         })
@@ -97,6 +115,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 office::select_worker,
                 ui::shutdown_dialog,
                 request_close,
+                capture::capture_window,
                 benchmark_exit,
             )
                 .chain(),

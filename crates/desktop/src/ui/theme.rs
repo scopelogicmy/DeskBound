@@ -9,7 +9,7 @@ pub(crate) const BORDER: egui::Color32 = egui::Color32::from_rgb(226, 218, 204);
 pub(crate) const ACCENT: egui::Color32 = egui::Color32::from_rgb(153, 72, 43);
 pub(crate) const SUCCESS: egui::Color32 = egui::Color32::from_rgb(79, 124, 106);
 pub(crate) const WARNING: egui::Color32 = egui::Color32::from_rgb(180, 132, 55);
-pub(crate) const DANGER: egui::Color32 = egui::Color32::from_rgb(181, 84, 74);
+pub(crate) const DANGER: egui::Color32 = egui::Color32::from_rgb(155, 60, 48);
 
 pub(crate) fn apply(context: &egui::Context) {
     let mut style = (*context.style()).clone();
@@ -43,7 +43,8 @@ pub(crate) fn apply(context: &egui::Context) {
     style.visuals.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0, MUTED);
     style.visuals.widgets.inactive.bg_fill = egui::Color32::from_rgb(243, 238, 230);
     style.visuals.widgets.inactive.weak_bg_fill = egui::Color32::from_rgb(247, 243, 236);
-    style.visuals.widgets.inactive.bg_stroke = egui::Stroke::new(1.0, BORDER);
+    style.visuals.widgets.inactive.bg_stroke =
+        egui::Stroke::new(1.0, egui::Color32::from_rgb(144, 134, 119));
     style.visuals.widgets.inactive.fg_stroke = egui::Stroke::new(1.0, INK);
     style.visuals.widgets.hovered.bg_fill = egui::Color32::from_rgb(237, 228, 215);
     style.visuals.widgets.hovered.weak_bg_fill = egui::Color32::from_rgb(245, 237, 225);

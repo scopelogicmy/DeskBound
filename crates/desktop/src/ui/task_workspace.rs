@@ -119,7 +119,10 @@ pub(super) fn show(context: &egui::Context, office: &mut Office, network: &Netwo
 
     if office.selected_task.is_some() {
         match office.workspace_view {
-            WorkspaceView::Work => {
+            WorkspaceView::Work | WorkspaceView::Office
+                if context.screen_rect().width() < 1400.
+                    || office.workspace_view == WorkspaceView::Work =>
+            {
                 egui::CentralPanel::default()
                     .frame(
                         egui::Frame::new()
@@ -130,7 +133,7 @@ pub(super) fn show(context: &egui::Context, office: &mut Office, network: &Netwo
                         task_detail(ui, office, network);
                     });
             }
-            WorkspaceView::Office => {
+            _ => {
                 egui::SidePanel::right("task_inspector")
                     .default_width(390.)
                     .width_range(330. ..=620.)
@@ -149,6 +152,7 @@ pub(super) fn show(context: &egui::Context, office: &mut Office, network: &Netwo
 }
 
 fn task_detail(ui: &mut egui::Ui, office: &mut Office, network: &Network) {
+    office.reconcile_draft();
     let Some(task) = office.task().cloned() else {
         ui.label("Choose a task from the list to inspect its work.");
         return;
@@ -271,11 +275,11 @@ fn configuration_window(context: &egui::Context, office: &mut Office, network: &
         .default_width(580.)
         .show(context, |ui| {
             ui.horizontal(|ui| {
-                ui.selectable_value(&mut office.tab, 1, "Profile");
-                ui.selectable_value(&mut office.tab, 2, "Instructions / skills");
+                ui.selectable_value(&mut office.configuration_tab, 1, "Profile");
+                ui.selectable_value(&mut office.configuration_tab, 2, "Instructions / skills");
             });
             ui.separator();
-            if office.tab == 2 {
+            if office.configuration_tab == 2 {
                 inspector::documents(ui, office, network);
             } else {
                 inspector::settings(ui, office, network);
