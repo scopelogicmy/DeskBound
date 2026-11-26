@@ -20,7 +20,7 @@ import measure_combined
 
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_BIN_DIR = Path("/Users/moose/Desktop/Productivity/DeskBound/target/release")
+DEFAULT_BIN_DIR = ROOT / "target" / "release"
 OUTPUT_BYTES = 64 * 1024
 VERIFICATION_OUTPUT_BYTES = 1024 * 1024
 VERIFICATION_PERIOD_SECONDS = 60

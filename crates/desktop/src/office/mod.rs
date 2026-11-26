@@ -8,6 +8,7 @@ use deskbound_protocol::{
 use std::collections::HashSet;
 use std::time::Duration;
 
+const MAXIMUM_VISIBLE_WAITING_PEOPLE: usize = 5;
 const TERMINAL_RETENTION: Duration = Duration::from_secs(2);
 const FLOOR: Color = Color::srgb(0.88, 0.83, 0.72);
 const WALL: Color = Color::srgb(0.76, 0.68, 0.56);
@@ -70,6 +71,10 @@ fn queue_position(task: &TaskRecord, tasks: &[&TaskRecord]) -> usize {
         .count()
 }
 
+fn is_office_visible(task: &TaskRecord, tasks: &[&TaskRecord]) -> bool {
+    task.state != TaskState::Queued || queue_position(task, tasks) < MAXIMUM_VISIBLE_WAITING_PEOPLE
+}
+
 fn target_for(task: &TaskRecord, tasks: &[&TaskRecord]) -> Vec3 {
     let role = role_index(task.configuration.role);
     if let Some(desk) = task.state.desk() {
@@ -79,8 +84,8 @@ fn target_for(task: &TaskRecord, tasks: &[&TaskRecord]) -> Vec3 {
         let role_origin = position(role, 1);
         role_origin
             + Vec3::new(
-                -90. + (queued % 4) as f32 * 46.,
-                -104. - (queued / 4) as f32 * 44.,
+                -108. + (queued % 5) as f32 * 54.,
+                -136. - (queued / 5) as f32 * 76.,
                 2.,
             )
     }
@@ -174,6 +179,10 @@ pub(crate) fn synchronize(
     for (entity, mut worker, mut sprite, transform) in &mut workers {
         represented.insert(worker.id.clone());
         if let Some(task) = tasks.iter().find(|task| task.id == worker.id) {
+            if !is_office_visible(task, &tasks) {
+                commands.entity(entity).despawn();
+                continue;
+            }
             if task.state.is_terminal() {
                 if worker.phase != WorkerPhase::Departing {
                     worker.phase = WorkerPhase::Departing;
@@ -203,11 +212,11 @@ pub(crate) fn synchronize(
             continue;
         }
     }
-    for task in tasks
-        .iter()
-        .copied()
-        .filter(|task| !task.state.is_terminal() && !represented.contains(&task.id))
-    {
+    for task in tasks.iter().copied().filter(|task| {
+        !task.state.is_terminal()
+            && !represented.contains(&task.id)
+            && is_office_visible(task, &tasks)
+    }) {
         let entry = Vec3::new(-120., -280., 2.);
         commands
             .spawn((
@@ -500,13 +509,13 @@ pub(crate) fn select_worker(
             if let Some(point) = office_ui_position(
                 camera,
                 camera_transform,
-                position(role, 1) + Vec3::new(0., 98., 0.),
+                position(role, 1) + Vec3::new(0., 82., 0.),
                 ui_units,
             ) {
                 let sign_width = office_ui_position(
                     camera,
                     camera_transform,
-                    position(role, 0) + Vec3::new(0., 98., 0.),
+                    position(role, 0) + Vec3::new(0., 82., 0.),
                     ui_units,
                 )
                 .map_or(210., |left| ((point.x - left.x) * 3.).clamp(130., 210.));
@@ -566,8 +575,25 @@ pub(crate) fn select_worker(
                             ui_units,
                         )
                         .map_or(72., |right| (right.x - point.x).abs());
-                        let mut text = egui::text::LayoutJob::simple(
+                        let full_name = painter.layout_no_wrap(
                             task.configuration.name.clone(),
+                            egui::FontId::proportional(14.),
+                            egui::Color32::from_rgb(43, 42, 40),
+                        );
+                        let characters: Vec<_> = task.configuration.name.chars().collect();
+                        let name = if full_name.size().x > width && characters.len() > 6 {
+                            format!(
+                                "{}…{}",
+                                characters[..3].iter().collect::<String>(),
+                                characters[characters.len() - 2..]
+                                    .iter()
+                                    .collect::<String>()
+                            )
+                        } else {
+                            task.configuration.name.clone()
+                        };
+                        let mut text = egui::text::LayoutJob::simple(
+                            name,
                             egui::FontId::proportional(14.),
                             egui::Color32::from_rgb(43, 42, 40),
                             width,
@@ -932,7 +958,7 @@ mod tests {
     }
 
     #[test]
-    fn queue_slots_remain_inside_their_role_area_and_do_not_overlap() {
+    fn queue_slots_form_a_spaced_waiting_row_below_the_desks() {
         let tasks: Vec<_> = (0..5)
             .map(|index| task(&format!("queued-{index}"), index + 1, TaskState::Queued))
             .collect();
@@ -945,7 +971,7 @@ mod tests {
             for second in positions.iter().skip(index + 1) {
                 assert!(first.distance(*second) >= 44.);
             }
-            assert!((first.x - position(1, 1).x).abs() <= 91.);
+            assert!((first.x - position(1, 1).x).abs() <= 110.);
             assert!(first.y < position(1, 0).y - 80.);
         }
     }
@@ -979,5 +1005,20 @@ mod tests {
             terminal_color(&finished.state),
             Color::srgb(0.24, 0.68, 0.43)
         );
+    }
+    #[test]
+    fn waiting_people_are_bounded_while_all_tasks_remain_in_the_projection() {
+        let tasks: Vec<_> = (0..8)
+            .map(|index| task(&format!("queued-{index}"), index + 1, TaskState::Queued))
+            .collect();
+        let references: Vec<_> = tasks.iter().collect();
+        assert_eq!(
+            tasks
+                .iter()
+                .filter(|task| is_office_visible(task, &references))
+                .count(),
+            5
+        );
+        assert_eq!(tasks.len(), 8);
     }
 }

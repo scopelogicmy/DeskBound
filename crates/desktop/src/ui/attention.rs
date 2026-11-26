@@ -100,10 +100,11 @@ pub(crate) fn attention(context: &egui::Context, office: &mut Office, network: &
                 ui.separator();
                 ui.label(egui::RichText::new("Requested action").strong());
                 ui.add(egui::Label::new(&request.action).wrap().selectable(true));
-                ui.label(format!("Project · {}", task.spec.project_path));
-                if let Some(path) = &task.worktree_path {
-                    ui.label(format!("Execution workspace · {path}"));
-                }
+                ui.label(format!("Role · {:?} · file edits {}", task.configuration.role, if task.configuration.allow_edits { "allowed" } else { "blocked" }));
+                ui.collapsing("Execution details", |ui| {
+                    ui.label(format!("Project · {}", task.spec.project_path));
+                    if let Some(path) = &task.worktree_path { ui.label(format!("Execution workspace · {path}")); }
+                });
                 if ui.link("Open owning conversation").clicked() {
                     office.selected_task = Some(task.id.clone());
                     office.workspace_view = WorkspaceView::Work;
