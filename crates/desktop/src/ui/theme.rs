@@ -9,7 +9,6 @@ pub(crate) const CANVAS: egui::Color32 = egui::Color32::from_rgb(23, 35, 45);
 pub(crate) const SURFACE: egui::Color32 = egui::Color32::from_rgb(32, 45, 57);
 pub(crate) const BORDER: egui::Color32 = egui::Color32::from_rgb(58, 72, 84);
 pub(crate) const ACCENT: egui::Color32 = egui::Color32::from_rgb(92, 210, 235);
-#[allow(dead_code)]
 pub(crate) const USER_BUBBLE: egui::Color32 = egui::Color32::from_rgb(53, 86, 109);
 pub(crate) const SUCCESS: egui::Color32 = egui::Color32::from_rgb(117, 204, 157);
 pub(crate) const WARNING: egui::Color32 = egui::Color32::from_rgb(242, 190, 103);
@@ -84,13 +83,6 @@ pub(crate) fn panel_frame() -> egui::Frame {
         .fill(PANEL)
         .inner_margin(egui::Margin::same(16))
         .stroke(egui::Stroke::new(1., BORDER))
-}
-
-pub(crate) fn card_frame() -> egui::Frame {
-    egui::Frame::new()
-        .fill(SURFACE)
-        .inner_margin(egui::Margin::same(16))
-        .corner_radius(10)
 }
 
 pub(crate) fn status(ui: &mut egui::Ui, text: &str, color: egui::Color32) {

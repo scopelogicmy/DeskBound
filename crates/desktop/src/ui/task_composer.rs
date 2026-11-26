@@ -121,7 +121,7 @@ pub(crate) fn show(context: &egui::Context, office: &mut Office, network: &Netwo
                     egui::Button::new(
                         egui::RichText::new(action)
                             .strong()
-                            .color(egui::Color32::WHITE),
+                            .color(super::theme::CANVAS),
                     )
                     .fill(super::theme::ACCENT)
                     .min_size(egui::vec2(0., super::theme::CONTROL_HEIGHT)),

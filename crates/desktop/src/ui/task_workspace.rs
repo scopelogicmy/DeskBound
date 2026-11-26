@@ -363,7 +363,7 @@ fn primary_button(text: &str) -> egui::Button<'_> {
     egui::Button::new(
         egui::RichText::new(text)
             .strong()
-            .color(egui::Color32::WHITE),
+            .color(super::super::theme::CANVAS),
     )
     .fill(super::super::theme::ACCENT)
     .min_size(egui::vec2(0., super::super::theme::CONTROL_HEIGHT))

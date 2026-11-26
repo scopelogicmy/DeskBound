@@ -14,11 +14,17 @@ pub(crate) fn reply_composer(
     task: &TaskRecord,
 ) {
     egui::Frame::new()
-        .fill(super::theme::PANEL)
+        .fill(super::theme::SURFACE)
         .inner_margin(egui::Margin::symmetric(16, 10))
         .stroke(egui::Stroke::new(1., super::theme::BORDER))
+        .corner_radius(14)
         .show(ui, |ui| {
-            ui.add(super::theme::text_area(&mut office.continuation_title).desired_rows(2));
+            ui.add(
+                super::theme::text_area(&mut office.continuation_title)
+                    .desired_rows(2)
+                    .hint_text("Message the agent…")
+                    .frame(false),
+            );
             ui.horizontal(|ui| {
                 ui.menu_button("Options", |ui| {
                     egui::ScrollArea::vertical()

@@ -185,7 +185,7 @@ fn message_entry(
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
             let width = (ui.available_width() * 0.78).min(660.);
             egui::Frame::new()
-                .fill(egui::Color32::from_rgb(53, 86, 109))
+                .fill(super::theme::USER_BUBBLE)
                 .inner_margin(egui::Margin::symmetric(18, 14))
                 .corner_radius(18)
                 .show(ui, |ui| {
