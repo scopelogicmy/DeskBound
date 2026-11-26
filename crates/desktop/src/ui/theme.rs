@@ -1,0 +1,102 @@
+use bevy_egui::egui;
+
+pub(crate) const INK: egui::Color32 = egui::Color32::from_rgb(43, 42, 40);
+pub(crate) const MUTED: egui::Color32 = egui::Color32::from_rgb(106, 100, 89);
+pub(crate) const PANEL: egui::Color32 = egui::Color32::from_rgb(251, 248, 242);
+pub(crate) const CANVAS: egui::Color32 = egui::Color32::from_rgb(244, 239, 230);
+pub(crate) const SURFACE: egui::Color32 = egui::Color32::from_rgb(255, 255, 255);
+pub(crate) const BORDER: egui::Color32 = egui::Color32::from_rgb(226, 218, 204);
+pub(crate) const ACCENT: egui::Color32 = egui::Color32::from_rgb(201, 111, 74);
+pub(crate) const SUCCESS: egui::Color32 = egui::Color32::from_rgb(79, 124, 106);
+pub(crate) const WARNING: egui::Color32 = egui::Color32::from_rgb(180, 132, 55);
+pub(crate) const DANGER: egui::Color32 = egui::Color32::from_rgb(181, 84, 74);
+
+pub(crate) fn apply(context: &egui::Context) {
+    let mut style = (*context.style()).clone();
+    style.visuals = egui::Visuals::light();
+    style.visuals.override_text_color = Some(INK);
+    style.visuals.panel_fill = PANEL;
+    style.visuals.window_fill = PANEL;
+    style.visuals.extreme_bg_color = CANVAS;
+    style.visuals.faint_bg_color = egui::Color32::from_rgb(248, 244, 237);
+    style.visuals.code_bg_color = egui::Color32::from_rgb(240, 235, 227);
+    style.visuals.window_stroke = egui::Stroke::new(1.0, BORDER);
+    style.visuals.window_corner_radius = egui::CornerRadius::same(12);
+    style.visuals.menu_corner_radius = egui::CornerRadius::same(10);
+    style.visuals.selection.bg_fill = ACCENT.gamma_multiply(0.18);
+    style.visuals.selection.stroke = egui::Stroke::new(1.0, ACCENT);
+    style.visuals.hyperlink_color = ACCENT;
+    style.visuals.warn_fg_color = WARNING;
+    style.visuals.error_fg_color = DANGER;
+    for widget in [
+        &mut style.visuals.widgets.noninteractive,
+        &mut style.visuals.widgets.inactive,
+        &mut style.visuals.widgets.hovered,
+        &mut style.visuals.widgets.active,
+        &mut style.visuals.widgets.open,
+    ] {
+        widget.corner_radius = egui::CornerRadius::same(8);
+    }
+    style.visuals.widgets.noninteractive.bg_fill = PANEL;
+    style.visuals.widgets.noninteractive.weak_bg_fill = PANEL;
+    style.visuals.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0, BORDER);
+    style.visuals.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0, MUTED);
+    style.visuals.widgets.inactive.bg_fill = egui::Color32::from_rgb(243, 238, 230);
+    style.visuals.widgets.inactive.weak_bg_fill = egui::Color32::from_rgb(247, 243, 236);
+    style.visuals.widgets.inactive.bg_stroke = egui::Stroke::new(1.0, BORDER);
+    style.visuals.widgets.inactive.fg_stroke = egui::Stroke::new(1.0, INK);
+    style.visuals.widgets.hovered.bg_fill = egui::Color32::from_rgb(237, 228, 215);
+    style.visuals.widgets.hovered.weak_bg_fill = egui::Color32::from_rgb(245, 237, 225);
+    style.visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.0, ACCENT);
+    style.visuals.widgets.hovered.fg_stroke = egui::Stroke::new(1.0, INK);
+    style.visuals.widgets.active.bg_fill = ACCENT.gamma_multiply(0.22);
+    style.visuals.widgets.active.weak_bg_fill = ACCENT.gamma_multiply(0.12);
+    style.visuals.widgets.active.bg_stroke = egui::Stroke::new(1.0, ACCENT);
+    style.visuals.widgets.active.fg_stroke = egui::Stroke::new(1.0, INK);
+    style.spacing.item_spacing = egui::vec2(8.0, 8.0);
+    style.spacing.button_padding = egui::vec2(12.0, 8.0);
+    style.spacing.menu_margin = egui::Margin::same(8);
+    style.spacing.indent = 16.0;
+    style
+        .text_styles
+        .insert(egui::TextStyle::Heading, egui::FontId::proportional(20.0));
+    style
+        .text_styles
+        .insert(egui::TextStyle::Body, egui::FontId::proportional(14.0));
+    style
+        .text_styles
+        .insert(egui::TextStyle::Button, egui::FontId::proportional(14.0));
+    style
+        .text_styles
+        .insert(egui::TextStyle::Small, egui::FontId::proportional(11.0));
+    context.set_style(style);
+}
+
+pub(crate) fn panel_frame() -> egui::Frame {
+    egui::Frame::new()
+        .fill(PANEL)
+        .inner_margin(egui::Margin::same(16))
+        .stroke(egui::Stroke::new(1., BORDER))
+}
+
+pub(crate) fn card_frame() -> egui::Frame {
+    egui::Frame::new()
+        .fill(SURFACE)
+        .inner_margin(egui::Margin::same(12))
+        .corner_radius(10)
+        .stroke(egui::Stroke::new(1., BORDER))
+}
+
+pub(crate) fn status(ui: &mut egui::Ui, text: &str, color: egui::Color32) {
+    egui::Frame::new()
+        .fill(CANVAS)
+        .inner_margin(egui::Margin::symmetric(8, 4))
+        .corner_radius(12)
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                let (rect, _) = ui.allocate_exact_size(egui::vec2(8., 8.), egui::Sense::hover());
+                ui.painter().circle_filled(rect.center(), 3., color);
+                ui.label(egui::RichText::new(text).small().color(INK));
+            });
+        });
+}

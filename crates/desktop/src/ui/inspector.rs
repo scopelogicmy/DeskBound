@@ -33,28 +33,50 @@ pub(crate) fn inspector(
     mut contexts: EguiContexts,
     mut office: ResMut<Office>,
     network: Res<Network>,
+    mut themed: Local<bool>,
 ) {
     let Some(context) = contexts.try_ctx_mut() else {
         return;
     };
-    egui::TopBottomPanel::top("toolbar").show(context, |ui| {
-        ui.horizontal(|ui| {
-            ui.heading("DeskBound");
-            ui.label(if office.connected {
-                "Connected"
-            } else {
-                "Disconnected"
+    if !*themed {
+        super::theme::apply(context);
+        *themed = true;
+    }
+    egui::TopBottomPanel::top("toolbar")
+        .frame(super::theme::panel_frame())
+        .show(context, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.heading("DeskBound");
+                super::theme::status(
+                    ui,
+                    if office.connected {
+                        "Connected"
+                    } else {
+                        "Disconnected"
+                    },
+                    if office.connected {
+                        super::theme::SUCCESS
+                    } else {
+                        super::theme::DANGER
+                    },
+                );
+                ui.label(
+                    egui::RichText::new(&office.service_url)
+                        .small()
+                        .color(super::theme::MUTED),
+                );
+                ui.checkbox(&mut office.reduced_motion, "Reduced motion");
             });
-            ui.label(&office.service_url);
-            ui.checkbox(&mut office.reduced_motion, "Reduced motion");
+            if !office.error.is_empty() {
+                ui.colored_label(super::theme::DANGER, &office.error);
+            }
+            ui.label(&office.status);
         });
-        if !office.error.is_empty() {
-            ui.colored_label(egui::Color32::DARK_RED, &office.error);
-        }
-        ui.label(&office.status);
-    });
     egui::SidePanel::left("team")
-        .exact_width(240.)
+        .default_width(256.)
+        .width_range(220. ..=360.)
+        .resizable(true)
+        .frame(super::theme::panel_frame())
         .show(context, |ui| {
             ui.heading("Office team");
             let team_tasks = office.snapshot.tasks.clone();
@@ -131,9 +153,12 @@ pub(crate) fn inspector(
             }
         });
     egui::SidePanel::right("inspector")
-        .exact_width(390.)
+        .default_width(420.)
+        .width_range(320. ..=640.)
+        .resizable(true)
+        .frame(super::theme::panel_frame())
         .show(context, |ui| {
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.selectable_value(&mut office.tab, 0, "Thread");
                 ui.selectable_value(&mut office.tab, 1, "Agent settings");
                 ui.selectable_value(&mut office.tab, 2, "Instructions / skills");
@@ -151,33 +176,38 @@ pub(crate) fn inspector(
                 _ => documents(ui, &mut office, &network),
             }
         });
-    egui::TopBottomPanel::bottom("approvals").show(context, |ui| {
-        for request in office.snapshot.approvals.clone() {
-            ui.horizontal(|ui| {
-                ui.label(&request.action);
-                if ui.button("Approve").clicked() {
-                    send(
-                        &network,
-                        &mut office,
-                        Command::ResolveApproval {
-                            approval_id: request.id.clone(),
-                            allow: true,
-                        },
-                    );
-                }
-                if ui.button("Deny").clicked() {
-                    send(
-                        &network,
-                        &mut office,
-                        Command::ResolveApproval {
-                            approval_id: request.id.clone(),
-                            allow: false,
-                        },
-                    );
+    if !office.snapshot.approvals.is_empty() {
+        egui::TopBottomPanel::bottom("approvals")
+            .frame(super::theme::panel_frame())
+            .show(context, |ui| {
+                ui.label(egui::RichText::new("Awaiting your approval").strong());
+                for request in office.snapshot.approvals.clone() {
+                    ui.horizontal(|ui| {
+                        ui.label(&request.action);
+                        if ui.button("Approve").clicked() {
+                            send(
+                                &network,
+                                &mut office,
+                                Command::ResolveApproval {
+                                    approval_id: request.id.clone(),
+                                    allow: true,
+                                },
+                            );
+                        }
+                        if ui.button("Deny").clicked() {
+                            send(
+                                &network,
+                                &mut office,
+                                Command::ResolveApproval {
+                                    approval_id: request.id.clone(),
+                                    allow: false,
+                                },
+                            );
+                        }
+                    });
                 }
             });
-        }
-    });
+    }
 }
 
 fn task_tree(
@@ -216,15 +246,20 @@ fn select_task(
     selected: bool,
     office: &mut Office,
 ) {
-    if ui
-        .selectable_label(selected, format!("{} · {:?}", task.spec.title, task.state))
-        .clicked()
-    {
-        office.output_viewer.close();
-        office.selected_task = Some(task.id.clone());
-        office.messages.clear();
-        office.tab = 0;
-    }
+    super::theme::card_frame().show(ui, |ui| {
+        let response = ui.selectable_label(selected, &task.spec.title);
+        ui.label(
+            egui::RichText::new(format!("{:?}", task.state))
+                .small()
+                .color(super::theme::MUTED),
+        );
+        if response.clicked() {
+            office.output_viewer.close();
+            office.selected_task = Some(task.id.clone());
+            office.messages.clear();
+            office.tab = 0;
+        }
+    });
 }
 
 fn thread(ui: &mut egui::Ui, office: &mut Office, network: &Network) {

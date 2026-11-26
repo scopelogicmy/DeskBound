@@ -140,7 +140,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let instance = controller.start()?;
     let url = instance.endpoint.clone();
     App::new()
-        .insert_resource(ClearColor(Color::srgb(0.90, 0.87, 0.80)))
+        .insert_resource(ClearColor(Color::srgb(0.957, 0.937, 0.902)))
         .insert_resource(Network(Mutex::new(Connection::start(url.clone(), token))))
         .insert_resource(Lifecycle(Mutex::new(controller)))
         .insert_resource(Shutdown::default())
