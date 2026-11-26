@@ -61,9 +61,12 @@ pub(crate) fn show(context: &egui::Context, office: &mut Office, network: &Netwo
                     .desired_rows(4),
             );
             if first_open { request.request_focus(); }
+            if office.task_title.trim().is_empty() {
+                ui.small("A clear outcome helps the agent make progress.");
+            }
 
-            ui.add_space(10.);
-            ui.label(egui::RichText::new("Project").size(20.));
+            ui.add_space(6.);
+            ui.label(egui::RichText::new("Project").size(16.));
             ui.horizontal(|ui| {
                 ui.text_edit_singleline(&mut office.project);
                 if ui
@@ -77,7 +80,7 @@ pub(crate) fn show(context: &egui::Context, office: &mut Office, network: &Netwo
             repository_status(ui, project_state.repository());
 
             ui.add_space(8.);
-            ui.label(egui::RichText::new("Agent and workflow").size(20.));
+            ui.label(egui::RichText::new("Agent and workflow").size(16.));
             ui.horizontal(|ui| {
                 ui.selectable_value(&mut workflow, Workflow::SingleAgent, "Single agent");
                 ui.selectable_value(&mut workflow, Workflow::Reviewed, "Reviewed workflow");
@@ -95,7 +98,7 @@ pub(crate) fn show(context: &egui::Context, office: &mut Office, network: &Netwo
             let validation = validate_submission(office, project_state.repository(), workflow);
             ui.add_space(12.);
             if let Some(message) = validation.as_ref() {
-                ui.colored_label(super::theme::DANGER, message);
+                ui.label(egui::RichText::new(message).color(super::theme::MUTED));
             }
             let action = match workflow {
                 Workflow::SingleAgent => "Start task",
@@ -199,16 +202,13 @@ fn single_agent(ui: &mut egui::Ui, office: &mut Office) {
         });
     if let Some(agent) = selected {
         agent_summary(ui, agent);
-        if ui.button("Agent settings").clicked() {
+        if ui.button("Configure Codex / agent settings").clicked() {
             office.configuration = Some(agent.clone());
             office.configuration_tab = 1;
             office.agent_configuration_open = true;
         }
     } else {
-        ui.colored_label(
-            super::theme::DANGER,
-            "Configure an agent before starting a task.",
-        );
+        ui.label("Choose an agent profile. You can configure one here if needed.");
     }
 }
 
@@ -238,32 +238,42 @@ fn reviewed_workflow(ui: &mut egui::Ui, office: &mut Office) {
 }
 
 fn agent_summary(ui: &mut egui::Ui, agent: &deskbound_protocol::application::AgentConfiguration) {
-    let runtime = match agent.runtime {
-        RuntimeKind::Simulated => "Simulation (not a real provider)",
-        RuntimeKind::Codex => "Codex runtime",
-    };
-    ui.label(format!("{} · {} · {}", agent.name, runtime, agent.model));
-    if agent.runtime == RuntimeKind::Simulated {
-        ui.label("This profile does not launch a coding runtime. Configure Codex in agent settings for real work.");
-    }
     ui.label(format!(
-        "Permissions: {} edits · {} shell · {} approval",
-        if agent.allow_edits {
-            "allowed"
-        } else {
-            "blocked"
-        },
-        if agent.allow_shell {
-            "allowed"
-        } else {
-            "blocked"
-        },
-        if agent.require_approval {
-            "required"
-        } else {
-            "not required"
-        },
+        "{} · {} · {}",
+        agent.name,
+        runtime_name(agent.runtime),
+        agent.model
     ));
+    ui.collapsing("Advanced permissions and base revision", |ui| {
+        ui.label(format!(
+            "Permissions: {} edits · {} shell · {} approval",
+            if agent.allow_edits {
+                "allowed"
+            } else {
+                "blocked"
+            },
+            if agent.allow_shell {
+                "allowed"
+            } else {
+                "blocked"
+            },
+            if agent.require_approval {
+                "required"
+            } else {
+                "not required"
+            },
+        ));
+        if agent.runtime == RuntimeKind::Simulated {
+            ui.label("Simulation profile; it does not launch a coding runtime.");
+        }
+    });
+}
+
+fn runtime_name(runtime: RuntimeKind) -> &'static str {
+    match runtime {
+        RuntimeKind::Simulated => "Simulation",
+        RuntimeKind::Codex => "Codex",
+    }
 }
 
 fn validate_submission(
