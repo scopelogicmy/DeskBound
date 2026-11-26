@@ -172,6 +172,12 @@ fn task_detail(ui: &mut egui::Ui, office: &mut Office, network: &Network) {
     ui.heading(task.spec.title.lines().next().unwrap_or("Task"))
         .on_hover_text(&task.spec.title);
     super::super::theme::status(ui, &state_label(&task.state), super::super::theme::ACCENT);
+    if !office.connected {
+        ui.colored_label(
+            super::super::theme::DANGER,
+            "Last known · stale while disconnected",
+        );
+    }
     ui.horizontal(|ui| {
         ui.selectable_value(&mut office.tab, 5, "Overview");
         ui.selectable_value(&mut office.tab, 0, "Conversation");
@@ -182,9 +188,21 @@ fn task_detail(ui: &mut egui::Ui, office: &mut Office, network: &Network) {
         .id_salt("task_detail")
         .show(ui, |ui| match office.tab {
             0 => {
-                super::super::activity::thread(ui, office, network);
-                ui.separator();
-                super::super::conversation::conversation(ui, office, network);
+                if matches!(
+                    task.state,
+                    TaskState::Completed
+                        | TaskState::Failed { .. }
+                        | TaskState::Cancelled
+                        | TaskState::Interrupted
+                ) {
+                    super::super::conversation::conversation(ui, office, network);
+                    ui.separator();
+                    super::super::activity::thread(ui, office, network);
+                } else {
+                    super::super::activity::thread(ui, office, network);
+                    ui.separator();
+                    super::super::conversation::conversation(ui, office, network);
+                }
             }
             3 => super::super::changes::changes(ui, office, network),
             _ => {
@@ -212,25 +230,39 @@ fn task_row(
     office: &mut Office,
 ) {
     let selected = office.selected_task.as_deref() == Some(&task.id);
+    let mut status = state_label(&task.state);
+    if !office.connected {
+        status.push_str(" · Last known / Stale");
+    }
+    let title = truncate_row_text(task.spec.title.lines().next().unwrap_or("Task"), 24);
+    let owner_and_status =
+        truncate_row_text(&format!("{} · {status}", task.configuration.name), 30);
+    let row = format!("{title}\n{owner_and_status}");
     let response = super::super::theme::card_frame()
         .show(ui, |ui| {
-            ui.selectable_label(
-                selected,
-                format!(
-                    "{}\n{} · {}",
-                    task.spec.title.lines().next().unwrap_or("Task"),
-                    task.configuration.name,
-                    state_label(&task.state)
-                ),
+            ui.add_sized(
+                [ui.available_width(), 42.],
+                egui::SelectableLabel::new(selected, row),
             )
         })
-        .inner;
+        .inner
+        .on_hover_text(&task.spec.title);
     if response.clicked() {
         office.output_viewer.close();
         office.selected_task = Some(task.id.clone());
         office.task_details_open = true;
         office.messages.clear();
         office.tab = 5;
+    }
+}
+
+fn truncate_row_text(value: &str, max_characters: usize) -> String {
+    let mut characters = value.chars();
+    let shortened: String = characters.by_ref().take(max_characters).collect();
+    if characters.next().is_some() {
+        format!("{shortened}…")
+    } else {
+        shortened
     }
 }
 
