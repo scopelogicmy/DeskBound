@@ -1,7 +1,7 @@
 use super::super::inspector;
 use crate::state::{Network, Office, WorkspaceView};
 use bevy_egui::egui;
-use deskbound_protocol::application::{Command, TaskSpec, TaskState};
+use deskbound_protocol::application::TaskState;
 
 pub(super) fn show(context: &egui::Context, office: &mut Office, network: &Network) {
     egui::TopBottomPanel::top("workspace_header")
@@ -156,7 +156,7 @@ pub(super) fn show(context: &egui::Context, office: &mut Office, network: &Netwo
     }
 
     if office.task_composer_open {
-        task_composer(context, office, network);
+        super::super::task_composer::show(context, office, network);
     }
     if office.agent_configuration_open {
         configuration_window(context, office, network);
@@ -232,49 +232,6 @@ fn task_row(
         office.messages.clear();
         office.tab = 5;
     }
-}
-
-fn task_composer(context: &egui::Context, office: &mut Office, network: &Network) {
-    let mut open = office.task_composer_open;
-    egui::Window::new("New task")
-        .open(&mut open)
-        .collapsible(false)
-        .resizable(true)
-        .default_width(520.)
-        .show(context, |ui| {
-            ui.heading("What should the agent work on?");
-            ui.label("Task");
-            ui.add(egui::TextEdit::multiline(&mut office.task_title).desired_rows(5));
-            ui.label("Project path");
-            ui.text_edit_singleline(&mut office.project);
-            ui.label("Agent");
-            egui::ComboBox::from_id_salt("task-agent")
-                .selected_text(&office.selected_agent)
-                .show_ui(ui, |ui| {
-                    for agent in office.snapshot.agents.clone() {
-                        ui.selectable_value(&mut office.selected_agent, agent.id, agent.name);
-                    }
-                });
-            ui.add_space(8.);
-            if ui.add(primary_button("Create task")).clicked() {
-                let spec = TaskSpec {
-                    base_revision: None,
-                    agent_id: office.selected_agent.clone(),
-                    title: office.task_title.clone(),
-                    project_path: office.project.clone(),
-                    parent_task_id: None,
-                    dependencies: Vec::new(),
-                };
-                match network.send(Command::DelegateTask { spec }) {
-                    Ok(_) => {
-                        office.task_composer_open = false;
-                        office.task_title.clear();
-                    }
-                    Err(error) => office.error = error,
-                }
-            }
-        });
-    office.task_composer_open = open;
 }
 
 fn configuration_window(context: &egui::Context, office: &mut Office, network: &Network) {

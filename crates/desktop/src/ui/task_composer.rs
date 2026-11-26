@@ -30,6 +30,7 @@ pub(crate) fn show(context: &egui::Context, office: &mut Office, network: &Netwo
         .collapsible(false)
         .resizable(true)
         .default_width(560.)
+        .vscroll(true)
         .show(context, |ui| {
             ui.heading("What should the agent work on?");
             ui.label("Describe the outcome you want. For example: Fix the failing login test and explain the cause.");
@@ -64,6 +65,9 @@ pub(crate) fn show(context: &egui::Context, office: &mut Office, network: &Netwo
                 Workflow::Reviewed => reviewed_workflow(ui, office),
             }
 
+            if project_state.project_path() != office.project {
+                project_state = project::update(context, &office.project);
+            }
             let validation = validate_submission(office, project_state.repository(), workflow);
             ui.add_space(12.);
             if let Some(message) = validation.as_ref() {
@@ -100,6 +104,7 @@ pub(crate) fn show(context: &egui::Context, office: &mut Office, network: &Netwo
                 ui.label("Waiting for DeskBound to accept this request…");
             }
         });
+    project::store(context, project_state);
     office.task_composer_open = open;
     context.data_mut(|data| data.insert_temp(egui::Id::new("task_composer_workflow"), workflow));
 }
@@ -134,6 +139,7 @@ fn repository_status(ui: &mut egui::Ui, repository: &project::RepositoryState) {
                 repository.path.display(),
                 repository.branch
             ));
+            ui.label(format!("Checked starting revision · {}", repository.head));
             if repository.dirty {
                 ui.colored_label(
                     super::theme::WARNING,
@@ -226,6 +232,9 @@ fn validate_submission(
     repository: &project::RepositoryState,
     workflow: Workflow,
 ) -> Option<String> {
+    if !office.connected {
+        return Some("Connect to the DeskBound service before starting.".into());
+    }
     if office.task_title.trim().is_empty() {
         return Some("Describe the task before starting.".into());
     }
@@ -256,27 +265,28 @@ fn validate_submission(
             if agent.model.trim().is_empty() {
                 return Some("Set an available model in this agent's configuration.".into());
             }
-            if !agent.allow_edits {
+            if agent.runtime == RuntimeKind::Codex && !agent.allow_shell {
                 return Some(
-                    "Enable file edits in this agent's configuration before starting code work."
-                        .into(),
+                    "This runtime requires shell access. Choose a supported agent profile.".into(),
                 );
             }
             None
         }
         Workflow::Reviewed => {
-            if office
+            match office
                 .snapshot
                 .agents
                 .iter()
-                .any(|agent| agent.role == AgentRole::Planner && !agent.model.trim().is_empty())
+                .find(|agent| agent.role == AgentRole::Planner)
             {
-                None
-            } else {
-                Some(
-                    "Configure a planner with an available model before starting this workflow."
-                        .into(),
-                )
+                Some(agent) if agent.model.trim().is_empty() => {
+                    Some("Configure a model for the selected planner.".into())
+                }
+                Some(agent) if agent.runtime == RuntimeKind::Codex && !agent.allow_shell => {
+                    Some("The selected planner requires shell access for this runtime.".into())
+                }
+                Some(_) => None,
+                None => Some("Configure a planner before starting this workflow.".into()),
             }
         }
     }
@@ -299,10 +309,8 @@ fn submission_spec(
             .iter()
             .find(|agent| agent.role == AgentRole::Planner),
     };
-    let base_revision = match (workflow, repository) {
-        (Workflow::Reviewed, project::RepositoryState::Ready(repository)) => {
-            Some(repository.head.clone())
-        }
+    let base_revision = match repository {
+        project::RepositoryState::Ready(repository) => Some(repository.head.clone()),
         _ => None,
     };
     TaskSpec {

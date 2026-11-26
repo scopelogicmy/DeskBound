@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError};
+use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
@@ -91,22 +91,31 @@ impl ProjectState {
 pub(super) fn update(context: &egui::Context, path: &str) -> ProjectState {
     let id = egui::Id::new("task_composer_project_state");
     let mut state = context.data_mut(|data| data.get_temp::<ProjectState>(id).unwrap_or_default());
-    receive_results(&mut state);
-    if state.requested_path != path {
-        state.requested_path = path.to_owned();
+    let chosen_path = receive_results(&mut state);
+    let desired_path = chosen_path.as_deref().unwrap_or(path);
+    if state.requested_path != desired_path {
+        state.requested_path = desired_path.to_owned();
         state.probe_queued = false;
-        state.repository = if path.trim().is_empty() {
+        state.repository = if desired_path.trim().is_empty() {
             RepositoryState::Empty
         } else {
             RepositoryState::Checking
         };
     }
     if matches!(state.repository, RepositoryState::Checking) && !state.probe_queued {
-        state.probe_queued = state
+        match state
             .worker
             .requests
             .try_send(Request::Probe(state.requested_path.clone()))
-            .is_ok();
+        {
+            Ok(()) => state.probe_queued = true,
+            Err(TrySendError::Full(_)) => {}
+            Err(TrySendError::Disconnected(_)) => {
+                state.repository = RepositoryState::Unavailable(
+                    "Repository checks stopped. Close and reopen DeskBound to retry.".into(),
+                )
+            }
+        }
     }
     context.data_mut(|data| data.insert_temp(id, state.clone()));
     state
@@ -116,30 +125,33 @@ pub(super) fn browse(state: &mut ProjectState) {
     state.browse_pending = state.worker.requests.try_send(Request::Browse).is_ok();
 }
 
-fn receive_results(state: &mut ProjectState) {
+pub(super) fn store(context: &egui::Context, state: ProjectState) {
+    context.data_mut(|data| data.insert_temp(egui::Id::new("task_composer_project_state"), state));
+}
+
+fn receive_results(state: &mut ProjectState) -> Option<String> {
+    let mut chosen_path = None;
     let Ok(receiver) = state.worker.results.lock() else {
-        return;
+        return None;
     };
-    loop {
-        match receiver.try_recv() {
-            Ok(message) => match message.result {
-                WorkerResult::Probe(repository)
-                    if message.requested_path.as_deref() == Some(&state.requested_path) =>
-                {
-                    state.repository = repository;
-                    state.probe_queued = false;
+    while let Ok(message) = receiver.try_recv() {
+        match message.result {
+            WorkerResult::Probe(repository)
+                if message.requested_path.as_deref() == Some(&state.requested_path) =>
+            {
+                state.repository = repository;
+                state.probe_queued = false;
+            }
+            WorkerResult::Browse(path) => {
+                state.browse_pending = false;
+                if let Some(path) = path {
+                    chosen_path = Some(path.to_string_lossy().into_owned());
                 }
-                WorkerResult::Browse(path) => {
-                    state.browse_pending = false;
-                    if let Some(path) = path {
-                        state.requested_path = path.to_string_lossy().into_owned();
-                    }
-                }
-                WorkerResult::Probe(_) => state.probe_queued = false,
-            },
-            Err(TryRecvError::Empty | TryRecvError::Disconnected) => break,
+            }
+            WorkerResult::Probe(_) => state.probe_queued = false,
         }
     }
+    chosen_path
 }
 
 fn worker_loop(requests: Receiver<Request>, results: SyncSender<ResultMessage>) {
@@ -233,7 +245,7 @@ fn choose_project_directory() -> Option<PathBuf> {
             return None;
         }
         let path = String::from_utf8_lossy(&output.stdout).trim().to_owned();
-        return (!path.is_empty()).then(|| PathBuf::from(path));
+        (!path.is_empty()).then(|| PathBuf::from(path))
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -255,7 +267,8 @@ mod tests {
                 .duration_since(UNIX_EPOCH)
                 .map_or(0, |duration| duration.as_nanos());
             let path = std::env::temp_dir().join(format!("deskbound-project-probe-{nonce}"));
-            fs::create_dir_all(&path).expect("create test directory");
+            fs::create_dir_all(&path)
+                .unwrap_or_else(|error| panic!("create test directory: {error}"));
             Self(path)
         }
 
@@ -265,7 +278,7 @@ mod tests {
                 .arg(&self.0)
                 .args(arguments)
                 .output()
-                .expect("run git");
+                .unwrap_or_else(|error| panic!("run git: {error}"));
             assert!(
                 output.status.success(),
                 "{}",
@@ -286,26 +299,35 @@ mod tests {
         directory.git(&["init", "-b", "probe-test"]);
         directory.git(&["config", "user.email", "probe@example.invalid"]);
         directory.git(&["config", "user.name", "Probe Test"]);
-        fs::write(directory.0.join("tracked.txt"), "committed\n").expect("write fixture");
+        fs::write(directory.0.join("tracked.txt"), "committed\n")
+            .unwrap_or_else(|error| panic!("write fixture: {error}"));
         directory.git(&["add", "tracked.txt"]);
         directory.git(&["commit", "-m", "initial"]);
-        let committed_head = git_value(&directory.0, &["rev-parse", "HEAD"]).expect("head");
-        fs::write(directory.0.join("tracked.txt"), "changed\n").expect("modify fixture");
-        fs::write(directory.0.join("untracked.txt"), "new\n").expect("add fixture");
+        let committed_head = git_value(&directory.0, &["rev-parse", "HEAD"])
+            .unwrap_or_else(|| panic!("HEAD was not recorded"));
+        fs::write(directory.0.join("tracked.txt"), "changed\n")
+            .unwrap_or_else(|error| panic!("modify fixture: {error}"));
+        fs::write(directory.0.join("untracked.txt"), "new\n")
+            .unwrap_or_else(|error| panic!("add fixture: {error}"));
 
         let RepositoryState::Ready(repository) = probe_repository(&directory.0) else {
             panic!("expected a Git repository");
         };
-        assert_eq!(repository.path, directory.0);
+        assert_eq!(
+            repository.path,
+            fs::canonicalize(&directory.0).unwrap_or_else(|error| panic!("{error}"))
+        );
         assert_eq!(repository.head, committed_head);
         assert_eq!(repository.branch, "probe-test");
         assert!(repository.dirty);
         assert_eq!(
-            fs::read_to_string(directory.0.join("tracked.txt")).expect("read fixture"),
+            fs::read_to_string(directory.0.join("tracked.txt"))
+                .unwrap_or_else(|error| panic!("read fixture: {error}")),
             "changed\n"
         );
         assert_eq!(
-            fs::read_to_string(directory.0.join("untracked.txt")).expect("read fixture"),
+            fs::read_to_string(directory.0.join("untracked.txt"))
+                .unwrap_or_else(|error| panic!("read fixture: {error}")),
             "new\n"
         );
     }
@@ -317,5 +339,32 @@ mod tests {
             probe_repository(&directory.0),
             RepositoryState::NotRepository(_)
         ));
+    }
+    #[test]
+    fn folder_picker_result_replaces_the_previous_path_and_starts_a_fresh_check() {
+        let context = egui::Context::default();
+        let (requests, _request_receiver) = mpsc::sync_channel(1);
+        let (result_sender, results) = mpsc::sync_channel(1);
+        result_sender
+            .send(ResultMessage {
+                requested_path: None,
+                result: WorkerResult::Browse(Some(PathBuf::from("/chosen-project"))),
+            })
+            .unwrap_or_else(|error| panic!("{error}"));
+        let state = ProjectState {
+            worker: Worker {
+                requests,
+                results: Arc::new(Mutex::new(results)),
+            },
+            requested_path: "/previous-project".into(),
+            repository: RepositoryState::Empty,
+            browse_pending: true,
+            probe_queued: false,
+        };
+        store(&context, state);
+        let selected = update(&context, "/previous-project");
+        assert_eq!(selected.project_path(), "/chosen-project");
+        assert!(!selected.browse_pending());
+        assert_eq!(selected.repository(), &RepositoryState::Checking);
     }
 }

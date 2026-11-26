@@ -5,6 +5,7 @@ mod conversation;
 mod delivery;
 mod inspector;
 mod shutdown;
+mod task_composer;
 mod theme;
 
 pub(crate) use inspector::inspector;
