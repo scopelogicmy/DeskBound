@@ -16,6 +16,18 @@ pub(crate) fn thread(ui: &mut egui::Ui, office: &mut Office, network: &Network) 
     };
     office.output_viewer.retain_for_run(Some(&task.run_id));
 
+    egui::TopBottomPanel::bottom(egui::Id::new(("reply_composer", &task.thread_id)))
+        .frame(egui::Frame::NONE)
+        .resizable(false)
+        .exact_height(
+            ui.text_style_height(&egui::TextStyle::Body) * 2.
+                + 20.
+                + super::theme::CONTROL_HEIGHT
+                + ui.spacing().item_spacing.y * 4.,
+        )
+        .show_inside(ui, |ui| {
+            super::conversation::reply_composer(ui, office, network, &task);
+        });
     ui.horizontal_wrapped(|ui| {
         ui.label(egui::RichText::new(&task.configuration.name).strong());
         ui.label("Conversation");
@@ -59,12 +71,6 @@ pub(crate) fn thread(ui: &mut egui::Ui, office: &mut Office, network: &Network) 
         }
     });
 
-    egui::TopBottomPanel::bottom(egui::Id::new(("reply_composer", &task.thread_id)))
-        .frame(egui::Frame::NONE)
-        .resizable(false)
-        .show_inside(ui, |ui| {
-            super::conversation::reply_composer(ui, office, network, &task);
-        });
     let mut selected_output = None;
     egui::ScrollArea::vertical()
         .id_salt(&task.thread_id)

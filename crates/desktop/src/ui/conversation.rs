@@ -16,7 +16,13 @@ pub(crate) fn reply_composer(
     ui.separator();
     ui.add(super::theme::text_area(&mut office.continuation_title).desired_rows(2));
     ui.horizontal(|ui| {
-        ui.label("Reply");
+        ui.menu_button("More", |ui| {
+            egui::ScrollArea::vertical()
+                .max_height(240.)
+                .show(ui, |ui| {
+                    reply_options(ui, office, network, task);
+                });
+        });
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let title = validate_title(&office.continuation_title);
             let active = office
@@ -37,14 +43,18 @@ pub(crate) fn reply_composer(
                 submit_continuation(office, network, &task.thread_id, title, base_revision);
             }
             if active {
-                ui.label("Saved draft · sending is available when this run ends");
+                ui.label("Run active · draft saved")
+                    .on_hover_text("Finish or stop this run to send your reply.");
             } else if pending {
-                ui.label("Waiting for the service to accept your reply…");
+                ui.label("Sending…");
             } else if title_is_empty {
-                ui.label("Write a message to continue");
+                ui.label("Write a reply");
             }
         });
     });
+}
+
+fn reply_options(ui: &mut egui::Ui, office: &mut Office, network: &Network, task: &TaskRecord) {
     ui.collapsing("Add a note · record only", |ui| {
         ui.label("A note is saved to the transcript and does not start agent work.");
         ui.add(super::theme::text_area(&mut office.composer).desired_rows(2));
