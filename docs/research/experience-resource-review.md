@@ -1,6 +1,36 @@
 # Wave 3C resource review
 
-## Current reference build attempt, 2026-11-27
+## Atomic service fix capture, 2026-11-27
+
+After `3584a06c7e971d58d2a16c672d9a0c98759d8d81` (`atomicservicefix`), the required capture completed successfully with the prescribed command:
+
+```sh
+python3 scripts/check_experience_resources.py --bin-dir target/release --seconds 300 --messages 10000 --interval 0.5 --output artifacts/experience-resources-reference-atomic-5min.json
+```
+
+The capture requested 300 seconds and sampled for 419.505 seconds (840 paired samples at 0.5-second intervals; 420.139 seconds total wall time). The 10,000-message seed completed at 5.954 seconds, leaving 413.551 seconds sampled after seeding. The persisted history count was 20,013 after seeding and 20,827 after the mixed workload.
+
+| Measurement | Result |
+| --- | ---: |
+| Combined paired desktop + service RSS peak | 173,260,800 bytes |
+| Hard cap | 200,000,000 bytes |
+| Desktop individual sampled peak | 163,135,488 bytes |
+| Service individual sampled peak | 10,125,312 bytes |
+| Sum of individual peaks | 173,260,800 bytes |
+| Post-warmup peak growth indicator | 15,679,488 bytes |
+| Mixed history queries / fixture messages | 413 / 413 |
+| Actual file/process verifications | 7 passed |
+| External process peak RSS | 14,188,544 bytes, separately reported |
+| Attribution gaps | 0 reported |
+| GPU bytes attributed / subtracted | unavailable / 0 |
+
+All seven verifications exited 0, created and read back `resource-verification.txt`, returned a 65,536-byte output page, and reported 1,048,577 total output bytes. All created-file hashes were `20b151ed2a35d9688b9d29966d36d75171bd2620cbb8c52688035f83faea22fc`. The workload occupied 12 simulated execution slots (three per role), kept five builder tasks queued, and made zero provider model turns. The script reported release acceptance true with no gate reasons. Its cleanup records the owned desktop, service, sampler, and workload stopped.
+
+The current release binaries match the refreshed unsigned package: desktop SHA-256 `2a3695551671bcd86641b3473a26f7719802c9b83a9a17490ea5a42dd282ebb8`; service SHA-256 `5f68cc64f64847a6601320736fff7726a4978e4d151e3dc2eed812a385796f3c`. The desktop hash matches the dark-reference capture; there are no desktop source changes between `07e1ca2` and this service-fix revision. The service hash differs from the historical reference capture because of the atomic service fix. Packaging remains unsigned and unnotarized.
+
+This capture establishes the sampled app-process RSS gate for this binary pair only. External tool/workload processes are excluded from the app cap and shown separately. GPU residency is unavailable as a separate measurement and no GPU bytes were subtracted; on macOS unified memory, GPU/driver allocations attributed by the OS can appear in process RSS. Sampling can miss between-interval peaks, shared pages may be counted in both processes, startup before the first paired sample is excluded, and short-lived or reparented descendants may escape attribution. RPC timings are RPC latency, not native input/UI latency. Scripted fixtures do not prove real-provider compatibility or native input responsiveness.
+
+## Failed pre-fix reference build attempt, 2026-11-27
 
 The requested command was run once against the refreshed release binaries in the primary checkout:
 
