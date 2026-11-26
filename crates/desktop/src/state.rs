@@ -141,7 +141,10 @@ impl Office {
     }
 
     pub(crate) fn reconcile_draft(&mut self) {
-        let thread = self.selected_thread();
+        self.restore_thread_draft(self.selected_thread());
+    }
+
+    fn restore_thread_draft(&mut self, thread: Option<String>) {
         if thread == self.draft_thread {
             return;
         }
@@ -255,5 +258,27 @@ impl Network {
             .lock()
             .map_err(|_| "Network lock poisoned")?
             .send(command)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn changing_threads_preserves_each_unsent_message_and_follow_up() {
+        let mut office = Office::new("http://127.0.0.1".into(), false, false, None);
+        office.restore_thread_draft(Some("first".into()));
+        office.composer = "First message".into();
+        office.continuation_title = "First follow-up".into();
+        office.restore_thread_draft(Some("second".into()));
+        assert!(office.composer.is_empty());
+        assert!(office.continuation_title.is_empty());
+        office.composer = "Second message".into();
+        office.restore_thread_draft(Some("first".into()));
+        assert_eq!(office.composer, "First message");
+        assert_eq!(office.continuation_title, "First follow-up");
+        office.restore_thread_draft(Some("second".into()));
+        assert_eq!(office.composer, "Second message");
     }
 }
