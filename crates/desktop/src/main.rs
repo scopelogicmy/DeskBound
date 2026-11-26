@@ -59,6 +59,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         None
     };
     let persistence = preferences::WorkspacePersistence::start(preferences_path, &mut office);
+    if let Some(project) = value("--project") {
+        office.project = project.clone();
+    }
     if let Some(task) = value("--select-task") {
         office.selected_task = Some(task.clone());
     }

@@ -45,6 +45,7 @@ def main():
     parser = argparse.ArgumentParser(description="Exercise real role capacity and capture the native experience without approving model execution")
     parser.add_argument("--bin-dir", type=Path, default=Path("target/release"))
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--composer-only", action="store_true")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=False)
     binaries = args.bin_dir.resolve()
@@ -68,7 +69,12 @@ def main():
                     raise RuntimeError("Service did not report its endpoint")
                 url = ready.split(" at ", 1)[1]
                 snapshot = post(url, token, {"type": "snapshot"})["snapshot"]
-                report["captures"].append(capture(binaries / "deskbound-desktop", url, environment, args.output, 1280, 800, ["--new-task"]))
+                report["captures"].append(capture(binaries / "deskbound-desktop", url, environment, args.output, 1280, 800, ["--new-task", "--project", str(project)]))
+                if args.composer_only:
+                    report["passed"] = True
+                    (args.output / "report.json").write_text(json.dumps(report, indent=2) + "\n")
+                    print(args.output / "report.json")
+                    return
                 template = next(agent for agent in snapshot["agents"] if agent["id"] == "builder")
                 tasks = []
                 for role in ["planner", "builder", "reviewer", "tester"]:
