@@ -28,6 +28,12 @@ pub(crate) struct Worker {
     elapsed: f32,
 }
 
+#[derive(Component)]
+pub(crate) struct IdleResident {
+    id: String,
+    name: String,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum WorkerPhase {
     Arriving,
@@ -155,8 +161,10 @@ pub(crate) fn synchronize(
     mut commands: Commands,
     office: Res<Office>,
     mut workers: Query<(Entity, &mut Worker, &mut Sprite, &mut Transform)>,
+    residents: Query<(Entity, &IdleResident)>,
 ) {
     if office.list_only {
+        synchronize_idle_residents(&mut commands, &[], &[], true, &residents);
         return;
     }
     let tasks: Vec<_> = office.snapshot.tasks.iter().collect();
@@ -224,6 +232,73 @@ pub(crate) fn synchronize(
                 ));
             });
     }
+    synchronize_idle_residents(
+        &mut commands,
+        &office.snapshot.agents,
+        &office.snapshot.tasks,
+        false,
+        &residents,
+    );
+}
+
+fn synchronize_idle_residents(
+    commands: &mut Commands,
+    agents: &[deskbound_protocol::application::AgentConfiguration],
+    tasks: &[TaskRecord],
+    list_only: bool,
+    residents: &Query<(Entity, &IdleResident)>,
+) {
+    if list_only {
+        for (entity, _) in residents {
+            commands.entity(entity).despawn();
+        }
+        return;
+    }
+    let active_agents: HashSet<_> = tasks
+        .iter()
+        .filter(|task| !task.state.is_terminal())
+        .map(|task| task.spec.agent_id.as_str())
+        .collect();
+    let configured_agents: HashSet<_> = agents.iter().map(|agent| agent.id.as_str()).collect();
+    for (entity, resident) in residents {
+        if active_agents.contains(resident.id.as_str())
+            || !configured_agents.contains(resident.id.as_str())
+        {
+            commands.entity(entity).despawn();
+        }
+    }
+    for (role, agent) in agents.iter().enumerate() {
+        if active_agents.contains(agent.id.as_str())
+            || residents
+                .iter()
+                .any(|(_, resident)| resident.id == agent.id)
+        {
+            continue;
+        }
+        let role_residents = agents[..role]
+            .iter()
+            .filter(|candidate| {
+                candidate.role == agent.role && !active_agents.contains(candidate.id.as_str())
+            })
+            .count();
+        let role_origin = position(role_index(agent.role), 0);
+        let location = role_origin + Vec3::new(-70., -55. - role_residents as f32 * 46., 2.);
+        commands
+            .spawn((
+                Sprite::from_color(Color::srgb(0.58, 0.48, 0.37), Vec2::new(24., 30.)),
+                Transform::from_translation(location),
+                IdleResident {
+                    id: agent.id.clone(),
+                    name: agent.name.clone(),
+                },
+            ))
+            .with_children(|parent| {
+                parent.spawn((
+                    Sprite::from_color(Color::srgb(0.87, 0.66, 0.47), Vec2::new(19., 19.)),
+                    Transform::from_xyz(0., 20., 1.),
+                ));
+            });
+    }
 }
 
 fn worker_color(task: &TaskRecord, selected: bool) -> Color {
@@ -280,6 +355,7 @@ pub(crate) fn select_worker(
     windows: Query<&Window>,
     camera: Query<(&Camera, &GlobalTransform)>,
     workers: Query<(&Transform, &Worker)>,
+    residents: Query<(&Transform, &IdleResident)>,
     mut contexts: EguiContexts,
     mut office: ResMut<Office>,
 ) {
@@ -422,6 +498,32 @@ pub(crate) fn select_worker(
                 painter.galley(name_card.min + egui::vec2(8., 6.), label, text_color);
             }
         }
+        for (transform, resident) in &residents {
+            if let Ok(point) = camera.world_to_viewport(
+                camera_transform,
+                transform.translation + Vec3::new(0., -28., 0.),
+            ) {
+                let label = painter.layout(
+                    format!("{}\nIdle", resident.name),
+                    egui::FontId::proportional(12.),
+                    egui::Color32::from_rgb(250, 239, 218),
+                    150.,
+                );
+                let size = label.size() + egui::vec2(16., 12.);
+                let card =
+                    egui::Rect::from_min_size(egui::pos2(point.x - size.x / 2., point.y), size);
+                painter.rect_filled(
+                    card,
+                    6.,
+                    egui::Color32::from_rgba_unmultiplied(72, 60, 49, 230),
+                );
+                painter.galley(
+                    card.min + egui::vec2(8., 6.),
+                    label,
+                    egui::Color32::from_rgb(250, 239, 218),
+                );
+            }
+        }
     }
     if !buttons.just_pressed(MouseButton::Left)
         || contexts
@@ -448,13 +550,132 @@ pub(crate) fn select_worker(
     {
         office.selected_task = Some(worker.id.clone());
         office.messages.clear();
+        return;
+    }
+    if let Some((_, resident)) = residents
+        .iter()
+        .find(|(transform, _)| transform.translation.truncate().distance(world) < 30.)
+    {
+        office.selected_agent = resident.id.clone();
+        office.configuration = office
+            .snapshot
+            .agents
+            .iter()
+            .find(|agent| agent.id == resident.id)
+            .cloned();
+        office.tab = 1;
+        office.messages.clear();
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::ecs::system::SystemParam;
     use deskbound_protocol::application::{AgentConfiguration, RuntimeKind, TaskSpec};
+
+    #[derive(Resource)]
+    struct ResidentFixture {
+        agents: Vec<AgentConfiguration>,
+        tasks: Vec<TaskRecord>,
+        list_only: bool,
+    }
+
+    #[derive(SystemParam)]
+    struct ResidentSync<'w, 's> {
+        commands: Commands<'w, 's>,
+        fixture: Res<'w, ResidentFixture>,
+        residents: Query<'w, 's, (Entity, &'static IdleResident)>,
+    }
+
+    fn sync_resident_scene(sync: ResidentSync) {
+        let ResidentSync {
+            mut commands,
+            fixture,
+            residents,
+        } = sync;
+        synchronize_idle_residents(
+            &mut commands,
+            &fixture.agents,
+            &fixture.tasks,
+            fixture.list_only,
+            &residents,
+        );
+    }
+
+    fn agent(id: &str, name: &str) -> AgentConfiguration {
+        AgentConfiguration {
+            id: id.into(),
+            name: name.into(),
+            role: AgentRole::Builder,
+            runtime: RuntimeKind::Simulated,
+            model: "test".into(),
+            instructions: String::new(),
+            skills: Vec::new(),
+            allow_edits: true,
+            allow_shell: true,
+            require_approval: false,
+        }
+    }
+
+    fn resident_app(agents: Vec<AgentConfiguration>) -> App {
+        let mut app = App::new();
+        app.insert_resource(ResidentFixture {
+            agents,
+            tasks: Vec::new(),
+            list_only: false,
+        })
+        .add_systems(Update, sync_resident_scene);
+        app
+    }
+
+    fn residents(app: &mut App) -> Vec<(String, String)> {
+        let mut query = app.world_mut().query::<&IdleResident>();
+        query
+            .iter(app.world())
+            .map(|resident| (resident.id.clone(), resident.name.clone()))
+            .collect()
+    }
+
+    #[test]
+    fn configured_agents_appear_as_idle_residents_without_tasks() {
+        let mut app = resident_app(vec![
+            agent("builder", "Builder One"),
+            agent("reviewer", "Reviewer"),
+        ]);
+        app.update();
+        assert_eq!(
+            residents(&mut app),
+            vec![
+                ("builder".into(), "Builder One".into()),
+                ("reviewer".into(), "Reviewer".into())
+            ]
+        );
+    }
+
+    #[test]
+    fn resident_leaves_for_active_task_and_returns_after_completion() {
+        let mut app = resident_app(vec![agent("agent", "Agent")]);
+        app.update();
+        assert_eq!(residents(&mut app).len(), 1);
+
+        app.world_mut().resource_mut::<ResidentFixture>().tasks =
+            vec![task("active", 1, TaskState::Running { desk: 0 })];
+        app.update();
+        assert!(residents(&mut app).is_empty());
+
+        app.world_mut().resource_mut::<ResidentFixture>().tasks[0].state = TaskState::Completed;
+        app.update();
+        assert_eq!(residents(&mut app).len(), 1);
+    }
+
+    #[test]
+    fn list_only_scene_has_no_idle_residents() {
+        let mut app = resident_app(vec![agent("agent", "Agent")]);
+        app.world_mut().resource_mut::<ResidentFixture>().list_only = true;
+        app.update();
+        assert!(residents(&mut app).is_empty());
+    }
 
     fn task(id: &str, sequence: u64, state: TaskState) -> TaskRecord {
         TaskRecord {
