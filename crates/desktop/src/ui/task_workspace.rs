@@ -175,7 +175,7 @@ fn task_detail(ui: &mut egui::Ui, office: &mut Office, network: &Network) {
         .id_salt("task_detail")
         .show(ui, |ui| match office.tab {
             0 => {
-                inspector::thread(ui, office, network);
+                super::super::activity::thread(ui, office, network);
                 ui.separator();
                 super::super::conversation::conversation(ui, office, network);
             }
