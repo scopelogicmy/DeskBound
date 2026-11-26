@@ -28,3 +28,7 @@ The runner reports `passed: true`, 3 occupied seats for each of Planner, Builder
 The release desktop SHA-256 is `665b06312a6c8de7dd425e534354658044ce59cb04dadbfe2947b9cbd7f4df51`; service SHA-256 is `f60c7ebee5321e8756049c2ea2f082a2747d1e47d9155d068a77c9d4671e8458`. The capture reports record source revision `3be6db955d5d70aec487d79d3632cac716e95f3f`. Packaging was refreshed from these exact binaries; it was not signed or notarized.
 
 The design references in [experience-chat-design.md](experience-chat-design.md) are interaction-pattern references only. They are not DeskBound contracts and do not establish real-provider compatibility.
+
+## Primary compact-header recheck
+
+Source `b72dad8` follows the earlier clipping findings with a metric-sized reply panel, a compact More menu, explicit transcript clipping, and a smaller conversation header. The primary visually inspected `artifacts/experience-chat-header-native/1280-800-enlarged-work.png` after the release build and scale-only capture completed successfully. At 125%, the initial You message is readable, the transcript stays above the reply field, and the full More/status/Send row sits above the decision strip. This closes the observed enlarged clipping/overlap defect for this capture, not native input, expanded menus, or populated agent/tool chronology. The local app bundle was refreshed from this release. A final five-minute resource measurement is pending against this exact binary.
