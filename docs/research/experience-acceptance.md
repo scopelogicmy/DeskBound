@@ -72,3 +72,9 @@ The final room-padding release passed the requested resource gate. Actual JSON r
 The updated package contains matching release binaries. It is a local development bundle with linker ad-hoc signatures; bundle signature verification fails, and Developer ID signing/notarization were not performed. The latest visual review found aligned controls and normal-scale room labels but a crowded queue boundary. Its enlarged screenshot was black, so an enlarged recapture is required. No current 9/10 claim follows from the older review.
 
 A primary recapture using `check_experience.py --scale-only --ui-scale 1.25 --output artifacts/experience-enlarged-recapture` completed with all three Office/Work/composer PNGs and report.json. The Office image rendered successfully rather than black. Room headers and footer padding are visible; Reviewer identities are abbreviated and the five-person builder queue remains tight against the room boundary. This resolves the missing screenshot evidence only, not native input validation or the remaining visual polish.
+
+## Conversation redesign and five-minute requirement
+
+The user shortened the soak requirement again to five minutes. The resource runner now defaults to 300 seconds and gates on at least 300 seconds after seeding, with the 10,000-message, memory, tool/process and cleanup requirements retained. The completed longer run remains valid historical evidence for its binaries; a new chat UI build needs its own verification.
+
+The user requested a conventional agent conversation informed by T3 Code and official DeepSeek Harness. The active implementation covers a chronological transcript, clear speaker separation, compact tool details, and a bottom composer using existing follow-up semantics. Active-run steering must not be implied by the interface because the current contract cannot perform it. Final native captures and the requested five-minute run follow integration.
