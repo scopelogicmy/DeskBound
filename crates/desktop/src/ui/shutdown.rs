@@ -40,11 +40,10 @@ pub(crate) fn shutdown_dialog(
                 prompt.active.queued, prompt.active.running, prompt.active.cancelling
             ));
             if attached_service {
-                ui.label("This desktop is attached to an independently managed service. Quitting leaves that service and its work running.");
+                ui.label("This desktop is attached to an independently managed service. Leaving work running keeps its tasks active. Cancel and quit requests cancellation of its tasks but does not stop the service.");
             } else {
                 ui.label("Continue in background leaves the managed service running. Cancel and quit requests cancellation, waits for a bounded period, then stops only the service started by this desktop.");
             }
-            ui.label("Provider or runtime settings may limit whether work can continue after the desktop closes.");
             if !shutdown.message.is_empty() {
                 ui.colored_label(egui::Color32::DARK_RED, &shutdown.message);
             }
@@ -59,7 +58,7 @@ pub(crate) fn shutdown_dialog(
                     if ui.button("Quit anyway").clicked() {
                         action = Some(Action::Force);
                     }
-                } else if ui.button(if attached_service { "Quit and leave service work unchanged" } else { "Cancel and quit" }).clicked() {
+                } else if ui.button(if attached_service { "Cancel tasks and quit" } else { "Cancel and quit" }).clicked() {
                     action = Some(Action::Cancel);
                 }
             });
@@ -100,7 +99,7 @@ pub(crate) fn shutdown_dialog(
                     let consequence = if stopped_owned_service {
                         "The service started by DeskBound has been stopped; unfinished work may need recovery."
                     } else {
-                        "The independently managed service and its work remain running."
+                        "The independently managed service remains running; unfinished tasks may still be active."
                     };
                     shutdown.message = format!(
                         "{} queued, {} running, {} cancelling remain. {consequence}",

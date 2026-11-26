@@ -34,8 +34,9 @@ pub(crate) fn delivery(ui: &mut egui::Ui, office: &mut Office, network: &Network
                 if task.delivery.is_none() {
                     ui.separator();
                     ui.label("This is a single task. Its recorded revision and task state are shown above; inspect files and verification in Changes.");
-                    if ui.button("Start reviewed work…").clicked() {
-                        office.task_composer_open = true;
+                    if ui.button("New task with a reviewed workflow…").clicked() {
+                        office.project = task.spec.project_path.clone();
+                        super::task_composer::open_reviewed(ui.ctx(), office);
                     }
                 } else {
                     ui.colored_label(WARNING_COLOR, "The linked delivery record is not present in the last service snapshot.");
@@ -54,7 +55,10 @@ fn task_result(ui: &mut egui::Ui, office: &mut Office, task: &TaskRecord) {
         state_color_for_task(&task.state),
         task_state_label(&task.state),
     );
-    ui.add(egui::Label::new(format!("Task: {}", task.id)).selectable(true));
+    ui.collapsing("Execution details", |ui| {
+        ui.label(format!("Task · {}", task.id));
+        ui.label(format!("Run · {}", task.run_id.as_str()));
+    });
     ui.add(
         egui::Label::new(format!(
             "Recorded revision: {}",
@@ -68,7 +72,7 @@ fn task_result(ui: &mut egui::Ui, office: &mut Office, task: &TaskRecord) {
     ) {
         ui.colored_label(
             WARNING_COLOR,
-            "The session ended without a confirmed result. Retained work may still be present; inspect Changes before continuing. Starting follow-up creates a new conversation and does not replay the uncertain command.",
+            "The session ended without a confirmed result. Retained work may still be present; inspect Changes before continuing. Starting a follow-up creates a new run in this conversation and does not replay the uncertain command.",
         );
         if ui.button("Open Conversation to follow up").clicked() {
             office.tab = 0;
@@ -98,13 +102,15 @@ fn task_result(ui: &mut egui::Ui, office: &mut Office, task: &TaskRecord) {
         for related_task in related {
             if ui
                 .button(format!(
-                    "{} · {} · Follow up",
+                    "{} · {} · Open conversation",
                     role_label(related_task.configuration.role),
                     related_task.spec.title
                 ))
                 .clicked()
             {
                 office.selected_task = Some(related_task.id);
+                office.messages.clear();
+                office.output_viewer.close();
                 office.tab = 0;
                 office.reconcile_draft();
             }
@@ -152,8 +158,7 @@ fn delivery_detail(
     record: &DeliveryRecord,
 ) {
     ui.heading(format!(
-        "Delivery · {} · {}",
-        record.planner_task_id,
+        "Reviewed workflow · {}",
         state_label(&record.state)
     ));
     ui.label(format!("Next action: {}", next_action(&record.state)));

@@ -926,9 +926,6 @@ impl ServiceController {
 
     fn cancel_and_quit(&mut self) -> Result<CloseOutcome, CloseFailure> {
         let unresolved = match &self.instance {
-            Some(instance) if instance.ownership == ServiceOwnership::Attached => {
-                self.active_work_for(instance)?
-            }
             Some(instance) => self.cancel_active_work(instance)?,
             None => ActiveWork::default(),
         };
@@ -976,17 +973,6 @@ impl ServiceController {
             }
         }
         Ok(work)
-    }
-
-    fn active_work_for(&self, instance: &ServiceInstance) -> Result<ActiveWork, CloseFailure> {
-        authenticated_snapshot(&instance.endpoint, &self.token, RPC_TIMEOUT)
-            .map(|snapshot| active_work_of(&snapshot).0)
-            .map_err(|failure| {
-                CloseFailure::new(format!(
-                    "active work could not be read before quitting: {}",
-                    failure.describe()
-                ))
-            })
     }
 
     fn stop_owned_service(&mut self) -> Result<(), CloseFailure> {

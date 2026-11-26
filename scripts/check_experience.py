@@ -22,8 +22,8 @@ def stop(process):
             process.wait(timeout=5)
 
 
-def capture(desktop_binary, url, environment, output, width, height, extra):
-    mode = "new-task" if "--new-task" in extra else "work" if "--work" in extra else "office"
+def capture(desktop_binary, url, environment, output, width, height, extra, label=None, before_capture=None):
+    mode = label or ("new-task" if "--new-task" in extra else "work" if "--work" in extra else "office")
     destination = output / f"{width}-{height}-{mode}.png"
     with (destination.with_suffix(".log")).open("w") as log:
         desktop = subprocess.Popen([
@@ -32,6 +32,9 @@ def capture(desktop_binary, url, environment, output, width, height, extra):
         ], env=environment, stdout=log, stderr=subprocess.STDOUT)
         try:
             time.sleep(4)
+            if before_capture:
+                before_capture()
+                time.sleep(1)
             subprocess.run([
                 "python3", str(Path(__file__).with_name("capture_native.py")),
                 "--pid", str(desktop.pid), "--output", str(destination),
@@ -39,6 +42,23 @@ def capture(desktop_binary, url, environment, output, width, height, extra):
         finally:
             stop(desktop)
     return str(destination)
+
+
+def start_service(binary, state, environment, log):
+    service = subprocess.Popen([str(binary), "--data-dir", str(state), "--port", "0"], env=environment, stdout=subprocess.PIPE, stderr=log, text=True)
+    try:
+        with selectors.DefaultSelector() as selector:
+            selector.register(service.stdout, selectors.EVENT_READ)
+            if not selector.select(15):
+                raise RuntimeError("Service did not become ready")
+            ready = service.stdout.readline().strip()
+        if " at http://" not in ready:
+            raise RuntimeError("Service did not report its endpoint")
+        return service, ready.split(" at ", 1)[1]
+    except Exception:
+        stop(service)
+        service.stdout.close()
+        raise
 
 
 def main():
@@ -58,16 +78,8 @@ def main():
         project = root / "project"
         create_fixture(project)
         with (args.output / "service.log").open("w") as log:
-            service = subprocess.Popen([str(binaries / "deskbound-service"), "--data-dir", str(root / "state"), "--port", "0"], env=environment, stdout=subprocess.PIPE, stderr=log, text=True)
+            service, url = start_service(binaries / "deskbound-service", root / "state", environment, log)
             try:
-                with selectors.DefaultSelector() as selector:
-                    selector.register(service.stdout, selectors.EVENT_READ)
-                    if not selector.select(15):
-                        raise RuntimeError("Service did not become ready")
-                    ready = service.stdout.readline().strip()
-                if " at http://" not in ready:
-                    raise RuntimeError("Service did not report its endpoint")
-                url = ready.split(" at ", 1)[1]
                 snapshot = post(url, token, {"type": "snapshot"})["snapshot"]
                 report["captures"].append(capture(binaries / "deskbound-desktop", url, environment, args.output, 1280, 800, ["--new-task", "--project", str(project)]))
                 if args.composer_only:
@@ -100,6 +112,15 @@ def main():
                 for width, height in [(1024, 768), (1280, 800), (1500, 905)]:
                     report["captures"].append(capture(binaries / "deskbound-desktop", url, environment, args.output, width, height, []))
                 report["captures"].append(capture(binaries / "deskbound-desktop", url, environment, args.output, 1280, 800, ["--work", "--select-task", tasks[0]]))
+                report["captures"].append(capture(binaries / "deskbound-desktop", url, environment, args.output, 1280, 800, ["--review-approval", snapshot["approvals"][0]["id"]], label="approval"))
+                report["captures"].append(capture(binaries / "deskbound-desktop", url, environment, args.output, 1280, 800, ["--work", "--select-task", tasks[0]], label="disconnected", before_capture=lambda: stop(service)))
+                service.stdout.close()
+                service, url = start_service(binaries / "deskbound-service", root / "state", environment, log)
+                restored = post(url, token, {"type": "snapshot"})["snapshot"]
+                report["restored_states"] = {task["id"]: task["state"]["status"] for task in restored["tasks"]}
+                if not any(state == "interrupted" for state in report["restored_states"].values()):
+                    raise RuntimeError("Restart did not expose interrupted work")
+                report["captures"].append(capture(binaries / "deskbound-desktop", url, environment, args.output, 1280, 800, ["--work", "--select-task", tasks[0]], label="restored"))
                 for task_id in tasks:
                     post(url, token, {"type": "cancel_task", "task_id": task_id, "cascade": False})
                 report["passed"] = True

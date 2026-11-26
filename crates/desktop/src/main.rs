@@ -59,6 +59,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         None
     };
     let persistence = preferences::WorkspacePersistence::start(preferences_path, &mut office);
+    office.approval_to_open = value("--review-approval").cloned();
     if let Some(project) = value("--project") {
         office.project = project.clone();
     }
@@ -135,7 +136,7 @@ fn receive_updates(
     mut office: ResMut<Office>,
     mut settings: ResMut<WinitSettings>,
 ) {
-    office.connected &= network.is_connected();
+    office.connected = network.is_connected();
     for result in network.drain() {
         match result {
             Ok(Response::Snapshot { snapshot }) => {
@@ -301,7 +302,7 @@ fn receive_updates(
                 office.task_submission_pending = false;
                 office.continuation_pending = None;
                 office.pending_note = None;
-                office.connected = false;
+                office.connected = network.is_connected();
                 office.error = error;
             }
         }

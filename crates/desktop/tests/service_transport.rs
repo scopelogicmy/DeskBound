@@ -38,6 +38,24 @@ fn desktop_connection_verifies_authenticated_service_restart() -> Result<(), Str
         })
         .map_err(|_| "desktop could not queue agent configuration".to_owned())?;
     await_configuration(&mut desktop)?;
+    if !desktop.is_connected() {
+        return Err("Authenticated socket was not connected".into());
+    }
+    desktop.send(Command::ResolveApproval {
+        approval_id: "missing-approval".into(),
+        allow: false,
+    })?;
+    await_error(&mut desktop)?;
+    if !desktop.is_connected() {
+        return Err("A rejected command disconnected a healthy socket".into());
+    }
+    desktop.send(Command::Snapshot)?;
+    await_snapshot(&mut desktop, |snapshot| {
+        snapshot
+            .agents
+            .iter()
+            .any(|agent| agent.name == "transport verification builder")
+    })?;
 
     let mut unauthorized = Connection::start(service_url, "invalid-transport-token".to_owned());
     await_error(&mut unauthorized)?;
@@ -134,9 +152,6 @@ fn await_snapshot(
     let deadline = Instant::now() + TIMEOUT;
     let mut last_error = None;
     while Instant::now() < deadline {
-        if !connection.is_connected() {
-            return Err("desktop connection worker stopped".to_owned());
-        }
         for result in connection.drain() {
             match result {
                 Ok(Response::Snapshot { snapshot }) if matches(&snapshot) => {

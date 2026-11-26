@@ -52,6 +52,7 @@ pub(crate) struct Office {
     pub(crate) messages: Vec<ThreadMessage>,
     pub(crate) has_more: bool,
     pub(crate) search: String,
+    pub(crate) approval_to_open: Option<String>,
     pub(crate) pending_note: Option<PendingNote>,
     pub(crate) composer: String,
     pub(crate) project: String,
@@ -84,8 +85,6 @@ pub(crate) struct Office {
     pub(crate) continuation_title: String,
     pub(crate) continuation_base: String,
     pub(crate) selected_delivery: Option<String>,
-    pub(crate) delivery_base: String,
-    pub(crate) delivery_title: String,
     pub(crate) delivery_apply_confirmed: bool,
     pub(crate) delivery_branch: String,
 }
@@ -116,6 +115,7 @@ impl Office {
             messages: Vec::new(),
             has_more: false,
             search: String::new(),
+            approval_to_open: None,
             pending_note: None,
             composer: String::new(),
             project: String::new(),
@@ -148,8 +148,6 @@ impl Office {
             continuation_title: String::new(),
             continuation_base: String::new(),
             selected_delivery: None,
-            delivery_base: String::new(),
-            delivery_title: String::new(),
             delivery_apply_confirmed: false,
             delivery_branch: "main".into(),
         }

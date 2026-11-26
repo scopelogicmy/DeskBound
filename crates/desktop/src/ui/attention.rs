@@ -4,7 +4,10 @@ use deskbound_protocol::application::Command;
 
 pub(crate) fn attention(context: &egui::Context, office: &mut Office, network: &Network) {
     let selection_id = egui::Id::new("selected-approval");
-    let mut selected = context.data(|data| data.get_temp::<String>(selection_id));
+    let mut selected = office
+        .approval_to_open
+        .take()
+        .or_else(|| context.data(|data| data.get_temp::<String>(selection_id)));
     if !office.snapshot.approvals.is_empty() {
         egui::TopBottomPanel::bottom("approvals")
             .max_height(180.)

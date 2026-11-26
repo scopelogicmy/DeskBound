@@ -13,6 +13,13 @@ enum Workflow {
     Reviewed,
 }
 
+pub(crate) fn open_reviewed(context: &egui::Context, office: &mut Office) {
+    context.data_mut(|data| {
+        data.insert_temp(egui::Id::new("task_composer_workflow"), Workflow::Reviewed)
+    });
+    office.task_composer_open = true;
+}
+
 pub(crate) fn show(context: &egui::Context, office: &mut Office, network: &Network) {
     let mut open = office.task_composer_open;
     let mut project_state = project::update(context, &office.project);
