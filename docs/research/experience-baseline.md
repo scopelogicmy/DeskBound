@@ -28,3 +28,11 @@ pub(crate) enum WorkspaceView {
 Workers must request shared changes rather than independently editing this contract. Wave 1 native layout checks precede Wave 2 integration.
 
 The current source workspace test suite passed before UI integration. The existing release connected coding scenario also passed using `python3 scripts/check_connected.py --bin-dir target/release --output artifacts/experience-baseline-connected`. It exercised real fixture file/process behavior through the service; it was scripted and does not establish live-provider compatibility or native UI usability.
+
+## Shell integration checkpoint
+
+The task-first shell was inspected in a real native window at the default 1220×800 client size. `artifacts/experience-wave1-native.png` includes actual egui controls and the existing office. The empty inspector is gone, the task action is prominent, and profiles/history are collapsed. Office readability work is still pending at this checkpoint.
+
+Bevy's built-in screenshot path omitted egui overlays in this pinned integration. That path was removed rather than used as UI proof. `scripts/capture_native.py --pid <desktop-pid> --output <image.png>` captures a visible macOS window including overlays. Window-size CLI options allow repeatable target dimensions. Native capture requires local screen-capture access and Swift.
+
+Computed WCAG sRGB contrast ratios for the integrated shell theme: body/panel 13.53:1, secondary/panel 5.53:1, white primary-button text/accent 6.33:1, inactive input boundary/background 3.24:1, and error/panel 6.43:1. These validate the named color pairs, not every rendered state.
