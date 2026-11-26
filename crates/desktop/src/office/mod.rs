@@ -467,36 +467,6 @@ pub(crate) fn select_worker(
                     egui::FontId::proportional(15.),
                     egui::Color32::from_rgb(250, 239, 218),
                 );
-                if waiting > 0 {
-                    let shown = queued
-                        .iter()
-                        .take(3)
-                        .map(|task| task.configuration.name.as_str())
-                        .collect::<Vec<_>>()
-                        .join(" · ");
-                    let overflow = waiting.saturating_sub(3);
-                    let summary = if overflow > 0 {
-                        format!("Queue: {shown} · +{overflow}")
-                    } else {
-                        format!("Queue: {shown}")
-                    };
-                    let queue_label = painter.layout(
-                        summary,
-                        egui::FontId::proportional(12.),
-                        egui::Color32::from_rgb(250, 239, 218),
-                        200.,
-                    );
-                    let queue_rect = egui::Rect::from_min_size(
-                        egui::pos2(point.x - 100., point.y + 19.),
-                        egui::vec2(200., queue_label.size().y + 10.),
-                    );
-                    painter.rect_filled(queue_rect, 5., egui::Color32::from_rgb(77, 61, 48));
-                    painter.galley(
-                        queue_rect.min + egui::vec2(6., 5.),
-                        queue_label,
-                        egui::Color32::from_rgb(250, 239, 218),
-                    );
-                }
             }
             for desk in 0..3 {
                 if let Ok(point) = camera.world_to_viewport(

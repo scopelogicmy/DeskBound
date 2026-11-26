@@ -27,7 +27,7 @@ def capture(desktop_binary, url, environment, output, width, height, extra):
     destination = output / f"{width}-{height}-{mode}.png"
     with (destination.with_suffix(".log")).open("w") as log:
         desktop = subprocess.Popen([
-            str(desktop_binary), "--service-url", url, "--benchmark-seconds", "30",
+            str(desktop_binary), "--service-url", url,
             "--window-width", str(width), "--window-height", str(height), *extra,
         ], env=environment, stdout=log, stderr=subprocess.STDOUT)
         try:

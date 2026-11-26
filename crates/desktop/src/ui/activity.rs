@@ -64,7 +64,10 @@ pub(crate) fn thread(ui: &mut egui::Ui, office: &mut Office, network: &Network) 
         ui.add(egui::TextEdit::multiline(&mut office.composer).desired_rows(3));
         if ui
             .add_enabled(
-                office.connected && !office.composer.trim().is_empty(),
+                office.connected
+                    && office.pending_note.is_none()
+                    && !office.composer.trim().is_empty()
+                    && office.composer.len() <= 65_536,
                 egui::Button::new("Save note"),
             )
             .clicked()
@@ -73,9 +76,23 @@ pub(crate) fn thread(ui: &mut egui::Ui, office: &mut Office, network: &Network) 
                 thread_id: task.thread_id.clone(),
                 text: office.composer.clone(),
             }) {
-                Ok(_) => office.composer.clear(),
+                Ok(_) => {
+                    office.pending_note = Some(crate::state::PendingNote {
+                        thread_id: task.thread_id.clone(),
+                        text: office.composer.clone(),
+                        after_sequence: office.snapshot.sequence,
+                    });
+                    office.search.clear();
+                    office.follow_live = true;
+                    if let Err(error) = office.request_history(network, None) {
+                        office.error = error;
+                    }
+                }
                 Err(error) => office.error = error,
             }
+        }
+        if office.pending_note.is_some() {
+            ui.label("Waiting for the recorded note. Your draft is retained until confirmation.");
         }
     });
 }

@@ -50,3 +50,11 @@ Profile clicks now open the configuration surface instead of changing the task t
 The guided composer is registered and replaces the temporary raw form. Integration corrected folder-picker result loss, stale validation after path edits, canonical-path expectations on macOS, and read-only agent admission. Three focused tests passed, including disposable Git dirty-file preservation and folder-result state handoff. Desktop Clippy with warnings denied passed after integration.
 
 Native capture `artifacts/experience-composer-layout-fixed/1280-800-new-task.png` confirmed the request is visible at opening and the submit action stays below the independently scrolling setup. Subsequent copy/layout refinements collapse raw repository details and link directly to agent configuration. Simulation profiles explicitly state that they do not launch a coding runtime. Provider/model availability is still configuration-derived; the composer does not prove remote model availability.
+
+## Conversation and attention integration
+
+The integrated desktop test suite passed with 6 library, 35 binary, 20 lifecycle, and 2 transport tests; the real-service transport test remained intentionally ignored in this invocation. A subsequent focused test also passed for note confirmation: an old message or a different thread cannot clear the current draft.
+
+`artifacts/experience-wave2-capacity-final` captured twelve pending requests and five queued builders at the three target sizes and in Work view. The office no longer collapses to a miniature block, and scene labels no longer overlay the transcript. Inspection found that direct approval controls could precede an action below the panel fold. The panel was changed to a compact request list with a full request window; that final request-window change still requires native verification.
+
+Follow-ups now wait for service acceptance before clearing drafts and cannot start while the conversation has an active run. Saved notes remain drafts until a newly recorded matching user message confirms persistence. The transcript's default view hides note-taking and historical run metadata behind explicit disclosures.

@@ -144,6 +144,7 @@ fn receive_updates(
                 office.error.clear();
             }
             Ok(Response::Messages { messages, has_more }) => {
+                office.confirm_note(&messages);
                 if messages.first().is_none_or(|message| {
                     office.selected_thread().as_deref() == Some(&message.thread_id)
                 }) {
@@ -299,6 +300,7 @@ fn receive_updates(
             Err(error) => {
                 office.task_submission_pending = false;
                 office.continuation_pending = None;
+                office.pending_note = None;
                 office.connected = false;
                 office.error = error;
             }

@@ -25,6 +25,13 @@ pub(crate) struct ThreadDraft {
     pub(crate) base_revision: String,
 }
 
+#[derive(Debug, Clone)]
+pub(crate) struct PendingNote {
+    pub(crate) thread_id: String,
+    pub(crate) text: String,
+    pub(crate) after_sequence: u64,
+}
+
 #[derive(Resource)]
 pub(crate) struct Office {
     pub(crate) snapshot: Snapshot,
@@ -45,6 +52,7 @@ pub(crate) struct Office {
     pub(crate) messages: Vec<ThreadMessage>,
     pub(crate) has_more: bool,
     pub(crate) search: String,
+    pub(crate) pending_note: Option<PendingNote>,
     pub(crate) composer: String,
     pub(crate) project: String,
     pub(crate) task_title: String,
@@ -108,6 +116,7 @@ impl Office {
             messages: Vec::new(),
             has_more: false,
             search: String::new(),
+            pending_note: None,
             composer: String::new(),
             project: String::new(),
             task_title: String::new(),
@@ -144,6 +153,30 @@ impl Office {
             delivery_apply_confirmed: false,
             delivery_branch: "main".into(),
         }
+    }
+
+    pub(crate) fn confirm_note(&mut self, messages: &[ThreadMessage]) {
+        let Some(pending) = self.pending_note.as_ref() else {
+            return;
+        };
+        if !messages.iter().any(|message| {
+            message.thread_id == pending.thread_id
+                && message.sequence > pending.after_sequence
+                && message.text == pending.text
+                && message.kind == MessageKind::User
+        }) {
+            return;
+        }
+        if self.draft_thread.as_deref() == Some(&pending.thread_id) && self.composer == pending.text
+        {
+            self.composer.clear();
+        }
+        if let Some(draft) = self.thread_drafts.get_mut(&pending.thread_id) {
+            if draft.message == pending.text {
+                draft.message.clear();
+            }
+        }
+        self.pending_note = None;
     }
 
     pub(crate) fn reconcile_draft(&mut self) {
@@ -286,5 +319,37 @@ mod tests {
         assert_eq!(office.continuation_title, "First follow-up");
         office.restore_thread_draft(Some("second".into()));
         assert_eq!(office.composer, "Second message");
+    }
+    #[test]
+    fn notes_clear_only_after_a_new_record_for_the_correct_thread() -> Result<(), String> {
+        let mut office = Office::new("http://127.0.0.1".into(), false, false, None);
+        office.restore_thread_draft(Some("thread".into()));
+        office.composer = "Keep this note".into();
+        office.pending_note = Some(PendingNote {
+            thread_id: "thread".into(),
+            text: office.composer.clone(),
+            after_sequence: 10,
+        });
+        let mut message = ThreadMessage {
+            id: "message".into(),
+            run_id: RunId::parse("run".into())?,
+            thread_id: "thread".into(),
+            task_id: "task".into(),
+            sequence: 10,
+            kind: MessageKind::User,
+            text: office.composer.clone(),
+            output: None,
+        };
+        office.confirm_note(&[message.clone()]);
+        assert!(office.pending_note.is_some());
+        message.sequence = 11;
+        message.thread_id = "other".into();
+        office.confirm_note(&[message.clone()]);
+        assert!(!office.composer.is_empty());
+        message.thread_id = "thread".into();
+        office.confirm_note(&[message]);
+        assert!(office.pending_note.is_none());
+        assert!(office.composer.is_empty());
+        Ok(())
     }
 }
