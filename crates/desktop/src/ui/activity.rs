@@ -59,28 +59,29 @@ pub(crate) fn thread(ui: &mut egui::Ui, office: &mut Office, network: &Network) 
         }
     });
 
-    if office.messages.is_empty() {
-        ui.label("The task request starts this conversation.");
-        ui.add(egui::Label::new(&task.spec.title).selectable(true).wrap());
-    } else if !office
-        .messages
-        .iter()
-        .any(|message| matches!(message.kind, MessageKind::User) && message.text == task.spec.title)
-    {
-        ui.collapsing("Original task request", |ui| {
-            ui.add(egui::Label::new(&task.spec.title).selectable(true).wrap());
+    egui::TopBottomPanel::bottom(egui::Id::new(("reply_composer", &task.thread_id)))
+        .frame(egui::Frame::NONE)
+        .resizable(false)
+        .show_inside(ui, |ui| {
+            super::conversation::reply_composer(ui, office, network, &task);
         });
-    }
-
-    let available_height = ui.available_height();
-    let transcript_height = (available_height - 205.).max(72.);
     let mut selected_output = None;
     egui::ScrollArea::vertical()
         .id_salt(&task.thread_id)
-        .max_height(transcript_height)
         .auto_shrink([false, false])
         .stick_to_bottom(office.follow_live)
         .show(ui, |ui| {
+            if office.messages.is_empty() {
+                ui.label("The task request starts this conversation.");
+                ui.add(egui::Label::new(&task.spec.title).selectable(true).wrap());
+            } else if !office.messages.iter().any(|message| {
+                matches!(message.kind, MessageKind::User) && message.text == task.spec.title
+            }) {
+                ui.collapsing("Original task request", |ui| {
+                    ui.add(egui::Label::new(&task.spec.title).selectable(true).wrap());
+                });
+            }
+
             for message in &office.messages {
                 message_entry(ui, message, &mut selected_output);
             }
@@ -88,7 +89,6 @@ pub(crate) fn thread(ui: &mut egui::Ui, office: &mut Office, network: &Network) 
     if let Some((message_id, run_id)) = selected_output {
         request_output(network, office, message_id, run_id, 0);
     }
-    super::conversation::reply_composer(ui, office, network, &task);
     show_output_window(ui.ctx(), office, network);
 }
 
