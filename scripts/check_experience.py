@@ -1,0 +1,107 @@
+#!/usr/bin/env python3
+import argparse
+import json
+import os
+from pathlib import Path
+import secrets
+import selectors
+import subprocess
+import tempfile
+import time
+
+from check_live_provider import create_fixture, post
+
+
+def stop(process):
+    if process is not None and process.poll() is None:
+        process.terminate()
+        try:
+            process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=5)
+
+
+def capture(desktop_binary, url, environment, output, width, height, extra):
+    destination = output / f"{width}-{height}-{'work' if '--work' in extra else 'office'}.png"
+    with (destination.with_suffix(".log")).open("w") as log:
+        desktop = subprocess.Popen([
+            str(desktop_binary), "--service-url", url, "--benchmark-seconds", "30",
+            "--window-width", str(width), "--window-height", str(height), *extra,
+        ], env=environment, stdout=log, stderr=subprocess.STDOUT)
+        try:
+            time.sleep(4)
+            subprocess.run([
+                "python3", str(Path(__file__).with_name("capture_native.py")),
+                "--pid", str(desktop.pid), "--output", str(destination),
+            ], check=True, timeout=45)
+        finally:
+            stop(desktop)
+    return str(destination)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Exercise real role capacity and capture the native experience without approving model execution")
+    parser.add_argument("--bin-dir", type=Path, default=Path("target/release"))
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    args.output.mkdir(parents=True, exist_ok=False)
+    binaries = args.bin_dir.resolve()
+    environment = os.environ.copy()
+    token = secrets.token_hex(32)
+    environment["DESKBOUND_TOKEN"] = token
+    report = {"scope": "Real service scheduling and native window captures; no provider execution or UI input automation", "captures": []}
+    with tempfile.TemporaryDirectory(prefix="deskbound-experience-") as temporary:
+        root = Path(temporary)
+        project = root / "project"
+        create_fixture(project)
+        with (args.output / "service.log").open("w") as log:
+            service = subprocess.Popen([str(binaries / "deskbound-service"), "--data-dir", str(root / "state"), "--port", "0"], env=environment, stdout=subprocess.PIPE, stderr=log, text=True)
+            try:
+                with selectors.DefaultSelector() as selector:
+                    selector.register(service.stdout, selectors.EVENT_READ)
+                    if not selector.select(15):
+                        raise RuntimeError("Service did not become ready")
+                    ready = service.stdout.readline().strip()
+                if " at http://" not in ready:
+                    raise RuntimeError("Service did not report its endpoint")
+                url = ready.split(" at ", 1)[1]
+                snapshot = post(url, token, {"type": "snapshot"})["snapshot"]
+                report["captures"].append(capture(binaries / "deskbound-desktop", url, environment, args.output, 1280, 800, ["--new-task"]))
+                template = next(agent for agent in snapshot["agents"] if agent["id"] == "builder")
+                tasks = []
+                for role in ["planner", "builder", "reviewer", "tester"]:
+                    for index in range(8 if role == "builder" else 3):
+                        agent = dict(template, id=f"experience-{role}-{index}", name=f"{role.title()} {index+1}", role=role, runtime="codex", allow_shell=True, require_approval=True)
+                        post(url, token, {"type": "configure_agent", "configuration": agent})
+                        result = post(url, token, {"type": "delegate_task", "spec": {
+                            "agent_id": agent["id"], "title": f"Inspect isolated fixture with {agent['name']}",
+                            "project_path": str(project), "base_revision": None, "parent_task_id": None, "dependencies": [],
+                        }})
+                        tasks.append(result["task"]["id"])
+                deadline = time.monotonic() + 30
+                while time.monotonic() < deadline:
+                    snapshot = post(url, token, {"type": "snapshot"})["snapshot"]
+                    if len(snapshot["approvals"]) == 12:
+                        break
+                    time.sleep(.1)
+                counts = {role: sum(task["configuration"]["role"] == role and task["state"]["status"] == "awaiting_approval" for task in snapshot["tasks"]) for role in ["planner", "builder", "reviewer", "tester"]}
+                queued = sum(task["state"]["status"] == "queued" for task in snapshot["tasks"])
+                if list(counts.values()) != [3, 3, 3, 3] or queued != 5:
+                    raise RuntimeError(f"Capacity fixture did not settle: {counts}, queued={queued}")
+                report.update(occupied_by_role=counts, queued=queued, approvals=len(snapshot["approvals"]))
+                for width, height in [(1024, 768), (1280, 800), (1500, 905)]:
+                    report["captures"].append(capture(binaries / "deskbound-desktop", url, environment, args.output, width, height, []))
+                report["captures"].append(capture(binaries / "deskbound-desktop", url, environment, args.output, 1280, 800, ["--work", "--select-task", tasks[0]]))
+                for task_id in tasks:
+                    post(url, token, {"type": "cancel_task", "task_id": task_id, "cascade": False})
+                report["passed"] = True
+                (args.output / "report.json").write_text(json.dumps(report, indent=2) + "\n")
+            finally:
+                stop(service)
+                service.stdout.close()
+    print(args.output / "report.json")
+
+
+if __name__ == "__main__":
+    main()
