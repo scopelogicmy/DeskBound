@@ -218,4 +218,25 @@ mod tests {
         fs::remove_dir_all(directory)?;
         Ok(())
     }
+    #[test]
+    fn dropping_persistence_flushes_the_latest_draft_to_disk()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let directory = std::env::temp_dir().join(format!(
+            "deskbound-workspace-flush-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_nanos()
+        ));
+        let path = directory.join("workspace.json");
+        let mut office = Office::new("http://127.0.0.1".into(), false, false, None);
+        let mut persistence = WorkspacePersistence::start(Some(path.clone()), &mut office);
+        office.task_title = "Do not lose this request".into();
+        persistence.latest = SavedWorkspace::capture(&office);
+        drop(persistence);
+        let saved: SavedWorkspace = serde_json::from_slice(&fs::read(path)?)?;
+        assert_eq!(saved.task_title, office.task_title);
+        fs::remove_dir_all(directory)?;
+        Ok(())
+    }
 }

@@ -36,3 +36,11 @@ The task-first shell was inspected in a real native window at the default 1220×
 Bevy's built-in screenshot path omitted egui overlays in this pinned integration. That path was removed rather than used as UI proof. `scripts/capture_native.py --pid <desktop-pid> --output <image.png>` captures a visible macOS window including overlays. Window-size CLI options allow repeatable target dimensions. Native capture requires local screen-capture access and Swift.
 
 Computed WCAG sRGB contrast ratios for the integrated shell theme: body/panel 13.53:1, secondary/panel 5.53:1, white primary-button text/accent 6.33:1, inactive input boundary/background 3.24:1, and error/panel 6.43:1. These validate the named color pairs, not every rendered state.
+
+## Full-capacity integration checkpoint
+
+`scripts/check_experience.py --bin-dir target/debug --output artifacts/experience-wave1-capacity` exercised the real service with twelve executions held at explicit provider-start approvals and five queued builders. Each role occupied exactly three desks. No approval was granted and no model turn was launched. Native captures cover 1024×768, 1280×800, and 1500×905 plus a selected Work view.
+
+The captures exposed an unbounded approval strip and office overlays appearing over Work view. The office overlays were suppressed in Work view; the approval case was assigned to the active conversation/attention worker. This is a failed full-capacity layout checkpoint awaiting Wave 2 correction, not graphical acceptance. Empty-window review alone had missed these defects.
+
+Profile clicks now open the configuration surface instead of changing the task tab. Office detail access is independent of Work view, and hidden Work-view decoration stops moving. Persistence round-trip, thread-draft isolation, and shutdown flush tests passed. Five-person usability review, real input timing, real-provider end-to-end acceptance, and final release resource checks remain outstanding.

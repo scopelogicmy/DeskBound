@@ -337,14 +337,11 @@ pub(crate) fn animate_workers(
         .iter()
         .any(|window| window.focused && window.visible);
     for (mut worker, mut transform) in &mut workers {
-        if office.reduced_motion {
+        if office.reduced_motion || office.workspace_view == WorkspaceView::Work || !focused {
             if worker.phase == WorkerPhase::Departing {
                 worker.elapsed = TERMINAL_RETENTION.as_secs_f32();
             }
             transform.translation = worker.target;
-            continue;
-        }
-        if !focused {
             continue;
         }
         worker.elapsed += time.delta_secs();
@@ -657,6 +654,8 @@ pub(crate) fn select_worker(
         .find(|(transform, _)| transform.translation.truncate().distance(world) < 38.)
     {
         office.selected_task = Some(worker.id.clone());
+        office.task_details_open = true;
+        office.reconcile_draft();
         office.messages.clear();
         return;
     }
@@ -671,7 +670,8 @@ pub(crate) fn select_worker(
             .iter()
             .find(|agent| agent.id == resident.id)
             .cloned();
-        office.tab = 1;
+        office.configuration_tab = 1;
+        office.agent_configuration_open = true;
         office.messages.clear();
     }
 }

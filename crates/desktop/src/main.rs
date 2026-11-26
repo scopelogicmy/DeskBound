@@ -303,12 +303,17 @@ fn receive_updates(
         .tasks
         .iter()
         .any(|task| task.state.desk().is_some());
-    settings.focused_mode =
-        UpdateMode::reactive_low_power(if office.reduced_motion || office.list_only || !active {
+    settings.focused_mode = UpdateMode::reactive_low_power(
+        if office.reduced_motion
+            || office.list_only
+            || office.workspace_view == state::WorkspaceView::Work
+            || !active
+        {
             Duration::from_millis(250)
         } else {
             Duration::from_millis(33)
-        });
+        },
+    );
 }
 
 fn request_close(
