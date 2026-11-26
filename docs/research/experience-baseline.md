@@ -44,3 +44,9 @@ Computed WCAG sRGB contrast ratios for the integrated shell theme: body/panel 13
 The captures exposed an unbounded approval strip and office overlays appearing over Work view. The office overlays were suppressed in Work view; the approval case was assigned to the active conversation/attention worker. This is a failed full-capacity layout checkpoint awaiting Wave 2 correction, not graphical acceptance. Empty-window review alone had missed these defects.
 
 Profile clicks now open the configuration surface instead of changing the task tab. Office detail access is independent of Work view, and hidden Work-view decoration stops moving. Persistence round-trip, thread-draft isolation, and shutdown flush tests passed. Five-person usability review, real input timing, real-provider end-to-end acceptance, and final release resource checks remain outstanding.
+
+## Guided task creation integration
+
+The guided composer is registered and replaces the temporary raw form. Integration corrected folder-picker result loss, stale validation after path edits, canonical-path expectations on macOS, and read-only agent admission. Three focused tests passed, including disposable Git dirty-file preservation and folder-result state handoff. Desktop Clippy with warnings denied passed after integration.
+
+Native capture `artifacts/experience-composer-layout-fixed/1280-800-new-task.png` confirmed the request is visible at opening and the submit action stays below the independently scrolling setup. Subsequent copy/layout refinements collapse raw repository details and link directly to agent configuration. Simulation profiles explicitly state that they do not launch a coding runtime. Provider/model availability is still configuration-derived; the composer does not prove remote model availability.
