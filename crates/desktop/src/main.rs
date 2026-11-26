@@ -123,6 +123,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         })
         .add_systems(Startup, office::setup)
         .add_systems(
+            PreUpdate,
+            ui::display_scale.before(bevy_egui::update_ui_size_and_scale_system),
+        )
+        .add_systems(
             Update,
             (
                 receive_updates,

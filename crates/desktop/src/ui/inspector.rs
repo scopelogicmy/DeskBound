@@ -13,6 +13,17 @@ fn send(network: &Network, office: &mut Office, command: Command) {
     }
 }
 
+pub(crate) fn display_scale(
+    office: Res<Office>,
+    mut settings: Query<&mut bevy_egui::EguiContextSettings>,
+) {
+    for mut settings in &mut settings {
+        if (settings.scale_factor - office.ui_scale).abs() > 0.001 {
+            settings.scale_factor = office.ui_scale;
+        }
+    }
+}
+
 pub(crate) fn inspector(
     mut contexts: EguiContexts,
     mut office: ResMut<Office>,
@@ -22,9 +33,6 @@ pub(crate) fn inspector(
     let Some(context) = contexts.try_ctx_mut() else {
         return;
     };
-    if (context.zoom_factor() - office.ui_scale).abs() > 0.001 {
-        context.set_zoom_factor(office.ui_scale);
-    }
     if !*themed {
         super::theme::apply(context);
         *themed = true;

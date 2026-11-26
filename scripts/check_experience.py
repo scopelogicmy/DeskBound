@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -66,13 +67,16 @@ def main():
     parser.add_argument("--bin-dir", type=Path, default=Path("target/release"))
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--composer-only", action="store_true")
+    parser.add_argument("--scale-only", action="store_true")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=False)
     binaries = args.bin_dir.resolve()
     environment = os.environ.copy()
     token = secrets.token_hex(32)
     environment["DESKBOUND_TOKEN"] = token
-    report = {"scope": "Real service scheduling and native window captures; no provider execution or UI input automation", "captures": []}
+    report = {"source_revision_at_start": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
+              "binary_sha256": {name: hashlib.sha256((binaries / name).read_bytes()).hexdigest() for name in ["deskbound-desktop", "deskbound-service"]},
+              "scope": "Real service scheduling and native window captures; no provider execution or UI input automation", "captures": []}
     with tempfile.TemporaryDirectory(prefix="deskbound-experience-") as temporary:
         root = Path(temporary)
         project = root / "project"
@@ -81,22 +85,23 @@ def main():
             service, url = start_service(binaries / "deskbound-service", root / "state", environment, log)
             try:
                 snapshot = post(url, token, {"type": "snapshot"})["snapshot"]
-                report["captures"].append(capture(binaries / "deskbound-desktop", url, environment, args.output, 1280, 800, ["--new-task"], label="first-run"))
-                configured = next(agent for agent in snapshot["agents"] if agent["id"] == "builder")
-                configured.update(runtime="codex", model="gpt-6-luna", allow_shell=True)
-                post(url, token, {"type": "configure_agent", "configuration": configured})
-                workspace_file = root / "workspace.json"
-                workspace_file.write_text(json.dumps({"project": str(project), "recent_projects": [str(project)], "selected_agent": "builder", "task_title": "Fix the login regression and report the check results."}))
-                report["captures"].append(capture(binaries / "deskbound-desktop", url, environment, args.output, 1280, 800, ["--new-task", "--workspace-file", str(workspace_file)], label="returning-task"))
-                invalid = root / "not-a-repository"
-                invalid.mkdir()
-                report["captures"].append(capture(binaries / "deskbound-desktop", url, environment, args.output, 1280, 800, ["--new-task", "--workspace-file", str(workspace_file), "--project", str(invalid)], label="invalid-project"))
-                report["captures"].append(capture(binaries / "deskbound-desktop", url, environment, args.output, 1280, 800, ["--new-task", "--project", str(project)]))
-                if args.composer_only:
-                    report["passed"] = True
-                    (args.output / "report.json").write_text(json.dumps(report, indent=2) + "\n")
-                    print(args.output / "report.json")
-                    return
+                if not args.scale_only:
+                    report["captures"].append(capture(binaries / "deskbound-desktop", url, environment, args.output, 1280, 800, ["--new-task"], label="first-run"))
+                    configured = next(agent for agent in snapshot["agents"] if agent["id"] == "builder")
+                    configured.update(runtime="codex", model="gpt-6-luna", allow_shell=True)
+                    post(url, token, {"type": "configure_agent", "configuration": configured})
+                    workspace_file = root / "workspace.json"
+                    workspace_file.write_text(json.dumps({"project": str(project), "recent_projects": [str(project)], "selected_agent": "builder", "task_title": "Fix the login regression and report the check results."}))
+                    report["captures"].append(capture(binaries / "deskbound-desktop", url, environment, args.output, 1280, 800, ["--new-task", "--workspace-file", str(workspace_file)], label="returning-task"))
+                    invalid = root / "not-a-repository"
+                    invalid.mkdir()
+                    report["captures"].append(capture(binaries / "deskbound-desktop", url, environment, args.output, 1280, 800, ["--new-task", "--workspace-file", str(workspace_file), "--project", str(invalid)], label="invalid-project"))
+                    report["captures"].append(capture(binaries / "deskbound-desktop", url, environment, args.output, 1280, 800, ["--new-task", "--project", str(project)]))
+                    if args.composer_only:
+                        report["passed"] = True
+                        (args.output / "report.json").write_text(json.dumps(report, indent=2) + "\n")
+                        print(args.output / "report.json")
+                        return
                 template = next(agent for agent in snapshot["agents"] if agent["id"] == "builder")
                 tasks = []
                 for role in ["planner", "builder", "reviewer", "tester"]:
@@ -119,9 +124,16 @@ def main():
                 if list(counts.values()) != [3, 3, 3, 3] or queued != 5:
                     raise RuntimeError(f"Capacity fixture did not settle: {counts}, queued={queued}")
                 report.update(occupied_by_role=counts, queued=queued, approvals=len(snapshot["approvals"]))
-                for width, height in [(1024, 768), (1280, 800), (1500, 905)]:
+                for width, height in ([] if args.scale_only else [(1024, 768), (1280, 800), (1500, 905)]):
                     report["captures"].append(capture(binaries / "deskbound-desktop", url, environment, args.output, width, height, []))
                 report["captures"].append(capture(binaries / "deskbound-desktop", url, environment, args.output, 1280, 800, ["--ui-scale", "1.25", "--idle"], label="enlarged-reduced-motion"))
+                if args.scale_only:
+                    report["captures"].append(capture(binaries / "deskbound-desktop", url, environment, args.output, 1280, 800, ["--ui-scale", "1.25", "--work", "--select-task", tasks[0]], label="enlarged-work"))
+                    report["captures"].append(capture(binaries / "deskbound-desktop", url, environment, args.output, 1280, 800, ["--ui-scale", "1.25", "--new-task", "--project", str(project)], label="enlarged-composer"))
+                    report["passed"] = True
+                    (args.output / "report.json").write_text(json.dumps(report, indent=2) + "\n")
+                    print(args.output / "report.json")
+                    return
                 report["captures"].append(capture(binaries / "deskbound-desktop", url, environment, args.output, 1280, 800, ["--work", "--select-task", tasks[0]]))
                 report["captures"].append(capture(binaries / "deskbound-desktop", url, environment, args.output, 1280, 800, ["--review-approval", snapshot["approvals"][0]["id"]], label="approval"))
                 report["captures"].append(capture(binaries / "deskbound-desktop", url, environment, args.output, 1280, 800, ["--work", "--select-task", tasks[0]], label="disconnected", before_capture=lambda: stop(service)))

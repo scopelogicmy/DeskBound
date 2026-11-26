@@ -49,47 +49,51 @@ pub(crate) fn show(context: &egui::Context, office: &mut Office, network: &Netwo
                 .id_salt("task_composer_body")
                 .max_height((context.screen_rect().height() - 240.).max(220.))
                 .auto_shrink([false, true]);
-            if first_open { content = content.vertical_scroll_offset(0.); }
+            if first_open {
+                content = content.vertical_scroll_offset(0.);
+            }
             content.show(ui, |ui| {
-            ui.heading("What should the agent work on?");
-            ui.label("Describe the outcome you want. For example: Fix the failing login test and explain the cause.");
-            let request = ui.add(
-                egui::TextEdit::multiline(&mut office.task_title)
-                    .id_salt("new_task_request")
-                    .hint_text("Describe the task")
-                    .desired_width(f32::INFINITY)
-                    .desired_rows(4),
-            );
-            if first_open { request.request_focus(); }
-            if office.task_title.trim().is_empty() {
-                ui.small("A clear outcome helps the agent make progress.");
-            }
-
-            ui.add_space(6.);
-            ui.label(egui::RichText::new("Project").size(16.));
-            ui.horizontal(|ui| {
-                ui.text_edit_singleline(&mut office.project);
-                if ui
-                    .add_enabled(!project_state.browse_pending(), egui::Button::new("Browse…"))
-                    .clicked()
-                {
-                    project::browse(&mut project_state);
+                ui.spacing_mut().item_spacing.y = 6.;
+                ui.heading("What should the agent work on?");
+                ui.label("For example: Fix the failing login test and explain the cause.");
+                let request = ui.add(
+                    egui::TextEdit::multiline(&mut office.task_title)
+                        .id_salt("new_task_request")
+                        .hint_text("Describe the task")
+                        .desired_width(f32::INFINITY)
+                        .desired_rows(3),
+                );
+                if first_open {
+                    request.request_focus();
                 }
-            });
-            recent_projects(ui, office);
-            repository_status(ui, project_state.repository());
 
-            ui.add_space(8.);
-            ui.label(egui::RichText::new("Agent and workflow").size(16.));
-            ui.horizontal(|ui| {
-                ui.selectable_value(&mut workflow, Workflow::SingleAgent, "Single agent");
-                ui.selectable_value(&mut workflow, Workflow::Reviewed, "Reviewed workflow");
-            });
-            match workflow {
-                Workflow::SingleAgent => single_agent(ui, office),
-                Workflow::Reviewed => reviewed_workflow(ui, office),
-            }
+                ui.add_space(6.);
+                ui.label(egui::RichText::new("Project").strong());
+                ui.horizontal(|ui| {
+                    ui.text_edit_singleline(&mut office.project);
+                    if ui
+                        .add_enabled(
+                            !project_state.browse_pending(),
+                            egui::Button::new("Browse…"),
+                        )
+                        .clicked()
+                    {
+                        project::browse(&mut project_state);
+                    }
+                });
+                recent_projects(ui, office);
+                repository_status(ui, project_state.repository());
 
+                ui.add_space(8.);
+                ui.label(egui::RichText::new("Agent and workflow").strong());
+                ui.horizontal(|ui| {
+                    ui.selectable_value(&mut workflow, Workflow::SingleAgent, "Single agent");
+                    ui.selectable_value(&mut workflow, Workflow::Reviewed, "Reviewed workflow");
+                });
+                match workflow {
+                    Workflow::SingleAgent => single_agent(ui, office),
+                    Workflow::Reviewed => reviewed_workflow(ui, office),
+                }
             });
             ui.separator();
             if project_state.project_path() != office.project {
@@ -107,9 +111,13 @@ pub(crate) fn show(context: &egui::Context, office: &mut Office, network: &Netwo
             if ui
                 .add_enabled(
                     validation.is_none() && !office.task_submission_pending,
-                    egui::Button::new(egui::RichText::new(action).strong().color(egui::Color32::WHITE))
-                        .fill(super::theme::ACCENT)
-                        .min_size(egui::vec2(0., 40.)),
+                    egui::Button::new(
+                        egui::RichText::new(action)
+                            .strong()
+                            .color(egui::Color32::WHITE),
+                    )
+                    .fill(super::theme::ACCENT)
+                    .min_size(egui::vec2(0., 40.)),
                 )
                 .clicked()
             {
@@ -174,7 +182,7 @@ fn repository_status(ui: &mut egui::Ui, repository: &project::RepositoryState) {
                     "This checkout has uncommitted or untracked files. DeskBound uses an isolated worktree; these files are not included in its base and remain untouched.",
                 );
             } else {
-                ui.label("DeskBound will work in an isolated worktree based on this checkout.");
+                ui.label("Works in an isolated worktree. Your checkout stays untouched.");
             }
         }
         project::RepositoryState::NotRepository(message)
@@ -189,24 +197,35 @@ fn single_agent(ui: &mut egui::Ui, office: &mut Office) {
     let selected = agents
         .iter()
         .find(|agent| agent.id == office.selected_agent);
-    egui::ComboBox::from_id_salt("task-agent")
-        .selected_text(
-            selected
-                .map(|agent| agent.name.as_str())
-                .unwrap_or("Choose a configured agent"),
-        )
-        .show_ui(ui, |ui| {
-            for agent in &agents {
-                ui.selectable_value(&mut office.selected_agent, agent.id.clone(), &agent.name);
+    ui.horizontal(|ui| {
+        egui::ComboBox::from_id_salt("task-agent")
+            .selected_text(
+                selected
+                    .map(|agent| agent.name.as_str())
+                    .unwrap_or("Choose a configured agent"),
+            )
+            .show_ui(ui, |ui| {
+                for agent in &agents {
+                    ui.selectable_value(&mut office.selected_agent, agent.id.clone(), &agent.name);
+                }
+            });
+        if let Some(agent) = selected {
+            if ui
+                .button(if agent.runtime == RuntimeKind::Simulated {
+                    "Configure Codex"
+                } else {
+                    "Agent settings"
+                })
+                .clicked()
+            {
+                office.configuration = Some(agent.clone());
+                office.configuration_tab = 1;
+                office.agent_configuration_open = true;
             }
-        });
+        }
+    });
     if let Some(agent) = selected {
         agent_summary(ui, agent);
-        if ui.button("Configure Codex / agent settings").clicked() {
-            office.configuration = Some(agent.clone());
-            office.configuration_tab = 1;
-            office.agent_configuration_open = true;
-        }
     } else {
         ui.label("Choose an agent profile. You can configure one here if needed.");
     }

@@ -8,5 +8,5 @@ mod shutdown;
 mod task_composer;
 mod theme;
 
-pub(crate) use inspector::inspector;
+pub(crate) use inspector::{display_scale, inspector};
 pub(crate) use shutdown::shutdown_dialog;
