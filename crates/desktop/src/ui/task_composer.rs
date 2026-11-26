@@ -124,7 +124,7 @@ pub(crate) fn show(context: &egui::Context, office: &mut Office, network: &Netwo
                             .color(egui::Color32::WHITE),
                     )
                     .fill(super::theme::ACCENT)
-                    .min_size(egui::vec2(0., 40.)),
+                    .min_size(egui::vec2(0., super::theme::CONTROL_HEIGHT)),
                 )
                 .clicked()
             {

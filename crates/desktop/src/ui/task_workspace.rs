@@ -45,12 +45,20 @@ pub(super) fn show(context: &egui::Context, office: &mut Office, network: &Netwo
                     {
                         office.task_details_open = true;
                     }
-                    ui.selectable_value(&mut office.workspace_view, WorkspaceView::Work, "Work");
-                    ui.selectable_value(
-                        &mut office.workspace_view,
-                        WorkspaceView::Office,
-                        "Office",
-                    );
+                    for (view, label) in [
+                        (WorkspaceView::Work, "Work"),
+                        (WorkspaceView::Office, "Office"),
+                    ] {
+                        if ui
+                            .add_sized(
+                                [88., super::super::theme::CONTROL_HEIGHT],
+                                egui::Button::new(label).selected(office.workspace_view == view),
+                            )
+                            .clicked()
+                        {
+                            office.workspace_view = view;
+                        }
+                    }
                     if ui.add(primary_button("New task")).clicked() {
                         office.task_composer_open = true;
                     }
@@ -338,7 +346,7 @@ fn primary_button(text: &str) -> egui::Button<'_> {
             .color(egui::Color32::WHITE),
     )
     .fill(super::super::theme::ACCENT)
-    .min_size(egui::vec2(0., 38.))
+    .min_size(egui::vec2(0., super::super::theme::CONTROL_HEIGHT))
     .stroke(egui::Stroke::new(1., super::super::theme::ACCENT))
 }
 

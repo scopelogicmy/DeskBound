@@ -52,3 +52,7 @@ The final clarity release build succeeded. All 20 lifecycle integration tests an
 The independent final review inspected all twelve final-clarity captures and verified matching packaged/release executable hashes. It scored every domain 9, for 90/100 without rounding. Remaining visible polish includes truncated sidebar titles, dense approval paths, and schematic office artwork. Full titles are available on hover and in task details; that input behavior was not exercised by the reviewer.
 
 The exclusive 1,800-second post-seed resource benchmark with 10,000 requested messages has been delegated against the frozen release binaries. Its result is pending. No additional builds, native captures, or test workloads will run during this measurement. Native UI input latency and the five-developer study remain open.
+
+## Button consistency correction
+
+The user identified inconsistent button sizing after the 90/100 screenshot review. That review was too generous about visual consistency and does not establish acceptance of the revised interface. Source inspection found content-sized controls alongside explicit 38-point and 40-point primary actions. The correction establishes one 40-point minimum control height and equal-width Office/Work buttons. Compilation and new native visual verification are deferred until the running frozen-binary resource measurement finishes. Its results apply to the earlier binary only.

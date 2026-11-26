@@ -1,5 +1,7 @@
 use bevy_egui::egui;
 
+pub(crate) const CONTROL_HEIGHT: f32 = 40.;
+
 pub(crate) const INK: egui::Color32 = egui::Color32::from_rgb(43, 42, 40);
 pub(crate) const MUTED: egui::Color32 = egui::Color32::from_rgb(106, 100, 89);
 pub(crate) const PANEL: egui::Color32 = egui::Color32::from_rgb(251, 248, 242);
@@ -56,6 +58,7 @@ pub(crate) fn apply(context: &egui::Context) {
     style.visuals.widgets.active.fg_stroke = egui::Stroke::new(1.0, INK);
     style.spacing.item_spacing = egui::vec2(8.0, 8.0);
     style.spacing.button_padding = egui::vec2(12.0, 8.0);
+    style.spacing.interact_size.y = CONTROL_HEIGHT;
     style.spacing.menu_margin = egui::Margin::same(8);
     style.spacing.indent = 16.0;
     style
