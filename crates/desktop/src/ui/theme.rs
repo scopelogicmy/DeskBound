@@ -57,7 +57,7 @@ pub(crate) fn apply(context: &egui::Context) {
     style.visuals.widgets.active.bg_stroke = egui::Stroke::new(2.0, ACCENT);
     style.visuals.widgets.active.fg_stroke = egui::Stroke::new(1.0, INK);
     style.spacing.item_spacing = egui::vec2(8.0, 8.0);
-    style.spacing.button_padding = egui::vec2(12.0, 8.0);
+    style.spacing.button_padding = egui::vec2(16.0, 10.0);
     style.spacing.interact_size.y = CONTROL_HEIGHT;
     style.spacing.menu_margin = egui::Margin::same(8);
     style.spacing.window_margin = egui::Margin::same(16);
@@ -88,7 +88,7 @@ pub(crate) fn panel_frame() -> egui::Frame {
 pub(crate) fn card_frame() -> egui::Frame {
     egui::Frame::new()
         .fill(SURFACE)
-        .inner_margin(egui::Margin::same(12))
+        .inner_margin(egui::Margin::same(16))
         .corner_radius(10)
         .stroke(egui::Stroke::new(1., BORDER))
 }
@@ -114,7 +114,7 @@ pub(crate) fn text_field(ui: &mut egui::Ui, text: &mut String) -> egui::Response
         egui::TextEdit::singleline(text)
             .font(egui::TextStyle::Body)
             .desired_width(ui.spacing().text_edit_width.min(ui.available_width()))
-            .margin(egui::Margin::symmetric(12, vertical_padding))
+            .margin(egui::Margin::symmetric(16, vertical_padding))
             .min_size(egui::vec2(0., CONTROL_HEIGHT)),
     )
 }
@@ -122,7 +122,7 @@ pub(crate) fn text_field(ui: &mut egui::Ui, text: &mut String) -> egui::Response
 pub(crate) fn text_area(text: &mut String) -> egui::TextEdit<'_> {
     egui::TextEdit::multiline(text)
         .font(egui::TextStyle::Body)
-        .margin(egui::Margin::symmetric(12, 10))
+        .margin(egui::Margin::symmetric(16, 10))
         .desired_width(f32::INFINITY)
 }
 

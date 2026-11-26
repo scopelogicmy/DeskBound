@@ -8,14 +8,22 @@ pub(super) fn show(context: &egui::Context, office: &mut Office, network: &Netwo
         .frame(super::super::theme::panel_frame())
         .show(context, |ui| {
             ui.horizontal(|ui| {
-                ui.heading("DeskBound");
+                ui.label(
+                    egui::RichText::new("DeskBound")
+                        .small()
+                        .color(super::super::theme::MUTED),
+                );
                 ui.separator();
                 let project = office
                     .task()
                     .map(|task| task.spec.project_path.as_str())
                     .filter(|path| !path.is_empty())
                     .unwrap_or(&office.project);
-                ui.label(egui::RichText::new(project_name(project)).strong());
+                ui.label(
+                    egui::RichText::new(project_name(project))
+                        .size(20.)
+                        .strong(),
+                );
                 super::super::theme::status(
                     ui,
                     if office.connected {
@@ -94,7 +102,8 @@ pub(super) fn show(context: &egui::Context, office: &mut Office, network: &Netwo
                 .cloned()
                 .collect();
             egui::ScrollArea::vertical()
-                .id_salt("task_list")
+                .id_salt("workspace_sidebar")
+                .auto_shrink([false, false])
                 .show(ui, |ui| {
                     if active.is_empty() {
                         if office.snapshot.tasks.is_empty() {
@@ -110,40 +119,38 @@ pub(super) fn show(context: &egui::Context, office: &mut Office, network: &Netwo
                     for task in &active {
                         task_row(ui, task, office);
                     }
-                    ui.add_space(8.);
-                    ui.collapsing(format!("History · {}", history.len()), |ui| {
-                        egui::ScrollArea::vertical()
-                            .id_salt("task_history")
-                            .max_height(180.)
-                            .show(ui, |ui| {
-                                for task in &history {
-                                    task_row(ui, task, office);
-                                }
-                            });
-                    });
+                    ui.add_space(16.);
                     ui.separator();
-                    ui.collapsing("Agent profiles", |ui| {
-                        egui::ScrollArea::vertical()
-                            .id_salt("agent_profiles")
-                            .max_height(190.)
-                            .show(ui, |ui| {
-                                for agent in office.snapshot.agents.clone() {
-                                    if ui
-                                        .selectable_label(
-                                            office
-                                                .configuration
-                                                .as_ref()
-                                                .is_some_and(|selected| selected.id == agent.id),
-                                            &agent.name,
-                                        )
-                                        .clicked()
-                                    {
-                                        office.configuration = Some(agent);
-                                        office.configuration_tab = 1;
-                                        office.agent_configuration_open = true;
-                                    }
-                                }
-                            });
+                    egui::CollapsingHeader::new(format!(
+                        "Agent profiles · {}",
+                        office.snapshot.agents.len()
+                    ))
+                    .default_open(true)
+                    .show(ui, |ui| {
+                        for agent in office.snapshot.agents.clone() {
+                            if ui
+                                .add_sized(
+                                    [ui.available_width(), super::super::theme::CONTROL_HEIGHT],
+                                    egui::Button::new(&agent.name).selected(
+                                        office
+                                            .configuration
+                                            .as_ref()
+                                            .is_some_and(|selected| selected.id == agent.id),
+                                    ),
+                                )
+                                .clicked()
+                            {
+                                office.configuration = Some(agent);
+                                office.configuration_tab = 1;
+                                office.agent_configuration_open = true;
+                            }
+                        }
+                    });
+                    ui.add_space(16.);
+                    ui.collapsing(format!("History · {}", history.len()), |ui| {
+                        for task in &history {
+                            task_row(ui, task, office);
+                        }
                     });
                 });
         });
@@ -235,16 +242,19 @@ fn task_detail(ui: &mut egui::Ui, office: &mut Office, network: &Network) {
                     "{} · {:?}",
                     task.configuration.name, task.configuration.role
                 ));
-                ui.label(format!("Project · {}", task.spec.project_path));
-                ui.label(format!("Run · {}", task.run_id.as_str()));
+                ui.add_space(8.);
+                super::super::delivery::delivery(ui, office, network);
+                ui.add_space(16.);
+                ui.collapsing("Task context", |ui| {
+                    ui.label(format!("Project · {}", task.spec.project_path));
+                    ui.label(format!("Run · {}", task.run_id.as_str()));
+                });
                 if let Some(parent) = &task.spec.parent_task_id {
                     if ui.button("Open parent task").clicked() {
                         office.selected_task = Some(parent.clone());
                         office.messages.clear();
                     }
                 }
-                ui.separator();
-                super::super::delivery::delivery(ui, office, network);
             }
         });
 }
@@ -270,7 +280,7 @@ fn task_row(
             super::super::theme::card_frame()
                 .show(ui, |ui| {
                     ui.set_min_width(ui.available_width());
-                    ui.spacing_mut().item_spacing.y = 3.;
+                    ui.spacing_mut().item_spacing.y = 6.;
                     ui.add(
                         egui::Label::new(
                             egui::RichText::new(task.spec.title.lines().next().unwrap_or("Task"))

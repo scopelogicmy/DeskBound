@@ -16,7 +16,6 @@ pub(crate) fn attention(context: &egui::Context, office: &mut Office, network: &
 
     if let Some(next) = requests.first() {
         egui::TopBottomPanel::bottom("approvals")
-            .max_height(70.)
             .frame(super::theme::panel_frame())
             .show(context, |ui| {
                 ui.horizontal(|ui| {
@@ -99,7 +98,7 @@ pub(crate) fn attention(context: &egui::Context, office: &mut Office, network: &
                 }
                 ui.separator();
                 ui.label(egui::RichText::new("Requested action").strong());
-                egui::Frame::new().fill(ui.visuals().code_bg_color).inner_margin(12).corner_radius(6).show(ui, |ui| {
+                egui::Frame::new().fill(ui.visuals().code_bg_color).inner_margin(16).corner_radius(6).show(ui, |ui| {
                     ui.add(egui::Label::new(egui::RichText::new(&request.action).font(egui::FontId::monospace(15.))).wrap().selectable(true));
                 });
                 ui.label(format!("Role · {:?} · file edits {}", task.configuration.role, if task.configuration.allow_edits { "allowed" } else { "blocked" }));
