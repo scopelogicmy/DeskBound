@@ -389,7 +389,7 @@ fn dispatch(
             .find(|task| task.id == *task_id)
             .cloned()
             .ok_or("Unknown task")?;
-        let application = crate::workspaces::application::apply(
+        let application = crate::workspaces::apply_candidate(
             database,
             &state,
             &task,
@@ -531,7 +531,7 @@ fn save_prepared(
     Ok(Some(state.sequence))
 }
 fn recover(database: &mut Connection) -> Result<(), String> {
-    crate::workspaces::application::reconcile(database)?;
+    crate::workspaces::reconcile_applications(database)?;
     let transaction = database.transaction().map_err(|error| error.to_string())?;
     let mut state = snapshot(&transaction).map_err(|error| error.to_string())?;
     for task in &mut state.tasks {

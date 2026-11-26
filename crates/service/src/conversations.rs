@@ -6,12 +6,93 @@ use crate::{
 };
 use deskbound_protocol::application::{
     AgentConfiguration, ContinuationContext, ContinuationSummary, ConversationRecord,
-    MAXIMUM_CONTINUATION_BYTES, MAXIMUM_CONTINUATION_MESSAGES, Response, RunId, Snapshot,
-    TaskRecord, TaskSpec, TaskState, ThreadMessage,
+    MAXIMUM_CONTINUATION_BYTES, MAXIMUM_CONTINUATION_MESSAGES, MessageKind, Response, RunId,
+    Snapshot, TaskRecord, TaskSpec, TaskState, ThreadMessage,
 };
-use rusqlite::Connection;
+use rusqlite::{Connection, params};
 
 const MAXIMUM_TITLE_BYTES: usize = 8192;
+
+pub(crate) fn record_conversation(snapshot: &mut Snapshot, task: &TaskRecord) {
+    if let Some(conversation) = snapshot
+        .conversations
+        .iter_mut()
+        .find(|conversation| conversation.id == task.thread_id)
+    {
+        conversation.run_task_ids.push(task.id.clone());
+        return;
+    }
+    snapshot.conversations.push(ConversationRecord {
+        id: task.thread_id.clone(),
+        project_path: task.spec.project_path.clone(),
+        run_task_ids: vec![task.id.clone()],
+        created_sequence: task.created_sequence,
+    });
+}
+
+pub(crate) fn record_message(
+    database: &Connection,
+    snapshot: &Snapshot,
+    task_id: &str,
+    id: &str,
+    kind: MessageKind,
+    text: &str,
+    append: bool,
+) -> Result<(), String> {
+    if id.is_empty() || id.len() > 160 {
+        return Err("Invalid message ID".into());
+    }
+    if let MessageKind::Tool {
+        call_id, operation, ..
+    } = &kind
+    {
+        if call_id.is_empty()
+            || call_id.len() > 160
+            || operation.is_empty()
+            || operation.len() > 256
+        {
+            return Err("Invalid tool message labels".into());
+        }
+    }
+    let task = snapshot
+        .tasks
+        .iter()
+        .find(|task| task.id == task_id)
+        .ok_or("Unknown task")?;
+    if text.len() > 64 * 1024 {
+        return Err("Text chunk exceeds 64 KiB".into());
+    }
+    if let Ok((owner, existing)) = database.query_row(
+        "SELECT task_id,text FROM messages WHERE id=?1",
+        [id],
+        |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+    ) {
+        if owner != task_id {
+            return Err("Message ID belongs to another task".into());
+        }
+        let next = if append {
+            existing + text
+        } else {
+            text.to_owned()
+        };
+        if next.len() > 1024 * 1024 {
+            return Err("Message exceeds 1 MiB; use separate tool output chunks".into());
+        }
+        database
+            .execute(
+                "UPDATE messages SET text=?2,kind=?3 WHERE id=?1",
+                params![
+                    id,
+                    next,
+                    serde_json::to_string(&kind).map_err(|error| error.to_string())?
+                ],
+            )
+            .map_err(|error| error.to_string())?;
+    } else {
+        database.execute("INSERT INTO messages(id,thread_id,task_id,sequence,kind,text,run_id) VALUES(?1,?2,?3,?4,?5,?6,?7)",params![id,task.thread_id,task_id,snapshot.sequence,serde_json::to_string(&kind).map_err(|error|error.to_string())?,text,task.run_id.as_str()]).map_err(|error|error.to_string())?;
+    }
+    Ok(())
+}
 
 struct ContinuationPlan {
     conversation_id: String,

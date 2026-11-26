@@ -228,7 +228,7 @@ impl Service {
                 .busy_timeout(std::time::Duration::from_secs(5))
                 .map_err(|error| error.to_string())?;
             let snapshot = self.snapshot()?;
-            let application = workspaces::application::apply_delivery(
+            let application = workspaces::apply_delivery(
                 &mut database,
                 &snapshot,
                 planner_task_id,

@@ -4,9 +4,15 @@ use std::{
     process::Command,
 };
 
-pub(crate) mod application;
-pub(crate) mod inspection;
-pub(crate) mod integration;
+mod application;
+mod inspection;
+mod integration;
+
+pub(crate) use application::{
+    apply as apply_candidate, apply_delivery, reconcile as reconcile_applications,
+};
+pub(crate) use inspection::{diff as read_candidate_diff, inspect as inspect_candidate};
+pub(crate) use integration::integrate as integrate_delivery;
 
 pub(crate) fn prepare(
     task: &TaskRecord,
@@ -91,7 +97,7 @@ pub(crate) fn checkpoint(task: &TaskRecord) -> Result<String, String> {
         .into())
 }
 
-pub(crate) fn canonical_project_path(task: &TaskRecord) -> Result<PathBuf, String> {
+fn canonical_project_path(task: &TaskRecord) -> Result<PathBuf, String> {
     Path::new(&task.spec.project_path)
         .canonicalize()
         .map_err(|error| error.to_string())
@@ -110,10 +116,7 @@ pub(crate) fn recorded_worktree(task: &TaskRecord) -> Result<&Path, String> {
     }
 }
 
-pub(crate) fn git_output(
-    directory: &Path,
-    arguments: &[&str],
-) -> Result<std::process::Output, String> {
+fn git_output(directory: &Path, arguments: &[&str]) -> Result<std::process::Output, String> {
     Command::new("git")
         .args(arguments)
         .current_dir(directory)
@@ -121,7 +124,7 @@ pub(crate) fn git_output(
         .map_err(|error| error.to_string())
 }
 
-pub(crate) fn git_stdout_bytes(directory: &Path, arguments: &[&str]) -> Result<Vec<u8>, String> {
+fn git_stdout_bytes(directory: &Path, arguments: &[&str]) -> Result<Vec<u8>, String> {
     let output = git_output(directory, arguments)?;
     if output.status.success() {
         Ok(output.stdout)
@@ -130,7 +133,7 @@ pub(crate) fn git_stdout_bytes(directory: &Path, arguments: &[&str]) -> Result<V
     }
 }
 
-pub(crate) fn git_stdout_text(directory: &Path, arguments: &[&str]) -> Result<String, String> {
+fn git_stdout_text(directory: &Path, arguments: &[&str]) -> Result<String, String> {
     let bytes = git_stdout_bytes(directory, arguments)?;
     String::from_utf8(bytes)
         .map(|text| text.trim().to_owned())
@@ -141,11 +144,11 @@ pub(crate) fn git_head(directory: &Path) -> Result<String, String> {
     git_stdout_text(directory, &["rev-parse", "HEAD"])
 }
 
-pub(crate) fn git_branch(directory: &Path) -> Result<String, String> {
+fn git_branch(directory: &Path) -> Result<String, String> {
     git_stdout_text(directory, &["rev-parse", "--abbrev-ref", "HEAD"])
 }
 
-pub(crate) fn git_common_directory(directory: &Path) -> Result<PathBuf, String> {
+fn git_common_directory(directory: &Path) -> Result<PathBuf, String> {
     let path = git_stdout_text(
         directory,
         &["rev-parse", "--path-format=absolute", "--git-common-dir"],
@@ -155,11 +158,7 @@ pub(crate) fn git_common_directory(directory: &Path) -> Result<PathBuf, String> 
         .map_err(|error| error.to_string())
 }
 
-pub(crate) fn is_ancestor(
-    directory: &Path,
-    ancestor: &str,
-    descendant: &str,
-) -> Result<bool, String> {
+fn is_ancestor(directory: &Path, ancestor: &str, descendant: &str) -> Result<bool, String> {
     let output = git_output(
         directory,
         &["merge-base", "--is-ancestor", ancestor, descendant],
@@ -178,7 +177,7 @@ pub(crate) fn is_ancestor(
     }
 }
 
-pub(crate) fn dirty_paths(directory: &Path) -> Result<Vec<String>, String> {
+fn dirty_paths(directory: &Path) -> Result<Vec<String>, String> {
     let bytes = git_stdout_bytes(
         directory,
         &["status", "--porcelain", "-z", "--untracked-files=all"],
@@ -204,11 +203,11 @@ pub(crate) fn dirty_paths(directory: &Path) -> Result<Vec<String>, String> {
     Ok(paths)
 }
 
-pub(crate) fn target_is_clean(directory: &Path) -> Result<bool, String> {
+fn target_is_clean(directory: &Path) -> Result<bool, String> {
     Ok(dirty_paths(directory)?.is_empty())
 }
 
-pub(crate) fn candidate_identity(task: &TaskRecord) -> Result<CandidateIdentity, String> {
+fn candidate_identity(task: &TaskRecord) -> Result<CandidateIdentity, String> {
     let base = CandidateRevision::parse(
         task.base_revision
             .clone()

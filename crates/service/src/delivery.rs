@@ -270,7 +270,7 @@ fn execute_effect(
     }
     let base = builder_base(&snapshot, &delivery.planner_task_id, *attempt)
         .unwrap_or_else(|| delivery.base_revision.clone());
-    let integrated = crate::workspaces::integration::integrate(
+    let integrated = crate::workspaces::integrate_delivery(
         Path::new(&delivery.project_path),
         &service.data_dir,
         &delivery.planner_task_id,
@@ -420,8 +420,8 @@ fn start_delivery(
         .map_err(|error| error.to_string())?;
     insert_task_receipt(database, &task, &token)?;
     snapshot.tasks.push(task.clone());
-    crate::operations::record_conversation(snapshot, &task);
-    crate::operations::add_message(
+    crate::conversations::record_conversation(snapshot, &task);
+    crate::conversations::record_message(
         database,
         snapshot,
         &task.id,
@@ -1254,8 +1254,8 @@ fn create_delivery_task(
         .map_err(|error| error.to_string())?;
     insert_task_receipt(database, &task, &token)?;
     snapshot.tasks.push(task.clone());
-    crate::operations::record_conversation(snapshot, &task);
-    crate::operations::add_message(
+    crate::conversations::record_conversation(snapshot, &task);
+    crate::conversations::record_message(
         database,
         snapshot,
         &task.id,
