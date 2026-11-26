@@ -2,7 +2,7 @@ use crate::state::{Lifecycle, Shutdown};
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, egui};
 use deskbound_desktop::lifecycle::CloseOutcome;
-use deskbound_protocol::application::ActiveWorkClose;
+use deskbound_protocol::application::{ActiveWorkClose, ServiceLifecycle, ServiceOwnership};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Action {
@@ -24,6 +24,11 @@ pub(crate) fn shutdown_dialog(
     let Some(context) = contexts.try_ctx_mut() else {
         return;
     };
+    let attached_service = lifecycle
+        .0
+        .lock()
+        .ok()
+        .is_some_and(|controller| matches!(controller.lifecycle(), ServiceLifecycle::Ready { instance } if instance.ownership == ServiceOwnership::Attached));
     let mut action = None;
     egui::Window::new("Work in progress")
         .anchor(egui::Align2::CENTER_CENTER, [0., 0.])
@@ -34,6 +39,12 @@ pub(crate) fn shutdown_dialog(
                 "{} queued, {} running, {} cancelling",
                 prompt.active.queued, prompt.active.running, prompt.active.cancelling
             ));
+            if attached_service {
+                ui.label("This desktop is attached to an independently managed service. Quitting leaves that service and its work running.");
+            } else {
+                ui.label("Continue in background leaves the managed service running. Cancel and quit requests cancellation, waits for a bounded period, then stops only the service started by this desktop.");
+            }
+            ui.label("Provider or runtime settings may limit whether work can continue after the desktop closes.");
             if !shutdown.message.is_empty() {
                 ui.colored_label(egui::Color32::DARK_RED, &shutdown.message);
             }
@@ -41,14 +52,14 @@ pub(crate) fn shutdown_dialog(
                 if ui.button("Return to app").clicked() {
                     action = Some(Action::Return);
                 }
-                if ui.button("Continue in background").clicked() {
+                if ui.button(if attached_service { "Quit and leave service running" } else { "Continue in background" }).clicked() {
                     action = Some(Action::Background);
                 }
                 if prompt.force {
                     if ui.button("Quit anyway").clicked() {
                         action = Some(Action::Force);
                     }
-                } else if ui.button("Cancel and quit").clicked() {
+                } else if ui.button(if attached_service { "Quit and leave service work unchanged" } else { "Cancel and quit" }).clicked() {
                     action = Some(Action::Cancel);
                 }
             });
@@ -82,9 +93,17 @@ pub(crate) fn shutdown_dialog(
                 return;
             };
             match controller.close(ActiveWorkClose::CancelAndQuit) {
-                Ok(CloseOutcome::Quit { unresolved, .. }) if unresolved.is_active() => {
+                Ok(CloseOutcome::Quit {
+                    stopped_owned_service,
+                    unresolved,
+                }) if unresolved.is_active() => {
+                    let consequence = if stopped_owned_service {
+                        "The service started by DeskBound has been stopped; unfinished work may need recovery."
+                    } else {
+                        "The independently managed service and its work remain running."
+                    };
                     shutdown.message = format!(
-                        "{} queued, {} running, {} cancelling did not reach a terminal state. The owned service has been stopped.",
+                        "{} queued, {} running, {} cancelling remain. {consequence}",
                         unresolved.queued, unresolved.running, unresolved.cancelling
                     );
                     shutdown.prompt = Some(crate::ShutdownPrompt {

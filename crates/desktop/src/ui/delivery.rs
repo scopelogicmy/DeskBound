@@ -3,7 +3,7 @@ use bevy_egui::egui;
 use deskbound_protocol::AgentRole;
 use deskbound_protocol::application::{
     CandidateRevision, Command, DeliveryEvidence, DeliveryEvidenceSubmission, DeliveryRecord,
-    DeliveryState, TaskRecord, TaskSpec, TaskState, ValidatedDeliveryPlan,
+    DeliveryState, TaskRecord, TaskState, ValidatedDeliveryPlan,
 };
 
 const WARNING_COLOR: egui::Color32 = egui::Color32::from_rgb(0x8a, 0x5a, 0x00);
@@ -11,108 +11,104 @@ const DANGER_COLOR: egui::Color32 = egui::Color32::from_rgb(0x9b, 0x1c, 0x1c);
 const SUCCESS_COLOR: egui::Color32 = egui::Color32::from_rgb(0x1b, 0x6b, 0x35);
 
 pub(crate) fn delivery(ui: &mut egui::Ui, office: &mut Office, network: &Network) {
+    let Some(task) = office.task().cloned() else {
+        ui.label("Choose a task to inspect its result.");
+        return;
+    };
     egui::ScrollArea::vertical()
         .id_salt("delivery-scroll")
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            start_form(ui, office, network);
-            ui.separator();
-            delivery_list(ui, office);
-            ui.separator();
-            let Some(record) = selected_delivery(office).cloned() else {
-                ui.label("Select a delivery to see its plan, evidence, and acceptance.");
+            if !office.connected {
+                ui.colored_label(
+                    WARNING_COLOR,
+                    "Disconnected · showing the last known task state. Service work may still be running.",
+                );
+            }
+            task_result(ui, office, &task);
+            let planner_task_id = task.delivery.as_ref().map(|link| link.planner_task_id.as_str());
+            let Some(record) = planner_task_id
+                .and_then(|planner_task_id| office.snapshot.deliveries.iter().find(|record| record.planner_task_id == planner_task_id))
+                .cloned()
+            else {
+                if task.delivery.is_none() {
+                    ui.separator();
+                    ui.label("This is a single task. Its recorded revision and task state are shown above; inspect files and verification in Changes.");
+                    if ui.button("Start reviewed work…").clicked() {
+                        office.task_composer_open = true;
+                    }
+                } else {
+                    ui.colored_label(WARNING_COLOR, "The linked delivery record is not present in the last service snapshot.");
+                }
                 return;
             };
+            office.selected_delivery = Some(record.planner_task_id.clone());
+            ui.separator();
             delivery_detail(ui, office, network, &record);
         });
 }
 
-fn selected_delivery(office: &Office) -> Option<&DeliveryRecord> {
-    office
-        .selected_delivery
-        .as_deref()
-        .and_then(|planner_task_id| {
-            office
-                .snapshot
-                .deliveries
-                .iter()
-                .find(|record| record.planner_task_id == planner_task_id)
-        })
-}
-
-fn start_form(ui: &mut egui::Ui, office: &mut Office, network: &Network) {
-    ui.heading("Start delivery");
-    ui.label("Project path");
-    ui.text_edit_singleline(&mut office.project);
-    ui.label("Committed base SHA");
-    ui.text_edit_singleline(&mut office.delivery_base);
-    ui.label("Title");
-    ui.text_edit_singleline(&mut office.delivery_title);
-    ui.label("Planner agent");
-    ui.text_edit_singleline(&mut office.selected_agent);
-    let Ok(spec) = start_spec(office) else {
-        return;
-    };
-    if ui.button("Start delivery").clicked() {
-        send(network, office, Command::StartDelivery { spec });
+fn task_result(ui: &mut egui::Ui, office: &mut Office, task: &TaskRecord) {
+    ui.heading("Task result");
+    ui.colored_label(
+        state_color_for_task(&task.state),
+        task_state_label(&task.state),
+    );
+    ui.add(egui::Label::new(format!("Task: {}", task.id)).selectable(true));
+    ui.add(
+        egui::Label::new(format!(
+            "Recorded revision: {}",
+            task.revision.as_deref().unwrap_or("not recorded")
+        ))
+        .selectable(true),
+    );
+    if matches!(
+        task.state,
+        TaskState::Interrupted | TaskState::Failed { .. }
+    ) {
+        ui.colored_label(
+            WARNING_COLOR,
+            "The session ended without a confirmed result. Retained work may still be present; inspect Changes before continuing. Starting follow-up creates a new conversation and does not replay the uncertain command.",
+        );
+        if ui.button("Open Conversation to follow up").clicked() {
+            office.tab = 0;
+            office.reconcile_draft();
+        }
     }
-}
-
-fn start_spec(office: &Office) -> Result<TaskSpec, ()> {
-    let project_path = office.project.trim();
-    let title = office.delivery_title.trim();
-    let agent_id = office.selected_agent.trim();
-    let base_revision = office.delivery_base.trim();
-    if project_path.is_empty() || title.is_empty() || agent_id.is_empty() {
-        return Err(());
+    if ui
+        .button("Inspect files and verification in Changes")
+        .clicked()
+    {
+        office.tab = 3;
     }
-    if !is_full_commit_sha(base_revision) {
-        return Err(());
-    }
-    Ok(TaskSpec {
-        base_revision: Some(base_revision.to_owned()),
-        agent_id: agent_id.to_owned(),
-        title: title.to_owned(),
-        project_path: project_path.to_owned(),
-        parent_task_id: None,
-        dependencies: Vec::new(),
-    })
-}
-
-fn is_full_commit_sha(value: &str) -> bool {
-    matches!(value.len(), 40 | 64) && value.bytes().all(|byte| byte.is_ascii_hexdigit())
-}
-
-fn delivery_list(ui: &mut egui::Ui, office: &mut Office) {
-    ui.heading("Deliveries");
-    if office.snapshot.deliveries.is_empty() {
-        ui.label("No deliveries are recorded.");
-        return;
-    }
-    let records = office.snapshot.deliveries.clone();
-    for record in &records {
-        let selected = office.selected_delivery.as_deref() == Some(&record.planner_task_id);
-        egui::Frame::group(ui.style()).show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.add(
-                    egui::Label::new(format!("Planner: {}", record.planner_task_id))
-                        .selectable(true),
-                );
-                ui.colored_label(state_color(&record.state), state_label(&record.state));
-            });
-            ui.add(egui::Label::new(format!("Base: {}", record.base_revision)).selectable(true));
-            ui.add(
-                egui::Label::new(format!("Candidate: {}", record_candidate(record)))
-                    .selectable(true),
-            );
-            ui.label(correction_label(
-                state_attempt(&record.state),
-                record.correction_limit,
-            ));
-            if ui.selectable_label(selected, "Select").clicked() {
-                office.selected_delivery = Some(record.planner_task_id.clone());
+    if let Some(link) = &task.delivery {
+        ui.label(format!("Reviewed delivery · {}", role_label(link.role)));
+        let related: Vec<_> = office
+            .snapshot
+            .tasks
+            .iter()
+            .filter(|related| {
+                related.delivery.as_ref().is_some_and(|related_link| {
+                    related_link.planner_task_id == link.planner_task_id
+                })
+            })
+            .cloned()
+            .collect();
+        ui.label("Delivery conversations");
+        for related_task in related {
+            if ui
+                .button(format!(
+                    "{} · {} · Follow up",
+                    role_label(related_task.configuration.role),
+                    related_task.spec.title
+                ))
+                .clicked()
+            {
+                office.selected_task = Some(related_task.id);
+                office.tab = 0;
+                office.reconcile_draft();
             }
-        });
+        }
     }
 }
 
@@ -141,6 +137,14 @@ fn record_candidate(record: &DeliveryRecord) -> String {
     }
 }
 
+fn candidate_label(state: &DeliveryState) -> &'static str {
+    match state {
+        DeliveryState::Building { .. } => "Prior candidate; new revision in progress",
+        DeliveryState::Integrating { .. } => "Latest integrated revision",
+        _ => "Candidate revision",
+    }
+}
+
 fn delivery_detail(
     ui: &mut egui::Ui,
     office: &mut Office,
@@ -152,6 +156,17 @@ fn delivery_detail(
         record.planner_task_id,
         state_label(&record.state)
     ));
+    ui.label(format!("Next action: {}", next_action(&record.state)));
+    ui.add(egui::Label::new(format!("Expected base: {}", record.base_revision)).selectable(true));
+    ui.add(
+        egui::Label::new(format!(
+            "{}: {}",
+            candidate_label(&record.state),
+            record_candidate(record)
+        ))
+        .selectable(true),
+    );
+    evidence_summary(ui, record);
     match &record.state {
         DeliveryState::Planning { plan } => planning(ui, plan.as_ref()),
         DeliveryState::AwaitingPlanApproval { plan } => {
@@ -303,6 +318,75 @@ fn candidate_body(ui: &mut egui::Ui, record: &DeliveryRecord, candidate: &Candid
     }
 }
 
+fn evidence_summary(ui: &mut egui::Ui, record: &DeliveryRecord) {
+    let Some(candidate) = delivery_candidate(&record.state) else {
+        if record.evidence.is_empty() {
+            ui.label("Evidence: absent");
+        } else if matches!(record.state, DeliveryState::Building { .. }) {
+            ui.colored_label(
+                WARNING_COLOR,
+                format!(
+                    "{} prior evidence item(s) are stale while a new candidate is being built.",
+                    record.evidence.len()
+                ),
+            );
+        } else {
+            ui.label("Evidence is recorded, but freshness cannot be checked until a candidate revision exists.");
+        }
+        return;
+    };
+    let mut current = 0;
+    let mut stale = 0;
+    for evidence in &record.evidence {
+        if is_evidence_stale(evidence, candidate) {
+            stale += 1;
+        } else {
+            current += 1;
+        }
+    }
+    ui.label(format!(
+        "Evidence for candidate: {current} current, {stale} stale{}",
+        if record.evidence.is_empty() {
+            " · none recorded"
+        } else {
+            ""
+        }
+    ));
+}
+
+fn delivery_candidate(state: &DeliveryState) -> Option<&CandidateRevision> {
+    match state {
+        DeliveryState::Building { .. } => None,
+        DeliveryState::Integrating {
+            builder_revisions, ..
+        } => builder_revisions.last().map(|(_, revision)| revision),
+        DeliveryState::Reviewing { candidate, .. }
+        | DeliveryState::AwaitingHumanAcceptance { candidate, .. }
+        | DeliveryState::Accepted { candidate, .. } => Some(candidate),
+        _ => None,
+    }
+}
+
+fn next_action(state: &DeliveryState) -> &'static str {
+    match state {
+        DeliveryState::Planning { .. } => "wait for the planner to submit a validated plan",
+        DeliveryState::AwaitingPlanApproval { .. } => "inspect and approve the exact plan",
+        DeliveryState::Building { .. } => "follow builder conversations and inspect their changes",
+        DeliveryState::Integrating { .. } => {
+            "wait for integration, then review and test the candidate"
+        }
+        DeliveryState::Reviewing { .. } => {
+            "review current evidence and wait for acceptance readiness"
+        }
+        DeliveryState::AwaitingHumanAcceptance { .. } => {
+            "inspect the candidate and accept this exact revision"
+        }
+        DeliveryState::Accepted { .. } => "apply the accepted candidate explicitly if desired",
+        DeliveryState::Failed { .. } => "follow up in the planner conversation",
+        DeliveryState::Cancelled => "start a new reviewed task if more work is needed",
+    }
+}
+
 fn evidence_entry(ui: &mut egui::Ui, evidence: &DeliveryEvidence, candidate: &CandidateRevision) {
     egui::Frame::group(ui.style()).show(ui, |ui| {
         ui.horizontal(|ui| {
@@ -312,6 +396,8 @@ fn evidence_entry(ui: &mut egui::Ui, evidence: &DeliveryEvidence, candidate: &Ca
             );
             if is_evidence_stale(evidence, candidate) {
                 ui.colored_label(DANGER_COLOR, "STALE");
+            } else {
+                ui.colored_label(SUCCESS_COLOR, "CURRENT");
             }
         });
         ui.label(format!("Recorded sequence: {}", evidence.recorded_sequence));
@@ -428,6 +514,39 @@ fn apply_section(
     };
     ui.label("Target branch");
     ui.text_edit_singleline(&mut office.delivery_branch);
+    ui.add(
+        egui::Label::new(format!(
+            "Expected current branch head: {}",
+            record.base_revision
+        ))
+        .selectable(true),
+    );
+    ui.add(
+        egui::Label::new(format!(
+            "Accepted candidate: {}",
+            acceptance.revision.as_str()
+        ))
+        .selectable(true),
+    );
+    ui.label("Verification context for the accepted revision:");
+    for evidence in &record.evidence {
+        let freshness = if is_evidence_stale(evidence, &acceptance.revision) {
+            "stale"
+        } else {
+            "current"
+        };
+        let result = match &evidence.submission {
+            DeliveryEvidenceSubmission::Test { outcome, .. } => format!("test {outcome:?}"),
+            DeliveryEvidenceSubmission::Review { decision, .. } => format!("review {decision:?}"),
+        };
+        ui.label(format!(
+            "{} · {result} · {freshness}",
+            role_label(evidence.role)
+        ));
+    }
+    if record.evidence.is_empty() {
+        ui.label("No review or test evidence is recorded.");
+    }
     ui.checkbox(
         &mut office.delivery_apply_confirmed,
         "I inspected and verified this accepted candidate",
@@ -573,17 +692,6 @@ fn state_label(state: &DeliveryState) -> &'static str {
     }
 }
 
-fn state_color(state: &DeliveryState) -> egui::Color32 {
-    match state {
-        DeliveryState::Accepted { .. } => SUCCESS_COLOR,
-        DeliveryState::Failed { .. } => DANGER_COLOR,
-        DeliveryState::Cancelled => WARNING_COLOR,
-        DeliveryState::AwaitingPlanApproval { .. }
-        | DeliveryState::AwaitingHumanAcceptance { .. } => WARNING_COLOR,
-        _ => egui::Color32::from_rgb(0x1f, 0x4f, 0x8a),
-    }
-}
-
 fn task_state_label(state: &TaskState) -> String {
     match state {
         TaskState::Queued => "Queued".into(),
@@ -594,6 +702,15 @@ fn task_state_label(state: &TaskState) -> String {
         TaskState::Failed { reason } => format!("Failed · {reason}"),
         TaskState::Cancelled => "Cancelled".into(),
         TaskState::Interrupted => "Interrupted".into(),
+    }
+}
+
+fn state_color_for_task(state: &TaskState) -> egui::Color32 {
+    match state {
+        TaskState::Completed => SUCCESS_COLOR,
+        TaskState::Failed { .. } | TaskState::Interrupted => DANGER_COLOR,
+        TaskState::Cancelled | TaskState::Cancelling { .. } => WARNING_COLOR,
+        _ => egui::Color32::from_rgb(0x1f, 0x4f, 0x8a),
     }
 }
 
@@ -615,8 +732,7 @@ fn send(network: &Network, office: &mut Office, command: Command) {
 #[cfg(test)]
 mod tests {
     use super::{
-        accepted_candidate_task, correction_label, is_evidence_stale, is_full_commit_sha,
-        state_attempt, state_label,
+        accepted_candidate_task, correction_label, is_evidence_stale, state_attempt, state_label,
     };
     use deskbound_protocol::AgentRole;
     use deskbound_protocol::application::{
@@ -859,15 +975,6 @@ mod tests {
             None,
         );
         assert!(accepted_candidate_task(&builder_only, &unaccepted).is_none());
-    }
-
-    #[test]
-    fn base_revision_must_be_a_full_commit_sha() {
-        assert!(is_full_commit_sha(&"a".repeat(40)));
-        assert!(is_full_commit_sha(&"A".repeat(64)));
-        assert!(!is_full_commit_sha("a".repeat(39).as_str()));
-        assert!(!is_full_commit_sha("g".repeat(40).as_str()));
-        assert!(!is_full_commit_sha(""));
     }
 
     #[test]

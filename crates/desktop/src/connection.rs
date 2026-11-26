@@ -15,6 +15,7 @@ pub(crate) struct Connection {
     next_id: AtomicU64,
     prefix: String,
     stopped: Arc<AtomicBool>,
+    connected: Arc<AtomicBool>,
 }
 
 impl Connection {
@@ -23,11 +24,18 @@ impl Connection {
         let (result_tx, result_rx) = mpsc::sync_channel::<Result<Response, String>>(256);
         let stopped = Arc::new(AtomicBool::new(false));
         let worker_stopped = stopped.clone();
+        let connected = Arc::new(AtomicBool::new(false));
+        let worker_connected = connected.clone();
         let worker = thread::spawn(move || {
             while !worker_stopped.load(Ordering::Relaxed) {
                 let result = connect_socket(&url, &token).and_then(|mut socket| {
-                    serve_socket(&mut socket, &command_rx, &result_tx, &worker_stopped)
+                    worker_connected.store(true, Ordering::Release);
+                    let result =
+                        serve_socket(&mut socket, &command_rx, &result_tx, &worker_stopped);
+                    worker_connected.store(false, Ordering::Release);
+                    result
                 });
+                worker_connected.store(false, Ordering::Release);
                 if let Err(error) = result {
                     if result_tx.send(Err(error)).is_err() {
                         break;
@@ -54,6 +62,7 @@ impl Connection {
         });
         Self {
             stopped,
+            connected,
             commands: Some(command_tx),
             results: result_rx,
             worker: Some(worker),
@@ -88,9 +97,7 @@ impl Connection {
     }
 
     pub(crate) fn is_connected(&self) -> bool {
-        self.worker
-            .as_ref()
-            .is_some_and(|worker| !worker.is_finished())
+        self.connected.load(Ordering::Acquire)
     }
 }
 
@@ -283,7 +290,17 @@ mod tests {
             },
         );
         let connection = Connection::start(url, "test-secret".into());
+        let connection_deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while !connection.is_connected() && std::time::Instant::now() < connection_deadline {
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert!(connection.is_connected());
         ready_rx.recv_timeout(Duration::from_secs(6))?;
+        let disconnect_deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while connection.is_connected() && std::time::Instant::now() < disconnect_deadline {
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert!(!connection.is_connected());
         let started = std::time::Instant::now();
         drop(connection);
         assert!(started.elapsed() < Duration::from_millis(100));
