@@ -132,6 +132,46 @@ pub(crate) fn reserve_field_action(ui: &mut egui::Ui, label: &str) {
     ui.spacing_mut().text_edit_width = (ui.available_width()
         - text_width
         - ui.spacing().button_padding.x * 2.
+        - 32.
         - ui.spacing().item_spacing.x)
         .max(40.);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn field_and_action_fit_their_row_at_supported_scales() {
+        for scale in [1., 1.25, 1.5] {
+            let context = egui::Context::default();
+            apply(&context);
+            context.set_zoom_factor(scale);
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(600., 300.),
+                )),
+                ..Default::default()
+            };
+            let mut project = "a long project path".repeat(10);
+            let _ = context.run(input, |context| {
+                egui::CentralPanel::default().show(context, |ui| {
+                    ui.horizontal(|ui| {
+                        let right_edge = ui.max_rect().right();
+                        reserve_field_action(ui, "Browse…");
+                        let field = text_field(ui, &mut project);
+                        let button = ui.button("Browse…");
+                        assert!(button.rect.right() <= right_edge + 1.);
+                        assert!(
+                            (field.interact_rect.height() - button.rect.height()).abs() <= 1.,
+                            "scale {scale}: field {}, button {}",
+                            field.interact_rect.height(),
+                            button.rect.height()
+                        );
+                    });
+                });
+            });
+        }
+    }
 }
