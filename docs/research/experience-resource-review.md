@@ -1,8 +1,22 @@
 # Wave 3C resource review
 
-## Current release-gate run, 2026-11-27
+## Current reference build attempt, 2026-11-27
 
-The final five-minute resource command completed against the already-built release binaries in the primary checkout (`/Users/moose/Desktop/Productivity/DeskBound`). Raw output: `artifacts/experience-resources-final-chat-5min.json`. The binary SHA-256 values match both the refreshed package report (`artifacts/experience-package.json`) and the native chat-header capture report (`artifacts/experience-chat-header-native/report.json`), whose capture run passed:
+The requested command was run once against the refreshed release binaries in the primary checkout:
+
+```sh
+python3 scripts/check_experience_resources.py --bin-dir target/release --seconds 300 --messages 10000 --interval 0.5 --output artifacts/experience-resources-reference-5min.json
+```
+
+It exited 1. The preserved output is `artifacts/experience-resources-reference-5min.json`; this is a failed diagnostic, not a resource measurement or a release-gate pass. The run aborted during actual tool-output verification: the harness read a 65,536-byte output page, but the service reported `total_bytes: 0`, failing its required 1 MiB total-output check. The recorded stack trace points to `run_verification` in `scripts/check_experience_resources.py`. The release gate is false, and the report records zero post-seed sampled seconds; no paired RSS peak, 300-second sample, or external-process RSS result was produced. Do not infer that the 200,000,000-byte cap passed.
+
+The report records a completed 10,000-message seed (20,015 retained messages immediately after seeding), all 12 simulated execution slots occupied, and five simulated builders queued. Two actual verification processes exited 0, each returned a 65,536-byte page, and the script confirmed the expected created file contents before detecting the invalid `total_bytes` metadata. Since the run failed before successful verification records were returned and before sampling could finish, it does not establish successful output accounting, sustained retention, memory usage, or an actual-provider workload. Cleanup reports the owned desktop, service, sampler, and workload stopped. Keep this failed artifact as evidence; do not weaken the assertion or replace the artifact with a passing-looking report.
+
+The binaries match the refreshed package and the four final native reference captures: desktop SHA-256 `2a3695551671bcd86641b3473a26f7719802c9b83a9a17490ea5a42dd282ebb8`; service SHA-256 `f60c7ebee5321e8756049c2ea2f082a2747d1e47d9155d068a77c9d4671e8458`. Source revision was `ac2615bb6ba887a8ebf5ce8493e8a46d56d77013`. These identities tie the failed diagnostic to the captured package build, but do not turn the failed run into resource evidence.
+
+## Prior successful release-gate run, 2026-11-27 (historical binaries)
+
+An earlier five-minute resource command completed against release binaries in the primary checkout (`/Users/moose/Desktop/Productivity/DeskBound`). Raw output: `artifacts/experience-resources-final-chat-5min.json`. Its desktop and service SHA-256 values match that run's package and native chat-header capture reports, whose capture run passed:
 
 - Desktop: `bcbe281885b13fd531223a5013516bf58e91a316816f2620edcc82d6de4d4f55`
 - Service: `f60c7ebee5321e8756049c2ea2f082a2747d1e47d9155d068a77c9d4671e8458`
@@ -34,9 +48,9 @@ Each of the seven verifications wrote and read `resource-verification.txt` in th
 
 ## Interpretation and limits
 
-The sampled paired RSS peak passed the 200,000,000-byte app-process cap. External tool/workload processes are reported separately and excluded from that cap. GPU allocations are unavailable as a separate measurement; no GPU bytes were subtracted. On macOS unified memory, GPU/driver allocations attributed by the OS may still appear in process RSS. The post-warmup growth value is a sampled peak-minus-warmup-median indicator, not a leak diagnosis. Sampling can miss between-interval spikes, shared pages may be double-counted, process startup before the first paired sample is excluded, and brief or reparented descendants can escape attribution.
+The sampled paired RSS peak for that earlier binary set passed the 200,000,000-byte app-process cap. External tool/workload processes are reported separately and excluded from that cap. GPU allocations are unavailable as a separate measurement; no GPU bytes were subtracted. On macOS unified memory, GPU/driver allocations attributed by the OS may still appear in process RSS. The post-warmup growth value is a sampled peak-minus-warmup-median indicator, not a leak diagnosis. Sampling can miss between-interval spikes, shared pages may be double-counted, process startup before the first paired sample is excluded, and brief or reparented descendants can escape attribution.
 
-RPC timings are RPC latency, not native input or UI latency. This soak uses scripted fixtures, not real provider turns, and proves neither real-provider compatibility nor native input responsiveness or five-user usability. The native capture report proves the same packaged binary hashes were used for the passing capture, but it includes no UI input automation. Packaging remains unsigned and unnotarized as recorded in the package report.
+RPC timings are RPC latency, not native input or UI latency. This soak uses scripted fixtures, not real provider turns, and proves neither real-provider compatibility nor native input responsiveness or five-user usability. The associated native chat-header capture report includes no UI input automation. Its binary hashes differ from the refreshed package and final reference capture documented above, so this successful measurement is historical for the current checkout. Packaging was unsigned and unnotarized as recorded in that run's package report.
 
 The first requested resource attempt remains preserved at `artifacts/experience-resources-pinned-chat-5min.json`; it failed during metadata verification before sampling because a 65,536-byte page reported `total_bytes: 0`. It is a failed diagnostic, not a measurement. The prior successful retry and earlier runs below are historical and are not current-binary results.
 
