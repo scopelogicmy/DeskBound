@@ -58,3 +58,9 @@ The integrated desktop test suite passed with 6 library, 35 binary, 20 lifecycle
 `artifacts/experience-wave2-capacity-final` captured twelve pending requests and five queued builders at the three target sizes and in Work view. The office no longer collapses to a miniature block, and scene labels no longer overlay the transcript. Inspection found that direct approval controls could precede an action below the panel fold. The panel was changed to a compact request list with a full request window; that final request-window change still requires native verification.
 
 Follow-ups now wait for service acceptance before clearing drafts and cannot start while the conversation has an active run. Saved notes remain drafts until a newly recorded matching user message confirms persistence. The transcript's default view hides note-taking and historical run metadata behind explicit disclosures.
+
+## Native density and refinement checkpoint
+
+The first independent visual review scored 82/100, below the target. The second pass addresses its four concrete findings, adds named seated workers, and provides persisted text scaling and reduced-motion controls. Captures exposed two display issues during this pass: context-only zoom was inconsistent with the Bevy renderer, and forced scale factor 1 made the window half-size on the current Retina display. The implementation now uses `EguiContextSettings::scale_factor` and the native window density.
+
+The corrected release idle sample in `artifacts/experience-native-density-memory.json` passed at 138,330,112 bytes combined sampled peak over 14.804 seconds. No GPU residency was subtracted. This is a fresh feasibility check on the corrected display configuration, not the 30-minute mixed workload result. Desktop tests passed after the display fix. Final native captures and independent reassessment are pending at this checkpoint.
