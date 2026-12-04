@@ -402,6 +402,7 @@ pub(crate) mod fixtures {
                 allow_edits: true,
                 allow_shell: false,
                 require_approval: false,
+                model_endpoint_id: None,
             },
             worktree_path: Some(worktree.to_string_lossy().into_owned()),
             revision: revision.map(str::to_owned),

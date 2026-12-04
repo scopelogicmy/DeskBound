@@ -1595,7 +1595,7 @@ fn codex_delivery_roles_are_rejected_until_live_enforcement_is_proven() {
         Err(error) => error,
     };
     assert!(
-        error.contains("Codex delivery roles are unavailable"),
+        error.contains("Native runtime delivery roles are unavailable"),
         "unexpected error: {error}"
     );
 }

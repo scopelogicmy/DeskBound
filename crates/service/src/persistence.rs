@@ -49,6 +49,7 @@ fn seed_default_agents(database: &mut Database) -> Result<(), DatabaseFailure> {
         allow_edits: matches!(role, AgentRole::Builder),
         allow_shell: !matches!(role, AgentRole::Reviewer),
         require_approval: true,
+        model_endpoint_id: None,
     })
     .collect();
     save(
@@ -96,7 +97,7 @@ mod tests {
         let versions = database
             .query_one("SELECT count(*) FROM schema_migrations", &[])?
             .unsigned(0)?;
-        assert_eq!(versions, 2);
+        assert_eq!(versions, 3);
         Ok(())
     }
 

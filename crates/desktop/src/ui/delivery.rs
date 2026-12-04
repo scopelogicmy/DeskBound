@@ -828,6 +828,7 @@ mod tests {
                 allow_edits: true,
                 allow_shell: false,
                 require_approval: false,
+                model_endpoint_id: None,
             },
             worktree_path: Some("/repo/worktree".into()),
             revision: revision.map(|revision| revision.as_str().to_owned()),

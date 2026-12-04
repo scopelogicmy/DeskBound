@@ -20,6 +20,9 @@ pub(super) fn apply(database: &Connection) -> Result<(), Failure> {
     if version < 5 {
         migrate_secrets(database)?;
     }
+    if version < 6 {
+        migrate_model_endpoints(database)?;
+    }
     Ok(())
 }
 
@@ -222,6 +225,39 @@ fn migrate_secrets(database: &Connection) -> Result<(), Failure> {
             updated_at INTEGER NOT NULL
         );
         PRAGMA user_version=5;",
+    )?;
+    transaction.commit()?;
+    Ok(())
+}
+
+fn migrate_model_endpoints(database: &Connection) -> Result<(), Failure> {
+    let transaction = database.unchecked_transaction()?;
+    transaction.execute_batch(
+        "CREATE TABLE IF NOT EXISTS model_endpoints(
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            protocol TEXT NOT NULL,
+            base_url TEXT NOT NULL,
+            enabled INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS models(
+            endpoint_id TEXT NOT NULL,
+            model_id TEXT NOT NULL,
+            display_name TEXT NOT NULL,
+            source TEXT NOT NULL,
+            last_seen INTEGER NOT NULL,
+            PRIMARY KEY(endpoint_id, model_id)
+        );
+        CREATE TABLE IF NOT EXISTS pairing_verifications(
+            agent_id TEXT PRIMARY KEY,
+            runtime TEXT NOT NULL,
+            runtime_version TEXT NOT NULL,
+            endpoint_id TEXT,
+            model TEXT NOT NULL,
+            configuration_revision TEXT NOT NULL,
+            verified_at INTEGER NOT NULL
+        );
+        PRAGMA user_version=6;",
     )?;
     transaction.commit()?;
     Ok(())

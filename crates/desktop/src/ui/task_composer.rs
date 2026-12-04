@@ -219,7 +219,7 @@ fn single_agent(ui: &mut egui::Ui, office: &mut Office) {
         if let Some(agent) = selected {
             if ui
                 .button(if agent.runtime == RuntimeKind::Simulated {
-                    "Configure Codex"
+                    "Configure runtime"
                 } else {
                     "Agent settings"
                 })
@@ -299,6 +299,8 @@ fn runtime_name(runtime: RuntimeKind) -> &'static str {
     match runtime {
         RuntimeKind::Simulated => "Simulation",
         RuntimeKind::Codex => "Codex",
+        RuntimeKind::ClaudeCode => "Claude Code",
+        RuntimeKind::QwenCode => "Qwen Code",
     }
 }
 

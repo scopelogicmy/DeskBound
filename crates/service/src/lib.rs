@@ -2,6 +2,7 @@ mod configuration;
 mod conversations;
 mod delivery;
 mod documents;
+mod endpoints;
 mod execution;
 mod operations;
 mod persistence;
@@ -189,6 +190,31 @@ impl Service {
             .map_err(|error| error.to_string())
     }
 
+    pub(crate) fn launch_endpoint(
+        &self,
+        configuration: &AgentConfiguration,
+    ) -> Result<Option<endpoints::ResolvedEndpoint>, String> {
+        let resolved = endpoints::resolve(
+            &mut self.open_database()?,
+            &self.keyring,
+            configuration.runtime,
+            configuration.model_endpoint_id.as_deref(),
+        )?;
+        if resolved.is_none()
+            && configuration.runtime != RuntimeKind::Simulated
+            && matches!(
+                self.database_backend,
+                persistence::database::Backend::Postgres { .. }
+            )
+        {
+            return Err(
+                "Agents on a shared database must use a model endpoint; the service has no runtime login"
+                    .into(),
+            );
+        }
+        Ok(resolved)
+    }
+
     pub(crate) fn task_credential(&self, task_id: &str) -> Result<String, String> {
         self.database
             .task_credential(task_id.into())
@@ -351,6 +377,34 @@ impl Service {
                 return Err("Secret management requires desktop authorization".into());
             }
             return secrets::execute(&mut self.open_database()?, &self.keyring, &request.command);
+        }
+        if matches!(
+            request.command,
+            Command::SaveModelEndpoint { .. }
+                | Command::RemoveModelEndpoint { .. }
+                | Command::ListModelEndpoints
+                | Command::DiscoverModels { .. }
+                | Command::AddModel { .. }
+                | Command::RemoveModel { .. }
+        ) {
+            if hash(token) != self.admin_hash {
+                return Err("Model endpoint management requires desktop authorization".into());
+            }
+            return endpoints::execute(&mut self.open_database()?, &self.keyring, &request.command);
+        }
+        if let Command::TestConnection { agent_id } = &request.command {
+            if hash(token) != self.admin_hash {
+                return Err("Connection tests require desktop authorization".into());
+            }
+            return providers::start_connection_test(self, token, agent_id);
+        }
+        if matches!(request.command, Command::ListRuntimes) {
+            if hash(token) != self.admin_hash {
+                return Err("Runtime detection requires desktop authorization".into());
+            }
+            return Ok(Response::Runtimes {
+                runtimes: providers::detect_runtimes(),
+            });
         }
         if matches!(
             request.command,

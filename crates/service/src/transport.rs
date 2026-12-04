@@ -240,7 +240,7 @@ pub async fn serve(
             }
             if let Ok(snapshot) = effects.snapshot_async().await {
                 for task in snapshot.tasks.into_iter().filter(|task| {
-                    task.configuration.runtime == RuntimeKind::Codex
+                    task.configuration.runtime != RuntimeKind::Simulated
                         && task.worktree_path.is_some()
                         && matches!(task.state, TaskState::Running { .. })
                 }) {

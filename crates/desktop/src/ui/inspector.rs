@@ -71,7 +71,23 @@ pub(super) fn settings(ui: &mut egui::Ui, office: &mut Office, network: &Network
             "Simulation",
         );
         ui.selectable_value(&mut configuration.runtime, RuntimeKind::Codex, "Codex");
+        ui.selectable_value(
+            &mut configuration.runtime,
+            RuntimeKind::ClaudeCode,
+            "Claude Code",
+        );
+        ui.selectable_value(
+            &mut configuration.runtime,
+            RuntimeKind::QwenCode,
+            "Qwen Code",
+        );
     });
+    ui.label("Model endpoint · empty uses this computer's own runtime login");
+    let mut endpoint = configuration.model_endpoint_id.clone().unwrap_or_default();
+    if super::theme::text_field(ui, &mut endpoint).changed() {
+        let endpoint = endpoint.trim();
+        configuration.model_endpoint_id = (!endpoint.is_empty()).then(|| endpoint.to_owned());
+    }
     ui.label("Model · empty uses provider default");
     super::theme::text_field(ui, &mut configuration.model);
     ui.label("Role instructions");
