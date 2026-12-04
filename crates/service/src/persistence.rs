@@ -4,6 +4,7 @@ use deskbound_protocol::{AgentRole, application::*};
 pub(crate) mod conversations;
 pub(crate) mod database;
 mod migrations;
+mod postgres_backend;
 mod worker;
 pub(crate) use worker::DatabaseWorker;
 

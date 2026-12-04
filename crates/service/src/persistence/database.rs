@@ -1,3 +1,4 @@
+use super::postgres_backend;
 use rusqlite::types::{ToSqlOutput, ValueRef};
 use std::{fmt, path::PathBuf, time::Duration};
 
@@ -6,13 +7,17 @@ const SQLITE_BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 #[derive(Debug, Clone)]
 pub(crate) enum Backend {
     Sqlite { path: PathBuf },
+    Postgres { url: String },
 }
 
-pub(crate) enum Database {
-    Sqlite {
-        connection: rusqlite::Connection,
-        in_transaction: bool,
-    },
+pub(crate) struct Database {
+    connection: Connection,
+    in_transaction: bool,
+}
+
+enum Connection {
+    Sqlite(rusqlite::Connection),
+    Postgres(Box<postgres::Client>),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -24,7 +29,7 @@ pub(crate) enum Value {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Row(Vec<Value>);
+pub(crate) struct Row(pub(super) Vec<Value>);
 
 #[derive(Debug)]
 pub(crate) struct DatabaseFailure(String);
@@ -49,6 +54,12 @@ impl From<rusqlite::Error> for DatabaseFailure {
     }
 }
 
+impl From<postgres::Error> for DatabaseFailure {
+    fn from(error: postgres::Error) -> Self {
+        Self(error.to_string())
+    }
+}
+
 impl From<DatabaseFailure> for String {
     fn from(failure: DatabaseFailure) -> Self {
         failure.0
@@ -57,36 +68,43 @@ impl From<DatabaseFailure> for String {
 
 impl Database {
     pub(crate) fn open(backend: &Backend) -> Result<Self, DatabaseFailure> {
-        match backend {
+        let connection = match backend {
             Backend::Sqlite { path } => {
                 let connection = rusqlite::Connection::open(path)?;
                 connection.busy_timeout(SQLITE_BUSY_TIMEOUT)?;
-                Ok(Self::Sqlite {
-                    connection,
-                    in_transaction: false,
-                })
+                Connection::Sqlite(connection)
             }
-        }
+            Backend::Postgres { url } => {
+                Connection::Postgres(Box::new(postgres_backend::connect(url)?))
+            }
+        };
+        Ok(Self {
+            connection,
+            in_transaction: false,
+        })
     }
 
     pub(crate) fn sqlite_connection(&self) -> Option<&rusqlite::Connection> {
-        match self {
-            Self::Sqlite { connection, .. } => Some(connection),
+        match &self.connection {
+            Connection::Sqlite(connection) => Some(connection),
+            Connection::Postgres(_) => None,
         }
     }
 
     pub(crate) fn execute(&mut self, sql: &str, values: &[Value]) -> Result<u64, DatabaseFailure> {
-        match self {
-            Self::Sqlite { connection, .. } => {
+        match &mut self.connection {
+            Connection::Sqlite(connection) => {
                 let changed = connection.execute(sql, rusqlite::params_from_iter(values))?;
                 Ok(changed as u64)
             }
+            Connection::Postgres(client) => postgres_backend::execute(client, sql, values),
         }
     }
 
     pub(crate) fn execute_batch(&mut self, sql: &str) -> Result<(), DatabaseFailure> {
-        match self {
-            Self::Sqlite { connection, .. } => Ok(connection.execute_batch(sql)?),
+        match &mut self.connection {
+            Connection::Sqlite(connection) => Ok(connection.execute_batch(sql)?),
+            Connection::Postgres(client) => Ok(client.batch_execute(sql)?),
         }
     }
 
@@ -95,8 +113,8 @@ impl Database {
         sql: &str,
         values: &[Value],
     ) -> Result<Vec<Row>, DatabaseFailure> {
-        match self {
-            Self::Sqlite { connection, .. } => {
+        match &mut self.connection {
+            Connection::Sqlite(connection) => {
                 let mut statement = connection.prepare(sql)?;
                 let width = statement.column_count();
                 let rows = statement.query_map(rusqlite::params_from_iter(values), |row| {
@@ -107,6 +125,7 @@ impl Database {
                 })?;
                 Ok(rows.collect::<Result<Vec<_>, _>>()?)
             }
+            Connection::Postgres(client) => postgres_backend::query(client, sql, values),
         }
     }
 
@@ -131,13 +150,18 @@ impl Database {
         &mut self,
         work: impl FnOnce(&mut Database) -> Result<T, E>,
     ) -> Result<T, E> {
-        if self.in_transaction() {
+        if self.in_transaction {
             return Err(DatabaseFailure::new("Nested transactions are not supported").into());
         }
-        self.execute_batch("BEGIN")?;
-        self.set_in_transaction(true);
+        match self.connection {
+            Connection::Sqlite(_) => self.execute_batch("BEGIN")?,
+            Connection::Postgres(_) => {
+                self.execute_batch(postgres_backend::BEGIN_SERIALIZED_WRITE)?
+            }
+        }
+        self.in_transaction = true;
         let outcome = work(self);
-        self.set_in_transaction(false);
+        self.in_transaction = false;
         match outcome {
             Ok(value) => {
                 self.execute_batch("COMMIT")?;
@@ -147,18 +171,6 @@ impl Database {
                 self.execute_batch("ROLLBACK")?;
                 Err(error)
             }
-        }
-    }
-
-    fn in_transaction(&self) -> bool {
-        match self {
-            Self::Sqlite { in_transaction, .. } => *in_transaction,
-        }
-    }
-
-    fn set_in_transaction(&mut self, active: bool) {
-        match self {
-            Self::Sqlite { in_transaction, .. } => *in_transaction = active,
         }
     }
 }
@@ -389,5 +401,193 @@ mod tests {
     #[test]
     fn unsigned_values_beyond_signed_range_are_refused() {
         assert!(Value::try_from(u64::MAX).is_err());
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod postgres_testing {
+    use super::*;
+
+    pub(crate) fn test_database_url() -> Option<String> {
+        let url = std::env::var("DESKBOUND_TEST_DATABASE_URL").ok();
+        if url.is_none() {
+            eprintln!("skipped: DESKBOUND_TEST_DATABASE_URL is not set");
+        }
+        url
+    }
+
+    pub(crate) struct TemporaryDatabase {
+        admin_url: String,
+        name: String,
+        pub(crate) url: String,
+    }
+
+    impl TemporaryDatabase {
+        pub(crate) fn create(admin_url: &str) -> Result<Self, DatabaseFailure> {
+            let name = format!("deskbound_test_{}", uuid::Uuid::new_v4().simple());
+            let mut admin = Database::open(&Backend::Postgres {
+                url: admin_url.into(),
+            })?;
+            admin.execute_batch(&format!("CREATE DATABASE {name}"))?;
+            let (base, _) = admin_url
+                .rsplit_once('/')
+                .ok_or_else(|| DatabaseFailure::new("Test database URL has no database name"))?;
+            Ok(Self {
+                admin_url: admin_url.into(),
+                url: format!("{base}/{name}"),
+                name,
+            })
+        }
+
+        pub(crate) fn backend(&self) -> Backend {
+            Backend::Postgres {
+                url: self.url.clone(),
+            }
+        }
+    }
+
+    impl Drop for TemporaryDatabase {
+        fn drop(&mut self) {
+            if let Ok(mut admin) = Database::open(&Backend::Postgres {
+                url: self.admin_url.clone(),
+            }) {
+                let _ = admin.execute_batch(&format!(
+                    "DROP DATABASE IF EXISTS {} WITH (FORCE)",
+                    self.name
+                ));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod postgres_tests {
+    use super::postgres_testing::{TemporaryDatabase, test_database_url};
+    use super::*;
+
+    fn sample(temporary: &TemporaryDatabase) -> Result<Database, DatabaseFailure> {
+        let mut database = Database::open(&temporary.backend())?;
+        database.execute_batch(
+            "CREATE TABLE sample(id BIGINT PRIMARY KEY, number BIGINT, word TEXT, data BYTEA)",
+        )?;
+        Ok(database)
+    }
+
+    #[test]
+    fn postgres_round_trips_every_value_kind() -> Result<(), DatabaseFailure> {
+        let Some(url) = test_database_url() else {
+            return Ok(());
+        };
+        let temporary = TemporaryDatabase::create(&url)?;
+        let mut database = sample(&temporary)?;
+        database.execute(
+            "INSERT INTO sample(id,number,word,data) VALUES(?1,?2,?3,?4)",
+            &[
+                Value::Integer(1),
+                Value::Integer(i64::MAX),
+                Value::Text("é中🙂".into()),
+                Value::Bytes(vec![0, 255]),
+            ],
+        )?;
+        database.execute(
+            "INSERT INTO sample(id,number,word,data) VALUES(?1,?2,?3,?4)",
+            &[Value::Integer(2), Value::Null, Value::Null, Value::Null],
+        )?;
+        let rows = database.query("SELECT number,word,data FROM sample ORDER BY id", &[])?;
+        assert_eq!(rows[0].integer(0)?, i64::MAX);
+        assert_eq!(rows[0].text(1)?, "é中🙂");
+        assert_eq!(rows[0].bytes(2)?, vec![0, 255]);
+        assert_eq!(rows[1].0, vec![Value::Null, Value::Null, Value::Null]);
+        let row = database.query_one(
+            "SELECT (SELECT count(*) FROM sample), EXISTS(SELECT 1 FROM sample WHERE id=?1), -5",
+            &[Value::Integer(2)],
+        )?;
+        assert_eq!(row.unsigned(0)?, 2);
+        assert_eq!(row.integer(1)?, 1);
+        assert_eq!(row.integer(2)?, -5);
+        Ok(())
+    }
+
+    #[test]
+    fn postgres_placeholders_ignore_string_literals() -> Result<(), DatabaseFailure> {
+        let Some(url) = test_database_url() else {
+            return Ok(());
+        };
+        let temporary = TemporaryDatabase::create(&url)?;
+        let mut database = Database::open(&temporary.backend())?;
+        let row = database.query_one("SELECT '?1', 'it''s ?2', ?1", &["x".into()])?;
+        assert_eq!(row.text(0)?, "?1");
+        assert_eq!(row.text(1)?, "it's ?2");
+        assert_eq!(row.text(2)?, "x");
+        Ok(())
+    }
+
+    #[test]
+    fn postgres_transaction_rolls_back_on_error() -> Result<(), DatabaseFailure> {
+        let Some(url) = test_database_url() else {
+            return Ok(());
+        };
+        let temporary = TemporaryDatabase::create(&url)?;
+        let mut database = sample(&temporary)?;
+        let outcome: Result<(), DatabaseFailure> = database.transaction(|database| {
+            database.execute("INSERT INTO sample(id) VALUES(1)", &[])?;
+            Err(DatabaseFailure::new("work failed"))
+        });
+        assert!(outcome.is_err());
+        database
+            .transaction(|database| database.execute("INSERT INTO sample(id) VALUES(2)", &[]))?;
+        let count = database
+            .query_one("SELECT count(*) FROM sample", &[])?
+            .unsigned(0)?;
+        assert_eq!(count, 1);
+        Ok(())
+    }
+
+    #[test]
+    fn postgres_concurrent_sequence_allocation_has_no_duplicates() -> Result<(), DatabaseFailure> {
+        let Some(url) = test_database_url() else {
+            return Ok(());
+        };
+        let temporary = TemporaryDatabase::create(&url)?;
+        let mut database = Database::open(&temporary.backend())?;
+        database.execute_batch("CREATE TABLE allocation(n BIGINT NOT NULL)")?;
+        let workers: Vec<_> = (0..8)
+            .map(|_| {
+                let backend = temporary.backend();
+                std::thread::spawn(move || -> Result<(), DatabaseFailure> {
+                    let mut database = Database::open(&backend)?;
+                    for _ in 0..25 {
+                        database.transaction(|database| {
+                            let next = database
+                                .query_one("SELECT COALESCE(MAX(n),0)+1 FROM allocation", &[])?
+                                .integer(0)?;
+                            database.execute("INSERT INTO allocation(n) VALUES(?1)", &[next.into()])
+                        })?;
+                    }
+                    Ok(())
+                })
+            })
+            .collect();
+        for worker in workers {
+            worker
+                .join()
+                .map_err(|_| DatabaseFailure::new("allocation worker panicked"))??;
+        }
+        let row = database.query_one("SELECT count(*), count(DISTINCT n) FROM allocation", &[])?;
+        assert_eq!((row.unsigned(0)?, row.unsigned(1)?), (200, 200));
+        Ok(())
+    }
+
+    #[test]
+    fn connection_failure_hides_password() {
+        let outcome = Database::open(&Backend::Postgres {
+            url: "postgres://deskbound:secret-xyz@127.0.0.1:1/deskbound".into(),
+        });
+        let Err(failure) = outcome else {
+            panic!("connection to a closed port succeeded");
+        };
+        let message = failure.to_string();
+        assert!(!message.contains("secret-xyz"), "{message}");
+        assert!(message.contains("127.0.0.1:1"), "{message}");
     }
 }

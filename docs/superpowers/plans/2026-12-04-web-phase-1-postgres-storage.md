@@ -113,11 +113,11 @@ Rules the implementation must follow:
 - **TLS:** honor `sslmode` in the URL. `disable` connects with `NoTls`; `require`, `verify-ca`, `verify-full`, or absent use rustls with `webpki-roots`. A URL whose host is `localhost`, `127.0.0.1`, or `::1` with no `sslmode` uses `NoTls`.
 - **Errors:** `DatabaseFailure` messages never contain the password; build them from host, port, and database name.
 
-- [ ] **Step 1: Write failing tests** (skip without the test URL): `postgres_round_trips_every_value_kind` (same values as Task 1), `postgres_placeholders_ignore_string_literals` (`SELECT '?1', ?1` with `Text("x")` returns `"?1"`, `"x"`), `postgres_transaction_rolls_back_on_error`, `postgres_concurrent_sequence_allocation_has_no_duplicates` (8 threads × 25 transactions each run `SELECT COALESCE(MAX(n),0)+1 FROM t` then insert it; expect 200 distinct values), `connection_failure_hides_password` (URL with password `secret-xyz` to a closed port; the error text lacks `secret-xyz`).
-- [ ] **Step 2: Run** with `DESKBOUND_TEST_DATABASE_URL` set: `cargo test -p deskbound-service postgres_` — expected: FAIL, `Database::Postgres` unimplemented.
-- [ ] **Step 3: Implement** the PostgreSQL arm and the test helpers.
-- [ ] **Step 4: Run** the same command — expected: PASS. Run `cargo tree -p deskbound-service -i aws-lc-rs` — expected: nothing. Run `python3 scripts/check_boundaries.py` — expected: pass.
-- [ ] **Step 5: Commit** — `feat(service): add PostgreSQL backend to persistence::Database`
+- [x] **Step 1: Write failing tests** (skip without the test URL): `postgres_round_trips_every_value_kind` (same values as Task 1), `postgres_placeholders_ignore_string_literals` (`SELECT '?1', ?1` with `Text("x")` returns `"?1"`, `"x"`), `postgres_transaction_rolls_back_on_error`, `postgres_concurrent_sequence_allocation_has_no_duplicates` (8 threads × 25 transactions each run `SELECT COALESCE(MAX(n),0)+1 FROM t` then insert it; expect 200 distinct values), `connection_failure_hides_password` (URL with password `secret-xyz` to a closed port; the error text lacks `secret-xyz`).
+- [x] **Step 2: Run** with `DESKBOUND_TEST_DATABASE_URL` set: `cargo test -p deskbound-service postgres_` — expected: FAIL, `Database::Postgres` unimplemented.
+- [x] **Step 3: Implement** the PostgreSQL arm and the test helpers.
+- [x] **Step 4: Run** the same command — expected: PASS. Run `cargo tree -p deskbound-service -i aws-lc-rs` — expected: nothing. Run `python3 scripts/check_boundaries.py` — expected: pass.
+- [x] **Step 5: Commit** — `feat(service): add PostgreSQL backend to persistence::Database`
 
 ### Task 3: PostgreSQL schema and dialect-specific statements
 
