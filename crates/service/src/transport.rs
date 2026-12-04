@@ -85,27 +85,47 @@ fn tools() -> Value {
     let definitions = [
         (
             "delegate_task",
+            "delegate_task",
             "Create a child task in an isolated workspace",
         ),
-        ("read_task", "Read scoped task and agent status"),
-        ("read_thread", "Read a permitted thread"),
         (
+            "read_task",
+            "snapshot",
+            "Read scoped task and agent status; send command {\"type\":\"snapshot\"}",
+        ),
+        ("read_thread", "read_thread", "Read a permitted thread"),
+        (
+            "read_message_output",
             "read_message_output",
             "Read a bounded page of recorded message output",
         ),
-        ("send_thread_message", "Append a user message"),
         (
+            "send_thread_message",
+            "send_message",
+            "Append a user message",
+        ),
+        (
+            "cancel_task",
             "cancel_task",
             "Request cancellation of owned task or descendants",
         ),
-        ("report_message", "Record observed text or tool activity"),
         (
+            "report_message",
+            "report_message",
+            "Record observed text or tool activity",
+        ),
+        (
+            "finish_task",
             "finish_task",
             "Finalize a simulated task; native runs are finalized by the provider adapter",
         ),
-        ("request_approval", "Ask the human to approve an action"),
+        (
+            "request_approval",
+            "request_approval",
+            "Ask the human to approve an action",
+        ),
     ];
-    json!({"tools":definitions.map(|(name,description)|json!({"name":name,"description":description,"inputSchema":{"type":"object","properties":{"command_id":{"type":"string"},"command":{"type":"object","description":"DeskBound typed command payload; type must match this tool"}},"required":["command_id","command"]}}))})
+    json!({"tools":definitions.map(|(name,command_type,description)|json!({"name":name,"description":description,"inputSchema":{"type":"object","properties":{"command_id":{"type":"string","description":"Unique ID for this call"},"command":{"type":"object","description":format!("DeskBound command payload; its type field must be {command_type}"),"properties":{"type":{"type":"string","const":command_type}},"required":["type"]}},"required":["command_id","command"]}}))})
 }
 
 async fn mcp(
@@ -307,4 +327,28 @@ pub async fn serve(
         .await;
     effect_task.abort();
     result.map_err(Into::into)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tools;
+    use deskbound_protocol::application::Request;
+
+    #[test]
+    fn tool_schemas_name_the_command_type_each_tool_accepts() -> Result<(), String> {
+        let listed = tools();
+        let read_task = listed["tools"]
+            .as_array()
+            .and_then(|tools| tools.iter().find(|tool| tool["name"] == "read_task"))
+            .ok_or("read_task missing")?;
+        let command_type =
+            &read_task["inputSchema"]["properties"]["command"]["properties"]["type"]["const"];
+        assert_eq!(command_type, "snapshot");
+        serde_json::from_value::<Request>(serde_json::json!({
+            "command_id": "probe",
+            "command": {"type": command_type},
+        }))
+        .map_err(|error| error.to_string())?;
+        Ok(())
+    }
 }
