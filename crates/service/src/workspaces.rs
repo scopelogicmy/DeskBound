@@ -230,11 +230,11 @@ fn candidate_identity(task: &TaskRecord) -> Result<CandidateIdentity, String> {
 
 #[cfg(test)]
 pub(crate) mod fixtures {
+    use crate::persistence::database::{Backend, Database};
     use deskbound_protocol::{
         AgentRole,
         application::{AgentConfiguration, RunId, RuntimeKind, TaskRecord, TaskSpec, TaskState},
     };
-    use rusqlite::Connection;
     use std::path::{Path, PathBuf};
     use std::process::Command;
 
@@ -342,8 +342,10 @@ pub(crate) mod fixtures {
         head(directory)
     }
 
-    pub(crate) fn intent_database() -> Result<Connection, String> {
-        let connection = Connection::open_in_memory().map_err(|error| error.to_string())?;
+    pub(crate) fn intent_database() -> Result<Database, String> {
+        let mut connection = Database::open(&Backend::Sqlite {
+            path: ":memory:".into(),
+        })?;
         connection
             .execute_batch(
                 "CREATE TABLE application_intents(

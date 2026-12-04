@@ -63,7 +63,7 @@ The native desktop keeps its current configuration: private application data out
 
 The service currently uses SQLite through `rusqlite` in eleven modules, with a dedicated blocking worker (`persistence/worker.rs`) and hand-written migrations (`persistence/migrations.rs`). Because the native desktop is kept, the service supports both backends.
 
-1. Introduce one storage interface inside the service covering the operations the modules already perform (state snapshot, receipts, principals, messages, events, outbox, application intents, verification runs, delivery effects, MCP call audit), plus the new settings, secrets, users, sessions, and objects tables. Modules call the interface; only the persistence module knows the backend.
+1. Introduce one connection-level storage interface inside the service, `persistence::Database`, with SQLite and PostgreSQL arms. Modules keep their SQL but call only `Database`; they never name a backend, and the few dialect-specific statements branch on the connection's dialect. New tables for settings, secrets, users, sessions, and objects use the same interface. (A domain-level interface was considered and deferred: SQL spans 87 call sites in eight modules, and rewriting them all in one phase adds risk without changing behavior.)
 2. SQLite implementation: the current code moved behind the interface. Used by the native desktop.
 3. PostgreSQL implementation with `tokio-postgres` and a small pool. Keep the single-writer discipline: one write connection owned by the persistence worker, a pool for reads. Used by the web edition.
 4. The backend is chosen at startup: `DATABASE_URL` present selects PostgreSQL; otherwise `--data-dir` selects SQLite.

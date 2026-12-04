@@ -1,3 +1,4 @@
+use crate::persistence::database::Database;
 use crate::workspaces::{
     canonical_project_path, dirty_paths, git_branch, git_common_directory, git_head, git_output,
     is_ancestor, recorded_worktree, target_is_clean,
@@ -5,7 +6,6 @@ use crate::workspaces::{
 use deskbound_protocol::application::{
     CandidateApplication, CandidateRevision, DeliveryState, Snapshot, TaskRecord,
 };
-use rusqlite::{Connection, params};
 use std::path::Path;
 
 const APPLICATION_LOCK_FILE: &str = "deskbound-apply.lock";
@@ -20,7 +20,7 @@ struct ApplySource<'a> {
 }
 
 pub(crate) fn apply(
-    database: &mut Connection,
+    database: &mut Database,
     snapshot: &Snapshot,
     task: &TaskRecord,
     candidate_revision: &CandidateRevision,
@@ -63,7 +63,7 @@ pub(crate) fn apply(
 }
 
 pub(crate) fn apply_delivery(
-    database: &mut Connection,
+    database: &mut Database,
     snapshot: &Snapshot,
     planner_task_id: &str,
     candidate_revision: &CandidateRevision,
@@ -120,7 +120,7 @@ pub(crate) fn apply_delivery(
 }
 
 fn apply_source(
-    database: &mut Connection,
+    database: &mut Database,
     source: &ApplySource<'_>,
 ) -> Result<CandidateApplication, String> {
     let base = CandidateRevision::parse(source.base.clone())?;
@@ -215,7 +215,7 @@ fn apply_source(
     }
 }
 
-pub(crate) fn reconcile(database: &mut Connection) -> Result<(), String> {
+pub(crate) fn reconcile(database: &mut Database) -> Result<(), String> {
     for intent in pending_intents(database)? {
         let repository = Path::new(&intent.repository);
         let Ok(head) = git_head(repository) else {
@@ -237,29 +237,27 @@ struct PendingIntent {
     candidate_revision: String,
 }
 
-fn pending_intents(database: &Connection) -> Result<Vec<PendingIntent>, String> {
-    let mut statement = database
-        .prepare(
+fn pending_intents(database: &mut Database) -> Result<Vec<PendingIntent>, String> {
+    database
+        .query(
             "SELECT id,repository,expected_head,candidate_revision
              FROM application_intents WHERE state='pending' ORDER BY created_sequence",
-        )
-        .map_err(|error| error.to_string())?;
-    let rows = statement
-        .query_map([], |row| {
+            &[],
+        )?
+        .into_iter()
+        .map(|row| {
             Ok(PendingIntent {
-                id: row.get(0)?,
-                repository: row.get(1)?,
-                expected_head: row.get(2)?,
-                candidate_revision: row.get(3)?,
+                id: row.text(0)?,
+                repository: row.text(1)?,
+                expected_head: row.text(2)?,
+                candidate_revision: row.text(3)?,
             })
         })
-        .map_err(|error| error.to_string())?;
-    rows.collect::<Result<Vec<_>, _>>()
-        .map_err(|error| error.to_string())
+        .collect()
 }
 
 fn record_intent(
-    database: &mut Connection,
+    database: &mut Database,
     intent_id: &str,
     task_id: &str,
     project: &Path,
@@ -270,50 +268,44 @@ fn record_intent(
     let repository = project
         .to_str()
         .ok_or("Target repository path is not valid UTF-8")?;
-    let transaction = database.transaction().map_err(|error| error.to_string())?;
-    let sequence: i64 = transaction
-        .query_row(
-            "SELECT COALESCE(MAX(created_sequence),0)+1 FROM application_intents",
-            [],
-            |row| row.get(0),
-        )
-        .map_err(|error| error.to_string())?;
-    transaction
-        .execute(
+    database.transaction(|database| {
+        let sequence = database
+            .query_one(
+                "SELECT COALESCE(MAX(created_sequence),0)+1 FROM application_intents",
+                &[],
+            )?
+            .integer(0)?;
+        database.execute(
             "INSERT INTO application_intents(
                 id,task_id,repository,target_branch,expected_head,candidate_revision,state,applied_revision,created_sequence
              ) VALUES(?1,?2,?3,?4,?5,?6,'pending',NULL,?7)",
-            params![
-                intent_id,
-                task_id,
-                repository,
-                target_branch,
-                expected_head,
-                candidate_revision,
-                sequence
+            &[
+                intent_id.into(),
+                task_id.into(),
+                repository.into(),
+                target_branch.into(),
+                expected_head.into(),
+                candidate_revision.into(),
+                sequence.into(),
             ],
-        )
-        .map_err(|error| error.to_string())?;
-    transaction.commit().map_err(|error| error.to_string())
+        )?;
+        Ok(())
+    })
 }
 
-fn mark_applied(database: &Connection, intent_id: &str, revision: &str) -> Result<(), String> {
-    database
-        .execute(
-            "UPDATE application_intents SET state='applied', applied_revision=?2 WHERE id=?1",
-            params![intent_id, revision],
-        )
-        .map_err(|error| error.to_string())?;
+fn mark_applied(database: &mut Database, intent_id: &str, revision: &str) -> Result<(), String> {
+    database.execute(
+        "UPDATE application_intents SET state='applied', applied_revision=?2 WHERE id=?1",
+        &[intent_id.into(), revision.into()],
+    )?;
     Ok(())
 }
 
-fn mark_interrupted(database: &Connection, intent_id: &str) -> Result<(), String> {
-    database
-        .execute(
-            "UPDATE application_intents SET state='interrupted' WHERE id=?1",
-            params![intent_id],
-        )
-        .map_err(|error| error.to_string())?;
+fn mark_interrupted(database: &mut Database, intent_id: &str) -> Result<(), String> {
+    database.execute(
+        "UPDATE application_intents SET state='interrupted' WHERE id=?1",
+        &[intent_id.into()],
+    )?;
     Ok(())
 }
 
@@ -371,11 +363,11 @@ fn lock_repository(project: &Path) -> Result<RepositoryLock, RepositoryLockFailu
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::persistence::database::{Backend, Database};
     use crate::workspaces::fixtures::{
         Repository, branch, commit, git, head, intent_database, is_clean, task_record,
     };
     use deskbound_protocol::application::Snapshot;
-    use rusqlite::Connection;
 
     fn snapshot_with(task: &TaskRecord) -> Snapshot {
         Snapshot {
@@ -385,16 +377,14 @@ mod tests {
     }
 
     fn intent_state(
-        database: &Connection,
+        database: &mut Database,
         intent_id: &str,
     ) -> Result<(String, Option<String>), String> {
-        database
-            .query_row(
-                "SELECT state,applied_revision FROM application_intents WHERE id=?1",
-                [intent_id],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .map_err(|error| error.to_string())
+        let row = database.query_one(
+            "SELECT state,applied_revision FROM application_intents WHERE id=?1",
+            &[intent_id.into()],
+        )?;
+        Ok((row.text(0)?, row.optional_text(1)?))
     }
 
     #[test]
@@ -428,13 +418,11 @@ mod tests {
         assert_eq!(head(&repository.path)?, candidate);
         assert_eq!(branch(&repository.path)?, "main");
         assert!(is_clean(&repository.path)?);
-        let (state, applied_revision): (String, Option<String>) = database
-            .query_row(
-                "SELECT state,applied_revision FROM application_intents",
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .map_err(|error| error.to_string())?;
+        let row = database.query_one(
+            "SELECT state,applied_revision FROM application_intents",
+            &[],
+        )?;
+        let (state, applied_revision) = (row.text(0)?, row.optional_text(1)?);
         assert_eq!(state, "applied");
         assert_eq!(applied_revision.as_deref(), Some(candidate.as_str()));
         Ok(())
@@ -466,10 +454,8 @@ mod tests {
         assert_eq!(head(&repository.path)?, base);
         assert_eq!(
             database
-                .query_row("SELECT count(*) FROM application_intents", [], |row| {
-                    row.get::<_, i64>(0)
-                })
-                .map_err(|error| error.to_string())?,
+                .query_one("SELECT count(*) FROM application_intents", &[])?
+                .integer(0)?,
             0
         );
         git(&repository.path, &["checkout", "--", "README.md"])?;
@@ -664,7 +650,7 @@ mod tests {
         )?;
         let mut database = intent_database()?;
         insert_intent(
-            &database,
+            &mut database,
             "applied-intent",
             &applied_repository.path,
             "main",
@@ -672,7 +658,7 @@ mod tests {
             &applied_candidate,
         )?;
         insert_intent(
-            &database,
+            &mut database,
             "interrupted-intent",
             &interrupted_repository.path,
             "main",
@@ -680,7 +666,7 @@ mod tests {
             &interrupted_candidate,
         )?;
         insert_intent(
-            &database,
+            &mut database,
             "missing-intent",
             Path::new("/nonexistent/deskbound-repository"),
             "main",
@@ -689,15 +675,15 @@ mod tests {
         )?;
         reconcile(&mut database)?;
         assert_eq!(
-            intent_state(&database, "applied-intent")?,
+            intent_state(&mut database, "applied-intent")?,
             ("applied".into(), Some(applied_candidate))
         );
         assert_eq!(
-            intent_state(&database, "interrupted-intent")?,
+            intent_state(&mut database, "interrupted-intent")?,
             ("interrupted".into(), None)
         );
         assert_eq!(
-            intent_state(&database, "missing-intent")?,
+            intent_state(&mut database, "missing-intent")?,
             ("pending".into(), None)
         );
         Ok(())
@@ -705,34 +691,37 @@ mod tests {
 
     #[test]
     fn reconcile_reports_unreadable_database_state() -> Result<(), String> {
-        let mut database = Connection::open_in_memory().map_err(|error| error.to_string())?;
+        let mut database = Database::open(&Backend::Sqlite {
+            path: ":memory:".into(),
+        })?;
         assert!(reconcile(&mut database).is_err());
         Ok(())
     }
 
     fn insert_intent(
-        database: &Connection,
+        database: &mut Database,
         id: &str,
         repository: &Path,
         branch: &str,
         expected_head: &str,
         candidate_revision: &str,
     ) -> Result<(), String> {
-        database
-            .execute(
-                "INSERT INTO application_intents(
-                    id,task_id,repository,target_branch,expected_head,candidate_revision,state,applied_revision,created_sequence
-                 ) VALUES(?1,'task-fixture',?2,?3,?4,?5,'pending',NULL,?6)",
-                params![
-                    id,
-                    repository.to_str().ok_or("repository path is not UTF-8")?,
-                    branch,
-                    expected_head,
-                    candidate_revision,
-                    id.len() as i64
-                ],
-            )
-            .map_err(|error| error.to_string())?;
+        database.execute(
+            "INSERT INTO application_intents(
+                id,task_id,repository,target_branch,expected_head,candidate_revision,state,applied_revision,created_sequence
+             ) VALUES(?1,'task-fixture',?2,?3,?4,?5,'pending',NULL,?6)",
+            &[
+                id.into(),
+                repository
+                    .to_str()
+                    .ok_or("repository path is not UTF-8")?
+                    .into(),
+                branch.into(),
+                expected_head.into(),
+                candidate_revision.into(),
+                (id.len() as i64).into(),
+            ],
+        )?;
         Ok(())
     }
 }

@@ -1,6 +1,6 @@
+use crate::persistence::database::{Database, Value};
 use crate::{hash, new_id};
 use deskbound_protocol::{AgentRole, application::*};
-use rusqlite::{Connection, params};
 
 fn task_visible(snapshot: &Snapshot, scope: &str, id: &str) -> bool {
     let mut current = Some(id);
@@ -77,7 +77,7 @@ pub(crate) fn authorize(
 }
 
 pub(crate) fn query(
-    database: &Connection,
+    database: &mut Database,
     snapshot: &Snapshot,
     scope: Option<&str>,
     command_id: &str,
@@ -86,7 +86,7 @@ pub(crate) fn query(
     match command {
         Command::SessionCredential{task_id}=>{
             if scope.is_some(){return Err("Session credentials require desktop authorization".into());}
-            let response:String=database.query_row("SELECT response FROM receipts WHERE json_extract(response,'$.task.id')=?1 LIMIT 1",[task_id],|row|row.get(0)).map_err(|error|error.to_string())?;
+            let response=database.query_one("SELECT response FROM receipts WHERE json_extract(response,'$.task.id')=?1 LIMIT 1",&[task_id.into()])?.text(0)?;
             let Response::TaskCreated{token,..}=serde_json::from_str(&response).map_err(|error|error.to_string())? else {return Err("No task credential".into());};
             Ok(Some(Response::Credential{token}))
         }
@@ -97,11 +97,10 @@ pub(crate) fn query(
         }
         Command::ReadThread{thread_id,before,limit,search}=>{
             let limit=(*limit).clamp(1,100);
-            let mut statement=database.prepare("SELECT id,thread_id,task_id,sequence,kind,substr(CAST(text AS BLOB),1,8192),run_id,length(CAST(text AS BLOB)) FROM messages WHERE thread_id=?1 AND sequence<?2 AND instr(text,?3)>0 ORDER BY sequence DESC LIMIT ?4").map_err(|error|error.to_string())?;
-            let rows=statement.query_map(params![thread_id,before.unwrap_or(i64::MAX as u64),search,limit+1],|row|Ok((row.get::<_,String>(0)?,row.get::<_,String>(1)?,row.get::<_,String>(2)?,row.get::<_,u64>(3)?,row.get::<_,String>(4)?,row.get::<_,Vec<u8>>(5)?,row.get::<_,String>(6)?,row.get::<_,u64>(7)?))).map_err(|error|error.to_string())?;
+            let rows=database.query("SELECT id,thread_id,task_id,sequence,kind,substr(CAST(text AS BLOB),1,8192),run_id,length(CAST(text AS BLOB)) FROM messages WHERE thread_id=?1 AND sequence<?2 AND instr(text,?3)>0 ORDER BY sequence DESC LIMIT ?4",&[thread_id.into(),Value::try_from(before.unwrap_or(i64::MAX as u64))?,search.into(),Value::try_from(limit as u64+1)?])?;
             let mut messages=Vec::new();
             for row in rows {
-                let (id,thread_id,task_id,sequence,kind,mut preview,run_id,total_bytes)=row.map_err(|error|error.to_string())?;
+                let (id,thread_id,task_id,sequence,kind,mut preview,run_id,total_bytes)=(row.text(0)?,row.text(1)?,row.text(2)?,row.unsigned(3)?,row.text(4)?,row.bytes(5)?,row.text(6)?,row.unsigned(7)?);
                 let valid_bytes=std::str::from_utf8(&preview).map_or_else(|error|error.valid_up_to(), |_|preview.len());
                 preview.truncate(valid_bytes);
                 let preview=String::from_utf8(preview).map_err(|error|error.to_string())?;
@@ -113,11 +112,12 @@ pub(crate) fn query(
         }
         Command::ReadMessageOutput{message_id,offset,limit}=>{
             if *limit==0 || *limit>64*1024 { return Err("Output page limit must be between 1 and 64 KiB".into()); }
-            let (task_id,run_id,total_bytes):(String,String,u64)=database.query_row("SELECT task_id,run_id,length(CAST(text AS BLOB)) FROM messages WHERE id=?1",[message_id],|row|Ok((row.get(0)?,row.get(1)?,row.get(2)?))).map_err(|_|"Unknown message output")?;
+            let row=database.query_optional("SELECT task_id,run_id,length(CAST(text AS BLOB)) FROM messages WHERE id=?1",&[message_id.into()])?.ok_or("Unknown message output")?;
+            let (task_id,run_id,total_bytes)=(row.text(0)?,row.text(1)?,row.unsigned(2)?);
             if scope.is_some_and(|scope| !task_visible(snapshot,scope,&task_id)) { return Err("Output outside task scope".into()); }
             if *offset>total_bytes { return Err("Invalid output cursor".into()); }
             if message_id.len()>160 { return Err("Invalid message ID".into()); }
-            let raw:Vec<u8>=database.query_row("SELECT substr(CAST(text AS BLOB),?2+1,?3) FROM messages WHERE id=?1",params![message_id,offset,limit],|row|row.get(0)).map_err(|error|error.to_string())?;
+            let raw=database.query_one("SELECT substr(CAST(text AS BLOB),?2+1,?3) FROM messages WHERE id=?1",&[message_id.into(),Value::try_from(*offset)?,Value::try_from(*limit as u64)?])?.bytes(0)?;
             if raw.first().is_some_and(|byte| byte & 0xc0 == 0x80) { return Err("Invalid output cursor".into()); }
             let page_end=match std::str::from_utf8(&raw) {
                 Ok(_) => raw.len(),
@@ -147,7 +147,7 @@ pub(crate) fn query(
 }
 
 pub(crate) fn mutate(
-    database: &Connection,
+    database: &mut Database,
     snapshot: &mut Snapshot,
     command: Command,
 ) -> Result<Response, String> {
@@ -221,12 +221,10 @@ pub(crate) fn mutate(
                 created_sequence: snapshot.sequence,
             };
             let token = new_id() + &new_id();
-            database
-                .execute(
-                    "INSERT INTO principals(hash,task_id) VALUES(?1,?2)",
-                    params![hash(&token), task.id],
-                )
-                .map_err(|error| error.to_string())?;
+            database.execute(
+                "INSERT INTO principals(hash,task_id) VALUES(?1,?2)",
+                &[hash(&token).into(), task.id.as_str().into()],
+            )?;
             snapshot.tasks.push(task.clone());
             crate::conversations::record_conversation(snapshot, &task);
             crate::conversations::record_message(
