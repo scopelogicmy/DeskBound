@@ -13,6 +13,7 @@ mod support;
 use support::TemporaryDatabase;
 
 const TOKEN: &str = "postgres-lifecycle-admin-token";
+const TEST_ENCRYPTION_KEY: &str = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
 const WAIT_LIMIT: Duration = Duration::from_secs(20);
 
 type TestResult = Result<(), Box<dyn std::error::Error + Send + Sync>>;
@@ -43,7 +44,8 @@ fn service_command(data_dir: &Path, database_url: &str) -> ProcessCommand {
         .arg("--port")
         .arg("0")
         .env("DESKBOUND_TOKEN", TOKEN)
-        .env("DATABASE_URL", database_url);
+        .env("DATABASE_URL", database_url)
+        .env("DESKBOUND_ENCRYPTION_KEY", TEST_ENCRYPTION_KEY);
     command
 }
 

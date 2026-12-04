@@ -6,6 +6,7 @@ mod execution;
 mod operations;
 mod persistence;
 pub(crate) mod providers;
+mod secrets;
 mod transport;
 mod verification;
 mod workspaces;
@@ -21,7 +22,31 @@ use tokio::sync::broadcast;
 pub type Failure = Box<dyn std::error::Error + Send + Sync>;
 pub use transport::serve;
 
-pub const SERVICE_SECRET_VARIABLES: [&str; 2] = ["DATABASE_URL", "DESKBOUND_TOKEN"];
+pub const SERVICE_SECRET_VARIABLES: [&str; 4] = [
+    "DATABASE_URL",
+    "DESKBOUND_TOKEN",
+    "DESKBOUND_ENCRYPTION_KEY",
+    "DESKBOUND_PREVIOUS_ENCRYPTION_KEY",
+];
+
+pub enum EncryptionKeys {
+    DataDirectoryFile,
+    Provided {
+        current: String,
+        previous: Option<String>,
+    },
+}
+
+impl EncryptionKeys {
+    pub fn check(&self) -> Result<(), String> {
+        match self {
+            Self::DataDirectoryFile => Ok(()),
+            Self::Provided { current, previous } => {
+                secrets::Keyring::from_encoded(current, previous.as_deref()).map(|_| ())
+            }
+        }
+    }
+}
 
 pub(crate) trait WithoutServiceSecrets {
     fn without_service_secrets(&mut self) -> &mut Self;
@@ -57,6 +82,7 @@ pub struct Service {
     pub(crate) database_backend: persistence::database::Backend,
     _instance_lock: std::fs::File,
     _database_lock: Option<persistence::InstanceLock>,
+    keyring: secrets::Keyring,
     pub(crate) shutting_down: std::sync::atomic::AtomicBool,
     admin_hash: String,
     admin_token: String,
@@ -87,13 +113,19 @@ pub(crate) fn new_id() -> String {
 
 impl Service {
     pub fn open(data_dir: &Path, admin_token: String) -> Result<Arc<Self>, Failure> {
-        Self::open_with(data_dir, admin_token, None)
+        Self::open_with(
+            data_dir,
+            admin_token,
+            None,
+            EncryptionKeys::DataDirectoryFile,
+        )
     }
 
     pub fn open_with(
         data_dir: &Path,
         admin_token: String,
         database_url: Option<String>,
+        encryption_keys: EncryptionKeys,
     ) -> Result<Arc<Self>, Failure> {
         if admin_token.len() < 24 {
             return Err("Admin token must be at least 24 characters".into());
@@ -130,11 +162,13 @@ impl Service {
                 }
             },
         };
+        let keyring = secrets::Keyring::load(&encryption_keys, data_dir)?;
         let database = persistence::DatabaseWorker::open(database_backend.clone())?;
         let (changes, _) = broadcast::channel(128);
         let service = Arc::new(Self {
             _instance_lock: instance_lock,
             _database_lock: database_lock,
+            keyring,
             shutting_down: std::sync::atomic::AtomicBool::new(false),
             database,
             database_backend,
@@ -144,6 +178,7 @@ impl Service {
             endpoint: Mutex::new(None),
             changes,
         });
+        secrets::verify_keys(&mut service.open_database()?, &service.keyring)?;
         service.recover()?;
         Ok(service)
     }
@@ -304,6 +339,18 @@ impl Service {
         ) {
             let scope = self.task_scope(token)?;
             return verification::execute(self, &request.command, scope.as_deref());
+        }
+        if matches!(
+            request.command,
+            Command::SetSecret { .. }
+                | Command::ClearSecret { .. }
+                | Command::ListSecrets
+                | Command::RotateSecrets
+        ) {
+            if hash(token) != self.admin_hash {
+                return Err("Secret management requires desktop authorization".into());
+            }
+            return secrets::execute(&mut self.open_database()?, &self.keyring, &request.command);
         }
         if matches!(
             request.command,

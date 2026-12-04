@@ -13,6 +13,7 @@ use std::{
 mod support;
 
 const TOKEN: &str = "verification-integration-admin-token";
+const TEST_ENCRYPTION_KEY: &str = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
 const WAIT_LIMIT: Duration = Duration::from_secs(20);
 
 struct TemporaryDirectory {
@@ -120,6 +121,7 @@ impl ServiceProcess {
             .arg("0")
             .env("DESKBOUND_TOKEN", TOKEN)
             .env("DATABASE_URL", database_url.unwrap_or_default())
+            .env("DESKBOUND_ENCRYPTION_KEY", TEST_ENCRYPTION_KEY)
             .stdout(Stdio::piped())
             .stderr(Stdio::from(stderr))
             .spawn()
@@ -593,7 +595,7 @@ fn verification_command_does_not_see_service_secrets() -> Result<(), String> {
             "sh",
             vec![
                 "-c",
-                "test -z \"${DATABASE_URL+set}\" && test -z \"${DESKBOUND_TOKEN+set}\"",
+                "test -z \"${DATABASE_URL+set}\" && test -z \"${DESKBOUND_TOKEN+set}\" && test -z \"${DESKBOUND_ENCRYPTION_KEY+set}\"",
             ],
         )
         .await?;

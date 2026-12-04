@@ -224,9 +224,7 @@ pub fn process_is_running(pid: u32) -> bool {
     if pid == 0 {
         return false;
     }
-    Command::new("kill")
-        .env_remove(deskbound_service::SERVICE_SECRET_VARIABLES[0])
-        .env_remove(deskbound_service::SERVICE_SECRET_VARIABLES[1])
+    command_without_service_secrets("kill")
         .args(["-0", &pid.to_string()])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -234,10 +232,16 @@ pub fn process_is_running(pid: u32) -> bool {
         .is_ok_and(|status| status.success())
 }
 
+fn command_without_service_secrets(program: &str) -> Command {
+    let mut command = Command::new(program);
+    for name in deskbound_service::SERVICE_SECRET_VARIABLES {
+        command.env_remove(name);
+    }
+    command
+}
+
 pub fn process_command(pid: u32) -> Option<String> {
-    let output = Command::new("ps")
-        .env_remove(deskbound_service::SERVICE_SECRET_VARIABLES[0])
-        .env_remove(deskbound_service::SERVICE_SECRET_VARIABLES[1])
+    let output = command_without_service_secrets("ps")
         .args(["-p", &pid.to_string(), "-o", "command="])
         .output()
         .ok()?;

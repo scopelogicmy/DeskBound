@@ -77,10 +77,19 @@ The desktop always keeps its own SQLite database. A headless service uses Postgr
 ```sh
 docker run -d --name deskbound-postgres -e POSTGRES_PASSWORD=deskbound -p 55432:5432 postgres:17
 DATABASE_URL=postgres://postgres:deskbound@127.0.0.1:55432/postgres \
+  DESKBOUND_ENCRYPTION_KEY="$(openssl rand -base64 32)" \
   DESKBOUND_TOKEN=... ./target/release/deskbound-service --data-dir NEW_DIRECTORY
 ```
 
 The service creates its schema on first start and holds a PostgreSQL advisory lock, so a second service on the same database exits with code 3. An unreachable database exits with code 2. Local hosts connect without TLS unless the URL sets `sslmode`; other hosts require TLS verified against public web roots. The data directory still holds the service lock, launch record, and verification output. Child processes never inherit `DATABASE_URL` or `DESKBOUND_TOKEN`.
+
+### Secrets and the encryption key
+
+Secret values (provider keys, storage credentials, MCP tokens) are stored encrypted with AES-256-GCM. They are write-only: `SetSecret` stores a value, and `ListSecrets` reports only whether it is configured, its last four characters for values of 12 or more, and when it changed. Secret commands require the admin credential.
+
+The key is `DESKBOUND_ENCRYPTION_KEY` (32 random bytes, base64), which PostgreSQL mode requires. Without it, SQLite mode creates `encryption.key` with `0600` permissions in the data directory. A service started with a key that does not match the stored secrets refuses to start. **Losing the key makes stored secrets unrecoverable; keep a copy somewhere safe.**
+
+To rotate: set the new key as `DESKBOUND_ENCRYPTION_KEY` and the old one as `DESKBOUND_PREVIOUS_ENCRYPTION_KEY`, start the service, send `RotateSecrets`, then remove the previous key. Rotation changes nothing unless every secret re-encrypts.
 
 To run the PostgreSQL tests, point `DESKBOUND_TEST_DATABASE_URL` at a server where the user can create databases; each test creates and drops its own database. Without it, those tests print `skipped` and pass.
 

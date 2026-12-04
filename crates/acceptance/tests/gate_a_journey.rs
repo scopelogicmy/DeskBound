@@ -22,6 +22,8 @@ mod support;
 
 type Failure = String;
 
+const TEST_ENCRYPTION_KEY: &str = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
+
 const WAIT_LIMIT: Duration = Duration::from_secs(30);
 const POLL_INTERVAL: Duration = Duration::from_millis(50);
 const RPC_TIMEOUT: Duration = Duration::from_secs(15);
@@ -211,8 +213,12 @@ impl ServiceProcess {
             .arg("0")
             .env("DESKBOUND_TOKEN", token);
         match database_url {
-            Some(url) => command.env("DATABASE_URL", url),
-            None => command.env_remove("DATABASE_URL"),
+            Some(url) => command
+                .env("DATABASE_URL", url)
+                .env("DESKBOUND_ENCRYPTION_KEY", TEST_ENCRYPTION_KEY),
+            None => command
+                .env_remove("DATABASE_URL")
+                .env_remove("DESKBOUND_ENCRYPTION_KEY"),
         };
         let mut child = command
             .stdout(Stdio::piped())

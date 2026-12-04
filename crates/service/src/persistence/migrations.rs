@@ -17,6 +17,9 @@ pub(super) fn apply(database: &Connection) -> Result<(), Failure> {
     if version < 4 {
         migrate_delivery_effects(database)?;
     }
+    if version < 5 {
+        migrate_secrets(database)?;
+    }
     Ok(())
 }
 
@@ -202,6 +205,23 @@ fn migrate_delivery_effects(database: &Connection) -> Result<(), Failure> {
         CREATE INDEX IF NOT EXISTS delivery_effect_state
             ON delivery_effects(state,created_sequence);
         PRAGMA user_version=4;",
+    )?;
+    transaction.commit()?;
+    Ok(())
+}
+
+fn migrate_secrets(database: &Connection) -> Result<(), Failure> {
+    let transaction = database.unchecked_transaction()?;
+    transaction.execute_batch(
+        "CREATE TABLE IF NOT EXISTS secrets(
+            name TEXT PRIMARY KEY,
+            key_id TEXT NOT NULL,
+            nonce BLOB NOT NULL,
+            ciphertext BLOB NOT NULL,
+            hint TEXT,
+            updated_at INTEGER NOT NULL
+        );
+        PRAGMA user_version=5;",
     )?;
     transaction.commit()?;
     Ok(())
