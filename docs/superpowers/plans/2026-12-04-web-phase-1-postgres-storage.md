@@ -143,11 +143,11 @@ Dialect-specific statements, all found during Task 1 (Task 3 reintroduces `pub(c
 
 Earlier wording, kept for the paging detail: on PostgreSQL, `substr(CAST(text AS BLOB), a, b)` becomes `substring(convert_to(text, 'UTF8') from a for b)` and `length(CAST(text AS BLOB))` becomes `octet_length(text)`. Results stay bytes; decoding stays where it is today.
 
-- [ ] **Step 1: Write failing tests**: `postgres_schema_is_idempotent` (`apply` twice, one row in `schema_migrations`), `fresh_postgres_seeds_default_agents` (snapshot has agents `planner`, `builder`, `reviewer`, `tester`), and `message_output_paging_matches_across_backends` (for each backend: store message text `"ab" + "é" + "中" + "🙂" + "z".repeat(10)`, page it with page sizes 1, 3, and 4 bytes, and assert the concatenated pages equal the UTF-8 bytes and `total_bytes` equals the byte length on both).
-- [ ] **Step 2: Run** `cargo test -p deskbound-service postgres_ message_output_paging` — expected: FAIL.
-- [ ] **Step 3: Implement** `postgres_schema.rs` and the dialect branches.
-- [ ] **Step 4: Run** `cargo test -p deskbound-service` with and without `DESKBOUND_TEST_DATABASE_URL` — expected: PASS both ways.
-- [ ] **Step 5: Commit** — `feat(service): create the PostgreSQL schema and port byte paging`
+- [x] **Step 1: Write failing tests**: `postgres_schema_is_idempotent` (`apply` twice, one row in `schema_migrations`), `fresh_postgres_seeds_default_agents` (snapshot has agents `planner`, `builder`, `reviewer`, `tester`), and `message_output_paging_matches_across_backends` (for each backend: store message text `"ab" + "é" + "中" + "🙂" + "z".repeat(10)`, page it with page sizes 1, 3, and 4 bytes, and assert the concatenated pages equal the UTF-8 bytes and `total_bytes` equals the byte length on both).
+- [x] **Step 2: Run** `cargo test -p deskbound-service postgres_ message_output_paging` — expected: FAIL.
+- [x] **Step 3: Implement** `postgres_schema.rs` and the dialect branches.
+- [x] **Step 4: Run** `cargo test -p deskbound-service` with and without `DESKBOUND_TEST_DATABASE_URL` — expected: PASS both ways.
+- [x] **Step 5: Commit** — `feat(service): create the PostgreSQL schema and port byte paging`
 
 ### Task 4: Backend selection and the database instance lock
 

@@ -1,5 +1,5 @@
 use crate::Service;
-use crate::persistence::database::{Backend, Database, DatabaseFailure, Row, Value};
+use crate::persistence::database::{Backend, Database, DatabaseFailure, Dialect, Row, Value};
 use deskbound_protocol::AgentRole;
 use deskbound_protocol::application::{
     CandidateRevision, Command, MAXIMUM_VERIFICATION_ARGUMENT_BYTES,
@@ -110,7 +110,12 @@ pub(crate) fn reconcile(data_dir: &Path) -> Result<(), String> {
     let mut database = database(data_dir)?;
     let table_exists = database
         .query_one(
-            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='verification_runs')",
+            match database.dialect() {
+                Dialect::Sqlite => {
+                    "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='verification_runs')"
+                }
+                Dialect::Postgres => "SELECT to_regclass('verification_runs') IS NOT NULL",
+            },
             &[],
         )?
         .integer(0)?

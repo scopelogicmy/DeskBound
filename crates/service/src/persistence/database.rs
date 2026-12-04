@@ -10,6 +10,12 @@ pub(crate) enum Backend {
     Postgres { url: String },
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Dialect {
+    Sqlite,
+    Postgres,
+}
+
 pub(crate) struct Database {
     connection: Connection,
     in_transaction: bool,
@@ -82,6 +88,13 @@ impl Database {
             connection,
             in_transaction: false,
         })
+    }
+
+    pub(crate) fn dialect(&self) -> Dialect {
+        match self.connection {
+            Connection::Sqlite(_) => Dialect::Sqlite,
+            Connection::Postgres(_) => Dialect::Postgres,
+        }
     }
 
     pub(crate) fn sqlite_connection(&self) -> Option<&rusqlite::Connection> {

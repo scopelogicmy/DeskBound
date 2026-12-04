@@ -1,4 +1,4 @@
-use super::database::{Backend, Database, Value};
+use super::database::{Backend, Database, Dialect, Value};
 use super::{initialize, snapshot};
 use crate::{Failure, execution, hash, operations};
 use deskbound_protocol::application::*;
@@ -464,7 +464,14 @@ fn record_mcp_call(
 fn task_credential(database: &mut Database, task_id: &str) -> Result<String, String> {
     let response = database
         .query_one(
-            "SELECT response FROM receipts WHERE json_extract(response,'$.task.id')=?1 LIMIT 1",
+            match database.dialect() {
+                Dialect::Sqlite => {
+                    "SELECT response FROM receipts WHERE json_extract(response,'$.task.id')=?1 LIMIT 1"
+                }
+                Dialect::Postgres => {
+                    "SELECT response FROM receipts WHERE (response::jsonb #>> '{task,id}')=?1 LIMIT 1"
+                }
+            },
             &[task_id.into()],
         )?
         .text(0)?;

@@ -1,4 +1,4 @@
-use super::database::{Database, Value};
+use super::database::{Database, Dialect, Value};
 use deskbound_protocol::application::{MessageKind, MessageOutputReference, RunId, ThreadMessage};
 
 const MESSAGE_PREVIEW_BYTES: usize = 8192;
@@ -13,8 +13,16 @@ pub(crate) fn recent_history(
     thread_id: &str,
     maximum_messages: usize,
 ) -> Result<RecentHistory, String> {
+    let sql = match database.dialect() {
+        Dialect::Sqlite => {
+            "SELECT id,thread_id,task_id,sequence,kind,substr(CAST(text AS BLOB),1,?2),run_id,length(CAST(text AS BLOB)) FROM messages WHERE thread_id=?1 ORDER BY sequence DESC, rowid DESC LIMIT ?3"
+        }
+        Dialect::Postgres => {
+            "SELECT id,thread_id,task_id,sequence,kind,substring(convert_to(text,'UTF8') from 1 for ?2::bigint::integer),run_id,octet_length(text) FROM messages WHERE thread_id=?1 ORDER BY sequence DESC, rowid DESC LIMIT ?3"
+        }
+    };
     let rows = database.query(
-        "SELECT id,thread_id,task_id,sequence,kind,substr(CAST(text AS BLOB),1,?2),run_id,length(CAST(text AS BLOB)) FROM messages WHERE thread_id=?1 ORDER BY sequence DESC, rowid DESC LIMIT ?3",
+        sql,
         &[
             thread_id.into(),
             Value::try_from(MESSAGE_PREVIEW_BYTES as u64)?,
