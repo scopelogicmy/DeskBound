@@ -21,6 +21,30 @@ use tokio::sync::broadcast;
 pub type Failure = Box<dyn std::error::Error + Send + Sync>;
 pub use transport::serve;
 
+pub const SERVICE_SECRET_VARIABLES: [&str; 2] = ["DATABASE_URL", "DESKBOUND_TOKEN"];
+
+pub(crate) trait WithoutServiceSecrets {
+    fn without_service_secrets(&mut self) -> &mut Self;
+}
+
+impl WithoutServiceSecrets for std::process::Command {
+    fn without_service_secrets(&mut self) -> &mut Self {
+        for name in SERVICE_SECRET_VARIABLES {
+            self.env_remove(name);
+        }
+        self
+    }
+}
+
+impl WithoutServiceSecrets for tokio::process::Command {
+    fn without_service_secrets(&mut self) -> &mut Self {
+        for name in SERVICE_SECRET_VARIABLES {
+            self.env_remove(name);
+        }
+        self
+    }
+}
+
 pub fn database_lock_available(database_url: &str) -> Result<bool, String> {
     match persistence::acquire_instance_lock(database_url)? {
         persistence::InstanceLockOutcome::Acquired(_) => Ok(true),

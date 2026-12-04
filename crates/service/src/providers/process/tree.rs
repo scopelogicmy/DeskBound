@@ -1,3 +1,4 @@
+use crate::WithoutServiceSecrets;
 use std::{collections::HashSet, time::Duration};
 use tokio::{
     process::Command,
@@ -15,6 +16,7 @@ async fn processes() -> Result<Vec<ObservedProcess>, String> {
     let output = timeout(
         Duration::from_secs(2),
         Command::new("/bin/ps")
+            .without_service_secrets()
             .args(["-axo", "pid=,ppid=,lstart=,stat=,comm="])
             .env("LC_ALL", "C")
             .kill_on_drop(true)
@@ -98,6 +100,7 @@ pub(super) async fn stop_observed(observed: Vec<ObservedProcess>) -> Result<(), 
             timeout(
                 Duration::from_secs(1),
                 Command::new("/bin/kill")
+                    .without_service_secrets()
                     .args(["-KILL", &process.pid.to_string()])
                     .kill_on_drop(true)
                     .output(),

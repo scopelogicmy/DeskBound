@@ -225,6 +225,8 @@ pub fn process_is_running(pid: u32) -> bool {
         return false;
     }
     Command::new("kill")
+        .env_remove(deskbound_service::SERVICE_SECRET_VARIABLES[0])
+        .env_remove(deskbound_service::SERVICE_SECRET_VARIABLES[1])
         .args(["-0", &pid.to_string()])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -234,6 +236,8 @@ pub fn process_is_running(pid: u32) -> bool {
 
 pub fn process_command(pid: u32) -> Option<String> {
     let output = Command::new("ps")
+        .env_remove(deskbound_service::SERVICE_SECRET_VARIABLES[0])
+        .env_remove(deskbound_service::SERVICE_SECRET_VARIABLES[1])
         .args(["-p", &pid.to_string(), "-o", "command="])
         .output()
         .ok()?;

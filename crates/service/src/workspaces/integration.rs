@@ -1,3 +1,4 @@
+use crate::WithoutServiceSecrets;
 use crate::workspaces::{git_stdout_text, is_ancestor};
 use deskbound_protocol::application::{CandidateRevision, MAXIMUM_DELIVERY_BUILDERS};
 use std::{
@@ -118,6 +119,7 @@ fn integration_worktree_path(
 
 fn create_detached_worktree(project: &Path, worktree: &Path, base: &str) -> Result<(), String> {
     let output = Command::new("git")
+        .without_service_secrets()
         .args(["worktree", "add", "--detach"])
         .arg(worktree)
         .arg(base)
@@ -141,6 +143,7 @@ fn apply_builder_commit(
     revision: &str,
 ) -> Result<(), String> {
     let output = Command::new("git")
+        .without_service_secrets()
         .args([
             "-c",
             "user.name=DeskBound",
@@ -174,6 +177,7 @@ fn apply_builder_commit(
 
 fn abort_cherry_pick(worktree: &Path) -> Result<(), String> {
     let output = Command::new("git")
+        .without_service_secrets()
         .args(["cherry-pick", "--abort"])
         .current_dir(worktree)
         .output()

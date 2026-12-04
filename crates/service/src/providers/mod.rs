@@ -1,3 +1,4 @@
+use crate::WithoutServiceSecrets;
 mod process;
 
 use crate::{Service, new_id};
@@ -90,6 +91,7 @@ pub(crate) async fn launch(
         "read-only"
     };
     let mut command = ProcessCommand::new("codex");
+    command.without_service_secrets();
     #[cfg(unix)]
     command.process_group(0);
     let mut child = command

@@ -1,4 +1,5 @@
 use crate::Service;
+use crate::WithoutServiceSecrets;
 use crate::persistence::database::{Backend, Database, DatabaseFailure, Dialect, Row, Value};
 use deskbound_protocol::AgentRole;
 use deskbound_protocol::application::{
@@ -355,6 +356,7 @@ fn runner_command(
     stderr: File,
 ) -> ProcessCommand {
     let mut command = ProcessCommand::new(program);
+    command.without_service_secrets();
     command
         .args(arguments)
         .current_dir(worktree)
@@ -440,6 +442,7 @@ fn signal_owned(owned: &OwnedProcess) -> Result<(), String> {
     #[cfg(unix)]
     {
         let status = ProcessCommand::new("/bin/kill")
+            .without_service_secrets()
             .args(["-KILL", &format!("-{pid}")])
             .status()
             .map_err(|error| error.to_string())?;
@@ -475,6 +478,7 @@ fn wait_owned_exit(owned: &OwnedProcess) -> Result<(), String> {
 
 fn process_identity(pid: u32) -> Option<String> {
     let output = ProcessCommand::new("/bin/ps")
+        .without_service_secrets()
         .args(["-p", &pid.to_string(), "-o", "pgid=,lstart="])
         .env("LC_ALL", "C")
         .output()

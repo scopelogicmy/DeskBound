@@ -1,3 +1,4 @@
+use crate::WithoutServiceSecrets;
 use crate::persistence::database::Database;
 use crate::{Service, hash, new_id};
 use deskbound_protocol::AgentRole;
@@ -1436,6 +1437,7 @@ fn configuration_revision(configuration: &AgentConfiguration) -> Result<String, 
 
 fn verify_base_commit(project: &Path, base: &str) -> Result<(), String> {
     let output = ProcessCommand::new("git")
+        .without_service_secrets()
         .args(["rev-parse", "--verify", &format!("{base}^{{commit}}")])
         .current_dir(project)
         .output()

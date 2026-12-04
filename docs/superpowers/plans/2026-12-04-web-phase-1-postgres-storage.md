@@ -181,11 +181,11 @@ pub fn probe_database_lock(database_url: &str) -> Result<(), StartupError>;   //
 
 **Interfaces — produces:** `pub(crate) const SERVICE_SECRET_VARIABLES: [&str; 2] = ["DATABASE_URL", "DESKBOUND_TOKEN"];` in `lib.rs`. Every spawn site calls `.env_remove(name)` for each entry. A missed site is the failure mode this task exists to prevent, so Step 4 checks for it mechanically.
 
-- [ ] **Step 1: Write failing test** `verification_command_does_not_see_service_secrets`: start the service process with `DATABASE_URL` and `DESKBOUND_TOKEN` set, run a trusted verification command `sh -c 'test -z "$DATABASE_URL" && test -z "$DESKBOUND_TOKEN"'`, and assert it exits 0.
-- [ ] **Step 2: Run** `cargo test -p deskbound-service --test verification verification_command_does_not_see_service_secrets` — expected: FAIL (exit 1).
-- [ ] **Step 3: Implement** the constant and the `env_remove` calls.
-- [ ] **Step 4: Run** the test — expected: PASS. Then compare counts: `grep -rn "Command::new" crates/service/src | wc -l` against `grep -rn "SERVICE_SECRET_VARIABLES" crates/service/src | wc -l`; every spawn site outside `#[cfg(test)]` code must appear in the second list.
-- [ ] **Step 5: Commit** — `fix(service): keep database URL and admin token out of child processes`
+- [x] **Step 1: Write failing test** `verification_command_does_not_see_service_secrets`: start the service process with `DATABASE_URL` and `DESKBOUND_TOKEN` set, run a trusted verification command `sh -c 'test -z "$DATABASE_URL" && test -z "$DESKBOUND_TOKEN"'`, and assert it exits 0.
+- [x] **Step 2: Run** `cargo test -p deskbound-service --test verification verification_command_does_not_see_service_secrets` — expected: FAIL (exit 1).
+- [x] **Step 3: Implement** the constant and the `env_remove` calls.
+- [x] **Step 4: Run** the test — expected: PASS. Then compare counts: `grep -rn "Command::new" crates/service/src | wc -l` against `grep -rn "SERVICE_SECRET_VARIABLES" crates/service/src | wc -l`; every spawn site outside `#[cfg(test)]` code must appear in the second list.
+- [x] **Step 5: Commit** — `fix(service): keep database URL and admin token out of child processes`
 
 ### Task 6: Acceptance journeys on both backends
 
