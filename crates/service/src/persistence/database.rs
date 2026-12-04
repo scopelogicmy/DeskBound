@@ -62,7 +62,7 @@ impl From<rusqlite::Error> for DatabaseFailure {
 
 impl From<postgres::Error> for DatabaseFailure {
     fn from(error: postgres::Error) -> Self {
-        Self(error.to_string())
+        Self(postgres_backend::describe_error(&error))
     }
 }
 
@@ -602,5 +602,24 @@ mod postgres_tests {
         let message = failure.to_string();
         assert!(!message.contains("secret-xyz"), "{message}");
         assert!(message.contains("127.0.0.1:1"), "{message}");
+    }
+
+    #[test]
+    fn server_rejection_names_the_server_reason() {
+        let Some(admin_url) = test_database_url() else {
+            return;
+        };
+        let base = admin_url
+            .rsplit_once('/')
+            .map_or(admin_url.as_str(), |(base, _)| base);
+        let outcome = Database::open(&Backend::Postgres {
+            url: format!("{base}/deskbound_database_that_does_not_exist"),
+        });
+        let Err(failure) = outcome else {
+            panic!("connection to a missing database succeeded");
+        };
+        let message = failure.to_string();
+        assert!(message.contains("3D000"), "{message}");
+        assert!(!message.contains("deskbound@"), "{message}");
     }
 }

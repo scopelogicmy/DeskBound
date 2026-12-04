@@ -26,9 +26,17 @@ pub(super) fn connect(url: &str) -> Result<Client, DatabaseFailure> {
         };
     connected.map_err(|error| {
         DatabaseFailure::new(format!(
-            "PostgreSQL connection to {location} failed: {error}"
+            "PostgreSQL connection to {location} failed: {}",
+            describe_error(&error)
         ))
     })
+}
+
+pub(super) fn describe_error(error: &postgres::Error) -> String {
+    match error.as_db_error() {
+        Some(server) => format!("{error}: {}: {}", server.code().code(), server.message()),
+        None => error.to_string(),
+    }
 }
 
 fn describe(config: &Config) -> String {
