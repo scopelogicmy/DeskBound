@@ -81,8 +81,15 @@ pub(super) fn settings(ui: &mut egui::Ui, office: &mut Office, network: &Network
             RuntimeKind::QwenCode,
             "Qwen Code",
         );
+        ui.selectable_value(
+            &mut configuration.runtime,
+            RuntimeKind::DirectApi,
+            "Direct API",
+        );
     });
-    ui.label("Model endpoint · empty uses this computer's own runtime login");
+    ui.label(
+        "Model endpoint · Direct API requires one; empty uses this computer's own runtime login",
+    );
     let mut endpoint = configuration.model_endpoint_id.clone().unwrap_or_default();
     if super::theme::text_field(ui, &mut endpoint).changed() {
         let endpoint = endpoint.trim();

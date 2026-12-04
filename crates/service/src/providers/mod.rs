@@ -2,6 +2,7 @@ mod claude_code;
 mod codex;
 mod connection_test;
 mod detection;
+mod direct_api;
 mod process;
 mod qwen_code;
 mod runtime_home;
@@ -115,6 +116,7 @@ pub(crate) async fn launch(
         RuntimeKind::Codex => codex::run(&context, &reporter).await,
         RuntimeKind::ClaudeCode => claude_code::run(&context, &reporter).await,
         RuntimeKind::QwenCode => qwen_code::run(&context, &reporter).await,
+        RuntimeKind::DirectApi => direct_api::run(&context, &reporter).await,
         RuntimeKind::Simulated => Err("A simulated profile does not launch a runtime".into()),
     };
     drop(context);
@@ -170,6 +172,7 @@ pub(crate) fn runtime_name(runtime: RuntimeKind) -> &'static str {
         RuntimeKind::Codex => "Codex",
         RuntimeKind::ClaudeCode => "Claude Code",
         RuntimeKind::QwenCode => "Qwen Code",
+        RuntimeKind::DirectApi => "Direct API",
     }
 }
 

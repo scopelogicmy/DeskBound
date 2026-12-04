@@ -301,6 +301,7 @@ fn runtime_name(runtime: RuntimeKind) -> &'static str {
         RuntimeKind::Codex => "Codex",
         RuntimeKind::ClaudeCode => "Claude Code",
         RuntimeKind::QwenCode => "Qwen Code",
+        RuntimeKind::DirectApi => "Direct API",
     }
 }
 

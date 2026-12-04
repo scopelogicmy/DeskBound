@@ -40,7 +40,7 @@ For a manually managed headless connected simulation, start `deskbound-service` 
 
 The workspace pins Rust 1.87.0, Bevy 0.16.1, and bevy_egui 0.34.1. These pins establish the current experiment, not a promise to track an older framework release indefinitely.
 
-Use the team panel to select tasks and read individual histories. The Changes tab inspects the recorded base-to-candidate Git diff, runs a trusted service-owned verification command in the candidate worktree, pages its output, and applies the exact candidate by fast-forward only after explicit confirmation; dirty, stale, or conflicting targets leave the repository untouched. The Continue tab lists every run in the conversation, shows the bounded continuation summary, and creates a new run on an explicit base with a fresh credential. Configure saved profiles for simulated, Codex, Claude Code, or Qwen Code execution. The Codex adapter uses a private, task-scoped DeskBound MCP connection and injects the bounded continuation context for continued runs; native subagents are disabled so delegation goes through DeskBound's scheduler. Unsupported provider restrictions are rejected rather than silently ignored. The live connection smoke has verified an actual read_task callback; the full native journey remains pending.
+Use the team panel to select tasks and read individual histories. The Changes tab inspects the recorded base-to-candidate Git diff, runs a trusted service-owned verification command in the candidate worktree, pages its output, and applies the exact candidate by fast-forward only after explicit confirmation; dirty, stale, or conflicting targets leave the repository untouched. The Continue tab lists every run in the conversation, shows the bounded continuation summary, and creates a new run on an explicit base with a fresh credential. Configure saved profiles for simulated, Codex, Claude Code, Qwen Code, or Direct API execution. The Codex adapter uses a private, task-scoped DeskBound MCP connection and injects the bounded continuation context for continued runs; native subagents are disabled so delegation goes through DeskBound's scheduler. Unsupported provider restrictions are rejected rather than silently ignored. The live connection smoke has verified an actual read_task callback; the full native journey remains pending.
 
 ## Run a coding workload simulation
 
@@ -99,17 +99,20 @@ DESKBOUND_TEST_DATABASE_URL=postgres://postgres:deskbound@127.0.0.1:55432/postgr
 
 ### Runtimes and model endpoints
 
-A profile pairs a runtime (the CLI agent) with an optional model endpoint (where the model runs). Each runtime drives one endpoint protocol:
+A profile pairs a runtime with an optional model endpoint (where the model runs). The runtime is either an installed agent CLI or Direct API, where DeskBound runs the agent loop itself and calls the model API with no CLI installed. Each runtime drives these endpoint protocols:
 
 | Runtime | Executable | Endpoint protocol |
 | --- | --- | --- |
 | Codex | `codex` | OpenAI Responses |
 | Claude Code | `claude` | Anthropic Messages |
 | Qwen Code | `qwen` | OpenAI Chat Completions |
+| Direct API | built in | OpenAI Chat Completions, Anthropic Messages |
 
 `SaveModelEndpoint` stores an endpoint, and its API key is the secret `model_endpoint.<id>.api_key`. `DiscoverModels` reads the endpoint's `/models` list, and `AddModel` adds a model by hand. `ListRuntimes` reports which executables are on `PATH` and their versions. Configuring a profile with an endpoint its runtime cannot drive is refused.
 
 Each run gets a private home under `<data-dir>/runtime/<task>` (`0700`), which holds the runtime's settings, MCP configuration and key file. It is removed when the run ends. Subagents are disabled in every runtime so delegation goes through DeskBound. With an endpoint, the runtime never reads the operator's own login. Without one, the desktop edition falls back to the runtime's existing login. A service on PostgreSQL has no such login, so it refuses to launch a profile without an endpoint.
+
+Direct API needs an endpoint and a model name. Its tools are `read_file` and `list_files`; with edits allowed, `write_file` and `replace_in_file`; with shell allowed, `run_shell` (120-second limit). It also gets the DeskBound MCP tools. File tools refuse paths outside the worktree, including through symlinks. Its shell is not sandboxed beyond the worktree as the working directory, and the model key never enters its environment. It stops after 40 model steps and receives whole responses, not streamed tokens.
 
 `TestConnection` runs a disposable task that must call `read_task` and write `deskbound-connection-check.txt`. A pairing is recorded as verified, and shown by `ListModelEndpoints`, only when both happened. Qwen Code reads its key from an environment variable, so its shell commands can see the key. The Qwen Code adapter follows Qwen Code's documentation and has not been run against a live install.
 

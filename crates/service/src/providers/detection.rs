@@ -7,6 +7,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+const BUILT_IN_VERSION: &str = concat!("deskbound-service ", env!("CARGO_PKG_VERSION"));
 const VERSION_TIMEOUT: Duration = Duration::from_secs(5);
 const MAXIMUM_VERSION_CHARACTERS: usize = 200;
 
@@ -16,11 +17,12 @@ pub(crate) fn detect_runtimes() -> Vec<RuntimeStatus> {
         RuntimeKind::Codex,
         RuntimeKind::ClaudeCode,
         RuntimeKind::QwenCode,
+        RuntimeKind::DirectApi,
     ]
     .into_iter()
     .map(|kind| {
         let executable = executable_name(kind).and_then(find_on_path);
-        let version = executable.as_ref().and_then(|path| version(path));
+        let version = runtime_version(kind);
         RuntimeStatus {
             kind,
             executable: executable.map(|path| path.to_string_lossy().into_owned()),
@@ -32,6 +34,9 @@ pub(crate) fn detect_runtimes() -> Vec<RuntimeStatus> {
 }
 
 pub(crate) fn runtime_version(kind: RuntimeKind) -> Option<String> {
+    if kind == RuntimeKind::DirectApi {
+        return Some(BUILT_IN_VERSION.into());
+    }
     executable_name(kind)
         .and_then(find_on_path)
         .and_then(|path| version(&path))
@@ -43,6 +48,7 @@ fn executable_name(kind: RuntimeKind) -> Option<&'static str> {
         RuntimeKind::Codex => Some(codex::EXECUTABLE),
         RuntimeKind::ClaudeCode => Some(claude_code::EXECUTABLE),
         RuntimeKind::QwenCode => Some(qwen_code::EXECUTABLE),
+        RuntimeKind::DirectApi => None,
     }
 }
 

@@ -422,6 +422,7 @@ pub enum RuntimeKind {
     Codex,
     ClaudeCode,
     QwenCode,
+    DirectApi,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

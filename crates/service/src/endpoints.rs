@@ -54,6 +54,10 @@ pub(crate) fn supported_protocols(runtime: RuntimeKind) -> &'static [EndpointPro
         RuntimeKind::Codex => &[EndpointProtocol::OpenaiResponses],
         RuntimeKind::ClaudeCode => &[EndpointProtocol::AnthropicMessages],
         RuntimeKind::QwenCode => &[EndpointProtocol::OpenaiChat],
+        RuntimeKind::DirectApi => &[
+            EndpointProtocol::OpenaiChat,
+            EndpointProtocol::AnthropicMessages,
+        ],
     }
 }
 

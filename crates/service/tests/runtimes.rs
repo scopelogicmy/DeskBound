@@ -229,12 +229,21 @@ impl Fixture {
     }
 
     fn save_endpoint(&self, id: &str, protocol: EndpointProtocol) -> Result<(), String> {
+        self.save_endpoint_at(id, protocol, "http://127.0.0.1:9/v1")
+    }
+
+    fn save_endpoint_at(
+        &self,
+        id: &str,
+        protocol: EndpointProtocol,
+        base_url: &str,
+    ) -> Result<(), String> {
         self.rpc(Command::SaveModelEndpoint {
             endpoint: ModelEndpoint {
                 id: id.into(),
                 name: "Probe endpoint".into(),
                 protocol,
-                base_url: "http://127.0.0.1:9/v1".into(),
+                base_url: base_url.into(),
                 enabled: true,
             },
         })?;
@@ -481,5 +490,204 @@ fn connection_test_verifies_only_real_evidence() -> TestResult {
     let read_task = fixture.recorded("claude.read_task")?;
     assert!(read_task.contains("\"result\"") && !read_task.contains("\"isError\":true"));
     assert_eq!(verified_agents(&fixture)?, vec!["builder".to_owned()]);
+    Ok(())
+}
+
+struct RecordedModelRequest {
+    authorization: Option<String>,
+    api_key: Option<String>,
+    body: serde_json::Value,
+}
+
+type ModelRequests = std::sync::Arc<std::sync::Mutex<Vec<RecordedModelRequest>>>;
+
+struct ScriptedModelServer {
+    base_url: String,
+    requests: ModelRequests,
+    _runtime: tokio::runtime::Runtime,
+}
+
+impl ScriptedModelServer {
+    fn start() -> Result<Self, String> {
+        let runtime = tokio::runtime::Runtime::new().map_err(|error| error.to_string())?;
+        let requests = ModelRequests::default();
+        let listener = runtime
+            .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))
+            .map_err(|error| error.to_string())?;
+        let address = listener.local_addr().map_err(|error| error.to_string())?;
+        let router = axum::Router::new()
+            .route(
+                "/v1/chat/completions",
+                axum::routing::post(openai_chat_step),
+            )
+            .route("/v1/messages", axum::routing::post(anthropic_step))
+            .with_state(requests.clone());
+        runtime.spawn(async move { axum::serve(listener, router).await });
+        Ok(Self {
+            base_url: format!("http://{address}/v1"),
+            requests,
+            _runtime: runtime,
+        })
+    }
+
+    fn requests(&self) -> Result<Vec<RecordedModelRequest>, String> {
+        let mut requests = self.requests.lock().map_err(|error| error.to_string())?;
+        Ok(std::mem::take(&mut *requests))
+    }
+}
+
+fn scripted_calls(step: usize) -> Vec<(&'static str, serde_json::Value)> {
+    match step {
+        0 => vec![(
+            "deskbound_read_task",
+            serde_json::json!({"command_id": uuid::Uuid::new_v4().to_string(), "command": {"type": "snapshot"}}),
+        )],
+        1 => vec![
+            (
+                "write_file",
+                serde_json::json!({"path": "deskbound-connection-check.txt", "content": "ok"}),
+            ),
+            (
+                "write_file",
+                serde_json::json!({"path": "../escape.txt", "content": "outside"}),
+            ),
+        ],
+        _ => Vec::new(),
+    }
+}
+
+fn record(requests: &ModelRequests, headers: &axum::http::HeaderMap, body: &serde_json::Value) {
+    let header = |name: &str| {
+        headers
+            .get(name)
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_owned)
+    };
+    if let Ok(mut requests) = requests.lock() {
+        requests.push(RecordedModelRequest {
+            authorization: header("authorization"),
+            api_key: header("x-api-key"),
+            body: body.clone(),
+        });
+    }
+}
+
+async fn openai_chat_step(
+    axum::extract::State(requests): axum::extract::State<ModelRequests>,
+    headers: axum::http::HeaderMap,
+    axum::Json(body): axum::Json<serde_json::Value>,
+) -> axum::Json<serde_json::Value> {
+    record(&requests, &headers, &body);
+    let messages = body["messages"].as_array().cloned().unwrap_or_default();
+    let step = messages
+        .iter()
+        .filter(|message| message["role"] == "assistant")
+        .count();
+    let calls = scripted_calls(step);
+    let message = if calls.is_empty() {
+        serde_json::json!({"role": "assistant", "content": "Connection check complete"})
+    } else {
+        serde_json::json!({"role": "assistant", "content": null, "tool_calls": calls.iter().enumerate().map(|(index, (name, arguments))| {
+            serde_json::json!({"id": format!("call-{step}-{index}"), "type": "function", "function": {"name": name, "arguments": arguments.to_string()}})
+        }).collect::<Vec<_>>()})
+    };
+    axum::Json(serde_json::json!({"choices": [{"index": 0, "message": message}]}))
+}
+
+async fn anthropic_step(
+    axum::extract::State(requests): axum::extract::State<ModelRequests>,
+    headers: axum::http::HeaderMap,
+    axum::Json(body): axum::Json<serde_json::Value>,
+) -> axum::Json<serde_json::Value> {
+    record(&requests, &headers, &body);
+    let messages = body["messages"].as_array().cloned().unwrap_or_default();
+    let step = messages
+        .iter()
+        .filter(|message| message["role"] == "assistant")
+        .count();
+    let calls = scripted_calls(step);
+    let mut content = vec![serde_json::json!({"type": "text", "text": format!("Step {step}")})];
+    content.extend(calls.iter().enumerate().map(|(index, (name, input))| {
+        serde_json::json!({"type": "tool_use", "id": format!("toolu-{step}-{index}"), "name": name, "input": input})
+    }));
+    let stop_reason = if calls.is_empty() {
+        "end_turn"
+    } else {
+        "tool_use"
+    };
+    axum::Json(
+        serde_json::json!({"role": "assistant", "content": content, "stop_reason": stop_reason}),
+    )
+}
+
+fn direct_api_connection_check(
+    protocol: EndpointProtocol,
+) -> Result<(Fixture, Vec<RecordedModelRequest>), Box<dyn std::error::Error + Send + Sync>> {
+    let model = ScriptedModelServer::start()?;
+    let fixture = Fixture::start(None)?;
+    fixture.save_endpoint_at("direct", protocol, &model.base_url)?;
+    fixture.configure(RuntimeKind::DirectApi, false, Some("direct"))?;
+    let task = run_connection_test(&fixture)?;
+    assert_eq!(task.state, TaskState::Completed);
+    assert_eq!(verified_agents(&fixture)?, vec!["builder".to_owned()]);
+    assert!(
+        !fixture
+            .root
+            .path
+            .join("data")
+            .join("worktrees")
+            .join("escape.txt")
+            .exists()
+    );
+    let requests = model.requests()?;
+    assert_eq!(requests.len(), 3);
+    let escape_result = requests[2].body.to_string();
+    assert!(
+        escape_result.contains("stay inside the workspace"),
+        "{escape_result}"
+    );
+    Ok((fixture, requests))
+}
+
+fn tool_names(body: &serde_json::Value) -> Vec<String> {
+    body["tools"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|tool| {
+            tool["name"]
+                .as_str()
+                .or_else(|| tool["function"]["name"].as_str())
+                .map(str::to_owned)
+        })
+        .collect()
+}
+
+#[test]
+fn direct_api_passes_the_connection_test_over_openai_chat() -> TestResult {
+    let (_fixture, requests) = direct_api_connection_check(EndpointProtocol::OpenaiChat)?;
+    assert_eq!(
+        requests[0].authorization.as_deref(),
+        Some(format!("Bearer {API_KEY}").as_str())
+    );
+    assert_eq!(requests[0].body["model"], "probe-model");
+    let tools = tool_names(&requests[0].body);
+    assert!(tools.contains(&"write_file".to_owned()));
+    assert!(tools.contains(&"deskbound_read_task".to_owned()));
+    assert!(!tools.contains(&"run_shell".to_owned()));
+    assert!(!tools.contains(&"deskbound_finish_task".to_owned()));
+    Ok(())
+}
+
+#[test]
+fn direct_api_passes_the_connection_test_over_anthropic_messages() -> TestResult {
+    let (_fixture, requests) = direct_api_connection_check(EndpointProtocol::AnthropicMessages)?;
+    assert_eq!(requests[0].api_key.as_deref(), Some(API_KEY));
+    assert!(requests[0].authorization.is_none());
+    assert!(
+        requests[0].body["system"]
+            .as_str()
+            .is_some_and(|system| system.contains("DeskBound task ID"))
+    );
     Ok(())
 }
