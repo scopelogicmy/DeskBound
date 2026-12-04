@@ -1,16 +1,180 @@
 # DeskBound implementation plan
 
-> **For agentic workers:** Implement this plan using Luna subagents for independent workstreams. Follow the parallel execution strategy below. The primary agent owns contracts, integration, and acceptance checks. Implementation started 2026-11-25. Current evidence and blockers are recorded below.
+Consolidated 2026-12-04. This is the single implementation plan for the Chief of Staff direction.
 
-**Goal:** Build an efficient native Rust desktop application with a Bevy office where people represent real coding agents, their work is visible, and the user can assign, inspect, approve, and stop tasks.
+This plan replaces the earlier human-led agent-office workflow and the separate Chief workflow draft. Existing implementation evidence is historical and does not establish acceptance of this design.
 
-**Architecture:** An independent Rust service uses provider adapters to control existing coding runtimes, durable command/event orchestration to manage work, and its own MCP server to expose scoped tools back to agents. A separate Bevy desktop consumes authenticated RPC subscriptions and snapshots using versioned protocol types. The service owns processes, Git, files, permissions, and recovery; the desktop projects its state. Follow T3 Code's architectural separation without depending on T3, copying its wire protocol, or adopting its implementation language.
+## Implementation checkpoint, 2026-12-04
 
-**Tech stack:** Rust Cargo workspace; Bevy for the desktop window, 2D office, sprites, input, and animation; egui through bevy_egui for application panels, transcripts, settings, and text editing; Tokio for backend asynchronous I/O; SQLite through rusqlite for persistence on a dedicated blocking database worker; Serde for protocol serialization. Use authenticated loopback WebSocket transport through a pinned compatible Rust implementation. No webview or JavaScript application runtime is required by DeskBound itself; externally installed agent runtimes may have their own runtime requirements.
+Implemented in the working tree: Chief-only intake and conversation, durable objective/job board, scoped role dispatch, versioned criteria, standardized immutable handoffs, independent Breaker review, bounded rework, SQLite/FTS5 evidence retrieval with file-backed artifacts, typed read-only MCP composition, compact Chief continuations, provider usage diagnostics, inherited global/project settings, and the signed macOS updater pipeline.
 
----
+Final verification reached 188 passing Rust tests, a separate passing authenticated service-restart check, passing Clippy and crate boundaries, and a release build. The connected 60-second memory run measured a paired desktop/service peak of 146,194,432 bytes against the 200,000,000-byte cap; external process memory and unattributed GPU residency are reported separately in `docs/research/chief-final-verification-2026-12-04.md`. The final repaired release passed the repeated memory run and packaged native GUI smoke. This is not a whole-plan acceptance claim.
 
-## Current execution status, 2026-11-25
+Native captures exposed overlapping legacy office labels, oversized board columns, and clipped intake controls. Startup/restore now use the Chief workspace, the conversation precedes a bounded board, and settings navigation wraps. Desktop tests and native recapture verify this repair before live-provider checks resume.
+
+Native Chief composed and separate evidence retrieval passed against installed Codex. The live Chief → Scout → Chief journey also passed with three isolated provider sessions, an inspected handoff, and Chief acceptance. Remaining release gates include the broader acceptance/soak matrix, and an actual signed/notarized update installation and rollback using a configured production trust key, team ID, and release feed. Updater code exists, but no production release is configured or published. Semantic/vector retrieval is deferred until FTS measurements justify it; tool composition currently supports bounded typed reads rather than arbitrary scripts or mutating chains.
+
+## Product objective
+
+DeskBound gives the user one conversation with one Chief of Staff (Chief). The Chief receives direction, coordinates work, keeps durable state, handles approvals and rework, and returns a synthesized result. The user never starts a conversation with an individual worker.
+
+The job board and worker cards are inspectable. They expose status, role/identity, task summaries, recorded activity where available, artifacts, findings, and evidence. Workers have no competing user inbox or user-facing chat surface. The user requests changes and decisions through the Chief. Scoped approve/reject controls may be presented on the board if they identify the precise action and do not open a worker conversation.
+
+The Chief remains responsive independently of worker desk capacity. Bound active sessions and retained context; keep durable state outside provider prompts. Chief receives compact summaries and references rather than child transcripts by default. Workers receive focused briefs and only evidence needed for their assignment.
+
+## Six role responsibilities
+
+These are responsibilities, not six required concurrent agents or a fixed sequence. Chief chooses only the roles needed, can combine appropriate responsibilities for small work, and can parallelize independent items. Gatekeeper uses established budgets, deadlines, and approval rules when available; it asks only when missing information prevents an actionable assignment. Roles do not imply unrestricted access or permission to act.
+
+| Role | Responsibility and boundary |
+| --- | --- |
+| Chief | Sole user conversation and coordinator. Owns objective, delegation, synthesis, user decisions, and escalation. Coordinates Gatekeeper intake and Operator reporting. |
+| 01 Gatekeeper | Receives request; defines goal, budget, deadline, and approval boundary. If too vague to assign, asks the user through Chief before launching any worker. |
+| 02 Scout | Returns a small relevant evidence pack with sources, checked dates/versions, and limitations. May report evidence and uncertainty; does not deliver the final answer or make product decisions. |
+| 03 Spec | Defines acceptance criteria and out of scope in a versioned spec. A locked change requires an explicit new revision and revalidation of affected work. |
+| 04 Builder | Produces the assigned deliverable: code, research brief, landing page, campaign, workflow, or other agreed artifact. Cannot quietly change criteria. |
+| 05 Breaker | Checks the result against the original assigned spec revision for missing sources, broken paths, edge cases, unsupported claims, and criterion evidence. Builder cannot provide the independent Breaker verdict on its own artifact. |
+| 06 Operator | Records pass/fail and human decisions. Publishing, sending, purchasing, and production changes occur only within explicit approval rules; otherwise obtain scoped approval through Chief. |
+
+Existing Planner maps to Spec; existing Builder retains its name and responsibility; existing Tester/Reviewer functions map to Breaker and Operator as appropriate. Gatekeeper and Scout are new responsibilities. This is a migration target, not an implemented mapping. Preserve useful role capacity and history while removing direct user conversation surfaces.
+
+## Job board and state transitions
+
+The board is the inspectable projection of durable work. Each item records stable job ID, objective, accountable owner and role, parent/delegation, dependencies, acceptance criteria, budget, deadline, approval boundary, priority, timestamps, attempt, status, spec revision, and artifact/evidence references. Collaborators are explicit. No worker may silently change another item's scope or acceptance criteria.
+
+| State | Meaning |
+| --- | --- |
+| Backlog | Captured, not selected; no session implied. |
+| Ready | Inputs and criteria are recorded, dependencies satisfied, and Chief authorized dispatch. Scheduler may start subject to role/provider capacity. |
+| Running | A worker session is active. Record run, attempt, workspace, and input revision. |
+| Blocked | Named missing input, failed dependency, approval, capacity, or external condition prevents progress. Record blocker owner and next action. |
+| Review | Result and proof submitted; awaits Breaker findings and/or Chief acceptance against criteria. A passing test alone is not completion. |
+| Done | Chief accepts the result against criteria with evidence, or records why a non-execution item is complete. |
+
+Record every transition and failed attempt durably. Do not erase evidence or turn a failure into success. A blocked dependency prevents downstream dispatch; completion makes dependents Ready only when their inputs and criteria are complete and Chief authorizes dispatch. Rework names the unresolved criterion, updated assignment, and new attempt. Chief sets a bounded rework budget; exhaustion stops automatic retries and escalates the decision or scope change to the user. Operator pass/fail is evidence for Chief review, not automatic completion.
+
+Approval records identify the exact action, scope, job, revision, and decision. Operator may act only within this boundary. Changed actions require a new decision; stale approval does not authorize them. A user can approve, reject, cancel, reprioritize, and request changes through Chief. Chief handles synthesis, conflict resolution, acceptance, rework, and the sole user-facing completion message.
+
+Cancellation names item, selected subtree, or full objective. Cancelling queued work prevents launch. Running cancellation remains pending until execution is confirmed stopped or reconciled; retain partial artifacts and whether they are safe to inspect/resume. On restart, restore board, specs, approvals, handoffs, artifacts, and leases; reconcile uncertain process/provider effects before retry. Never blindly repeat a non-idempotent operation or infer success from a lost connection.
+
+## Standard handoff package
+
+Every transfer uses a typed, durable package so the next owner can inspect prior work rather than start over. The compact envelope and references are queryable in SQLite; raw logs/artifacts remain file-backed. Unknown values are valid when labeled. A package cannot be marked done without required proof; handoff outcome is separate from Chief acceptance.
+
+| Field | Required content |
+| --- | --- |
+| `schema_version`, `handoff_id` | Package schema version and stable idempotency key. |
+| `objective_id`, `job_id`, `attempt_id`, `run_id` | Exact objective, work item, attempt, and execution. |
+| `producer`, `recipient` | Role and identity for sender and next accountable owner. |
+| `created_at` | Creation timestamp. |
+| `spec_revision` | Governing revision, or explicit `not_yet_defined` for Scout → Spec. |
+| `goal_scope` | Concise goal and scope, budget, deadline, approval references. |
+| `sources` | Source IDs/links, checked timestamps, and source version/revision where available. |
+| `decisions` | Evidence-backed claim or recommendation with supporting references. Scout cannot make product decisions. |
+| `artifacts` | Artifact ID, hash, revision, and accessible stored pointer. |
+| `criterion_proof` | Criterion-to-proof mapping, or explicit unknown/not-applicable with reason. |
+| `verification` | Command, environment, input revision, outcome, reproduction reference if run. |
+| `open_questions`, `blockers` | Unresolved question/blocker, owner, and needed input. |
+| `next_action`, `next_owner` | Concrete next action and accountable role/identity. |
+| `stop_conditions` | Conditions requiring stop/escalation, including no publish/send without approval. |
+| `outcome` | `submitted`, `blocked`, `failed`, or `cancelled`; Chief acceptance separately changes job to Done. |
+
+Packages are append-only. A correction creates a linked superseding package. Service validates schema, caller/recipient scope, required fields, artifact accessibility/hash, and referenced original revisions. Unknown proof can pass a Scout → Spec research handoff, but blocks dependent acceptance or publication when required. Invalid/unresolvable handoffs are rejected and not counted as successful. Persist package and board transition atomically; deduplicate retry by handoff ID. Recipient accepts ownership or returns it to Chief for rerouting. Authorization cannot expand through handoff chains.
+
+Acceptance: retrieve exact source and spec revisions; deny unauthorized direct and chained access; provide bounded output with truncation/cursor; reject missing required proof; preserve an unknown Scout finding without converting it to a product decision; verify supersession, retry idempotency, owner acceptance/reroute, and atomic transition after restart.
+
+## Durable evidence and context efficiency
+
+RAG is a retrieval workflow, not another source of truth. Existing SQLite is authoritative for structured jobs, versioned specs, decisions, approvals, handoffs, attempts, and artifact metadata. Raw artifacts/logs are immutable or versioned files with hashes, source, revision, and retention references in SQLite. Start with SQLite FTS5 ranked snippets and scoped metadata filters. Add semantic search only after measured retrieval gaps justify it; no separate vector database initially.
+
+Expose typed, service-owned, scoped MCP tools such as `get_job`, `list_findings`, `search_evidence`, and `read_artifact`, plus role operations. No unrestricted SQL by default. Enforce authorization on every call and every delegation chain. Paginate and cap bytes/tokens; return explicit truncation and cursors. Keep full raw logs out of the compact handoff/context envelope; link artifacts and retrieve exact revisions when needed.
+
+Start with ordinary sequential native MCP calls. A later bounded programmatic composition milestone runs sequences in a restricted, service-owned runtime with allowlisted tools. First verify the actual provider can invoke the composition MCP tool; it need not host the runtime. Apply per-call authorization, deadline, call/concurrency/output limits, cancellation, and scoped approval pause/resume with no bypass. Journal side effects and reconcile after interruption; never assume exactly-once execution. Preserve failures/blockers and return a compact result with artifact references. Intermediate results leave model context only when server-side execution actually handles them. Do not claim context savings for sequential client-side calls.
+
+Durable app state is distinct from provider context and prompt cache. Preserve stable instructions and tool ordering where supported. Request supported provider compaction at safe handoffs after checkpoint; automatic provider compaction may still occur at runtime-defined limits. Do not promise cache elimination or savings. Measure actual behavior.
+
+## Architecture and feasibility gates
+
+Keep DeskBound independent of T3. Rust service owns orchestration, provider/process lifecycle, persistence, tools, Git/workspaces, permissions, and recovery. Native desktop depends on versioned protocol types, never service internals; service never depends on desktop internals. Only desktop may depend on Bevy/egui. Provider implementations stay behind service-owned adapters. A custom model/tool loop and remote access are out of scope for this first release.
+
+Implement feasibility before UI expansion: verify one actual provider lifecycle and tool/process behavior, durable execution/recovery, authenticated service-desktop protocol behavior, and the end-to-end first slice. Scripted providers can test orchestration but do not prove real-provider compatibility or performance.
+
+Measure the combined desktop and service against the hard 200,000,000-byte resident-memory budget under a representative connected workload. State method and peak. Report external provider/process workloads and GPU allocations separately; neither may be used to hide app-process memory. UI expansion requires passing feasibility and memory gates.
+
+Measure the minimal connected build before expansion. If it exceeds the cap, stop expansion, profile allocations/features, and resolve feasibility without relaxing the budget or moving application caches into an uncounted process. Bound database caches, search indexes, queues, transcripts, textures, and composition buffers. Stream raw artifacts from disk. Report sampling limitations and peak counters where available; an OS memory kill is not a valid budget implementation.
+
+## Implementation sequence and ownership
+
+1. **Requirements and scope:** Primary agent inventories existing code/UI and identifies migration conflicts against this plan. Existing role desks/concurrency remain unless separately changed; Chief uses no worker desk.
+2. **Contracts and persistence:** Primary agent owns protocol contracts in `crates/protocol`, SQLite schema migrations in `crates/service/src/persistence/migrations`, and application composition. Define versioned jobs/specs, six role identities/permissions, handoff package, approvals, evidence/artifact references, and typed MCP/RPC commands before worker assignments. Workers request contract changes; they do not edit these shared paths.
+3. **Evidence vertical slice:** After contracts are agreed, assign disjoint Luna-owned service paths for SQLite read/write models, immutable artifacts, FTS5 retrieval, scoped MCP tools, and package validation. Verify original revision retrieval, access denial, pagination/truncation, idempotency, and crash recovery before UI work depends on it.
+4. **Chief and board slice:** Assign separate disjoint service/UI paths for Chief-only user interaction, durable statuses/dependencies, worker inspection, scoped approvals, cancellation, and recovery. Preserve historical worker visibility without direct user inboxes. Integrate after service acceptance.
+5. **Role handoffs and bounded composition:** Implement Gatekeeper/Scout/Spec/Builder/Breaker/Operator responsibilities over shared contracts. Begin with sequential MCP. Add service-owned composition only after provider invocation is proven; verify failure propagation, limits, approval pause, cancellation, and reconciliation.
+6. **Settings and updates:** Deliver the dedicated scoped settings page and macOS release updater described below. Establish release signing/hosting, safe app/service replacement, schema-compatible recovery, and restart deferral before enabling automatic installation. Settings foundations can proceed alongside evidence work once shared contracts are agreed.
+7. **Verification and expansion:** Run the acceptance examples below with a real supported provider where provider behavior is claimed; scripted paths remain separately labeled. Compare the same real workload using baseline and retrieval/composition workflows while preserving caching where supported. Report uncached input, cached input, output, compaction overhead, model call counts, completion quality/rate, and combined-process memory. Expand UI only after these gates pass.
+
+After shared contracts land, Luna assignments must name exact disjoint paths, interfaces, dependencies, acceptance criteria, and checks. Primary coordinates integration and verifies the combined app. No worker edits another worker's files, shared contracts, or migrations without primary coordination. Do not assign implementation until scope and ownership are concrete.
+
+## First-slice acceptance
+
+- A vague request causes Gatekeeper, through Chief, to ask for the missing goal, budget, deadline, or approval boundary; no worker launches until actionable. Clear requests do not require a separate Gatekeeper conversation.
+- Chief dispatches only authorized Ready items. Board shows Backlog, Ready, Running, Blocked, Review, Done; dependencies prevent premature dispatch.
+- Worker activity, artifacts, and standard handoffs are inspectable without a worker inbox. A simple task may use one worker; unused roles remain unused; Chief remains responsive when desks are full.
+- Spec locks a revision. A criteria change creates an explicit revision and revalidation. Breaker cites the original revision and proof for missing sources, broken paths, edge cases, and unsupported claims.
+- Operator records pass/fail and human decisions. Publish/send/purchase/production action is blocked pending exact scoped approval unless already within recorded rules. Rejection has a durable next state.
+- Tests and Operator pass do not auto-complete. Chief accepts against criteria or records rework. Rework stops at its stated budget and escalates.
+- Queue cancellation prevents launch; running cancellation is reconciled. Restart recovers history and state without duplicate non-idempotent execution.
+- Handoff retrieval returns exact evidence revisions; unauthorized access, including chained access, is denied; outputs are bounded; failed intermediate composition cannot return false success; approval pause/resume and crash reconciliation preserve scope.
+- Real-provider comparison reports cache/context/composition measures and task quality. Combined desktop/service meets the 200,000,000-byte cap with provider processes and GPU usage separately reported.
+
+
+## Built-in updater
+
+Add a built-in release updater that can discover a published release, download it in the background, stage it, and install it with a controlled restart. Use [T3 Code's update guide](https://github.com/pingdotgg/t3code/blob/main/docs/user/updating.md) only as a product/UX reference for stable/nightly tracks, per-update progress, retry, deferred restart countdown, and compatibility blocking. Use [T3 Code's project settings guide](https://github.com/pingdotgg/t3code/blob/main/docs/user/project-settings.md) as a reference for visible setting scope, inheritance, and reset behavior. DeskBound remains independent of T3 and does not adopt its implementation or dependencies. Multi-environment management is out of scope; the first settings page configures this local installation and its projects.
+
+Target macOS first, matching the existing packaging target. Other platforms are later work with their own package, signing, installation, and rollback validation. A release manifest is versioned and identifies channel, platform, architecture, application/service versions, protocol compatibility, package URL, package size, and cryptographic integrity/authenticity metadata. Accept only authenticated manifests and packages whose signatures and hashes validate against trusted release keys. Published macOS packages must be signed and notarized.
+
+The updater checks the selected release channel and user preferences, downloads with bounded resource use, verifies before use, and stages without replacing the running app. Show per-stage progress and actionable failure details with Retry and Later. Interrupted downloads resume safely or restart cleanly; corrupt or tampered files are rejected and removed/quarantined. Installation atomically replaces the app/service pair and relaunches. Persist application state, including a safe saved draft/checkpoint for active work, before shutdown; restore it after launch. If install or startup/health checks fail, roll back to the previous working version and retain a useful error for the user. Desktop and service versions must satisfy an explicit protocol compatibility declaration; never launch a mismatched pair.
+
+Automatic restart is permitted only when no job is active, no approval is pending, and no settings edits are unsaved. If work is active, download and stage the release, then defer restart and explain the blocking work through the Chief/app status. Do not silently cancel work or blindly replay side effects. The user can defer or request restart after the Chief has safely checkpointed work and the service confirms a restart-safe state. Continue a saved draft only after explicit recovery/reconciliation; do not automatically replay an uncertain tool action. Schema compatibility must be checked before update and rollback. Never promise downgrade across an irreversible database migration; block that target and preserve the last compatible recoverable state. Preserve the selected channel, auto-download preference, restart policy, last checked/installed version, and last update error.
+
+## Settings page
+
+Provide one native settings destination with clear groups and inherited values. Separate device-local preferences (such as appearance and update UX) from service-owned execution settings (such as providers, roles, workspaces, and budgets). For settings with project overrides, show the effective value and inheritance chain: project override → service default → project instruction source where applicable → built-in default. Allow reset to inherited/default value. Persist settings atomically, validate before saving, detect external edits, and show source/provenance for defaults, project values, and profile overrides. Changes that affect a new run apply to the next run; active native sessions may reread instruction files, so disclose that behavior and report verified provider semantics instead of promising a frozen configuration.
+
+Settings groups:
+
+- **Appearance:** theme, density, animation, reduced motion, and accessibility behavior.
+- **Provider accounts:** configured provider instances, executable/endpoint, available models, and discovered/supported capabilities. Store credentials through the operating system credential mechanism; never write secrets as plaintext settings or logs.
+- **Role profiles:** instructions, tools, skills, and provenance for Gatekeeper, Scout, Spec, Builder, Breaker, and Operator. Distinguish supported/applied settings from unsupported or shared provider settings. Tool toggles and role prompts are not claimed as security boundaries.
+- **Project and workspace:** project root, managed workspace/worktree behavior, and project-level instruction sources with edit/conflict handling.
+- **Capacity and policy:** per-role and global/provider concurrency, time/budget limits, approval rules, and Operator action boundaries. Chief conversation capacity remains independent of worker desks.
+- **Context and evidence:** retrieval/output byte or token caps, pagination, artifact retention references, and context/compaction behavior supported by the selected provider. Show that durable records remain separate from provider context and prompt caching.
+- **Updates:** release channel, automatic checks/downloads, safe restart policy, current/available version, last check/install, and last error. Do not offer a preference that bypasses safe restart, signature validation, or protocol compatibility.
+- **Diagnostics and usage:** provider capability status, update/service health, and measured usage/context figures with their source and limitations.
+
+Show an explicit scope selector for device/local versus service/project values, but do not add cross-machine environment administration in this release. Display inherited, overridden, mixed/not-applicable, and unsupported values distinctly; expose reset/inherit actions instead of silently copying defaults.
+
+Secrets and update trust roots are managed separately from ordinary editable preferences. Settings changes are auditable where they affect approvals, provider execution, tool permissions, role profiles, or update policy. A changed approval boundary applies to future actions; it never retroactively authorizes an already pending action.
+
+## Delivery phases and acceptance
+
+1. **Settings model and read-only page:** inventory actual provider capabilities and current packaging/configuration. Define versioned settings with defaults, project/profile precedence, validation, provenance, and OS-backed secrets. Acceptance: invalid settings are rejected without partial writes; external conflicts are surfaced; a changed role/profile setting is shown as next-run or active-session-sensitive as appropriate.
+2. **macOS release metadata and discovery:** define and publish the signed release manifest and compatible app/service package. Acceptance: supported channel/platform/architecture selects the correct release; an altered manifest, invalid signature, hash mismatch, unsupported architecture, incompatible protocol, or unsupported downgrade/schema target is rejected with a visible reason.
+3. **Download, stage, and recover:** implement bounded background download, per-stage progress, retry/defer, verification, staging, atomic app/service replacement, relaunch, health check, and schema-compatible rollback. Acceptance: exercise an actual packaged previous-to-next update; interrupt and resume a download; reject tampering; recover from failed install/startup; preserve board, handoffs, approvals, settings, and artifacts; verify any saved draft is recovered without replaying uncertain actions.
+4. **Safe automatic restart and settings integration:** use durable active-work/approval/unsaved-edit state to decide whether restart is safe. Acceptance: idle app updates and restarts automatically according to settings; active job, pending approval, or unsaved setting causes staging plus deferral; after explicit safe completion, restart restores the previous state without duplicate execution or lost work.
+5. **Expansion:** add other platforms only after their package signing/notarization or equivalent trust, atomic update, compatibility, rollback, and recovery behavior are verified on actual packaged releases.
+
+The updater and settings UI do not weaken existing gates: retain the independent Rust service/protocol/Bevy desktop boundaries, actual-provider compatibility requirements, and combined 200,000,000-byte resident-memory budget. Measure updater idle/check/download/staging memory as part of the combined desktop/service process; report external provider processes and GPU allocations separately. Update tests must exercise real package/process behavior; scripted manifests alone do not prove package authenticity, installation, rollback, or provider compatibility.
+
+
+## Delivery estimate
+
+Provisional planning range for macOS and one supported provider, assuming one full-time developer with agent assistance and reuse of verified existing infrastructure: 3–4 weeks for a usable Chief/job-board/handoff/settings slice, and 6–10 weeks total for scoped retrieval, bounded composition, signed packaged automatic updates, recovery, and release verification. The early slice does not imply the automatic updater or all release gates are complete. These are effort-based planning ranges, not measured delivery commitments; re-estimate after the code inventory and real-provider feasibility checks. Signing/notarization access, release hosting, provider limitations, migration failures, and the hard memory gate can extend elapsed time. Additional platforms and broader provider support are excluded.
+
+## Historical implementation evidence, 2026-11-25
+
+This checkpoint is retained for provenance and is not a current completion report. Prior feature assignment documents are historical work packages, not competing implementation plans. Re-inventory the code before assigning new work.
 
 Implemented and checked:
 
@@ -25,17 +189,7 @@ Follow-on changes through `727b02f` add office role/occupancy labels, worker nam
 
 Still pending before completion: richer animation, complete identity/thread/run history and active-work close flow, bounded streaming/storage and fault/recovery scenarios, native provider lifecycle coverage, configuration provenance, revision-based delivery acceptance, packaging, and final combined-process workload/soak benchmarks. The full plan is not complete.
 
-Use [the remaining-feature Luna assignments](2026-11-25-luna-feature-completion.md) for current file ownership, execution waves, and acceptance gates. This product plan remains the requirements source.
-
-Use Luna with default settings. New delegates must use prepared isolated worktrees and Conventional Commits. The conversation is now attached to DeskBound and tool-prepared isolated worktree delegation succeeds. Some workers returned incomplete work; inspect and verify each returned change before integration. Do not create a Git repository in Productivity or create development-agent worktrees manually.
-
-## Repository setup
-
-The independent project root is `/Users/moose/Desktop/Productivity/DeskBound`, initialized as its own Git repository on `main` before implementation. All proposed relative paths in this plan resolve inside that repository. The containing Productivity workspace is not currently a Git repository.
-
-The product name and repository directory are `DeskBound`. Use DeskBound in application titles, documentation, and packaging. Keep planning and implementation artifacts inside this project. A canonical copy of this plan lives at `docs/superpowers/plans/2026-11-16-agent-office.md` within the project; the earlier workspace copy records the same setup decision.
-
-## T3-style agent connectivity and durable orchestration
+## Provider connectivity and durable orchestration
 
 Adopt the architectural pattern documented by T3 Code, implemented independently in Rust. Keep three connections distinct:
 
@@ -57,11 +211,11 @@ Provider sessions supply native tools and enforce their own supported tool permi
 
 ### DeskBound MCP surface
 
-Start with `delegate_task`, `read_task`, `read_thread`, `send_thread_message`, `cancel_task`, and capability discovery. Names are DeskBound-owned and do not promise T3 compatibility. Use a standards-compliant MCP implementation and verify supported transport/version against the first runtime. A loopback HTTP endpoint may share the service listener; negotiate authentication and connection setup explicitly rather than assuming provider registrations accept every MCP transport.
+Expose Chief-authorized delegation through `delegate_task`, `read_task`, `read_thread`, `send_thread_message`, `cancel_task`, and capability discovery. Names are DeskBound-owned and do not promise T3 compatibility. Use a standards-compliant MCP implementation and verify supported transport/version against the first runtime. A loopback HTTP endpoint may share the service listener; negotiate authentication and connection setup explicitly rather than assuming provider registrations accept every MCP transport.
 
 Bind each agent connection to an authenticated principal with project, thread, run, workspace, permission, and delegation-depth scope. Validate authorization on every call, not just at connection establishment. Child permissions cannot exceed the permitted delegation ceiling. Read access to another thread and cancellation of another task are explicit capabilities, not implicit consequences of knowing its ID. Keep session credentials out of prompts, transcripts, URLs, logs, and repository files, and revoke owned registrations/tokens when their scope ends.
 
-A delegation call persists a child task and its parent relationship, requests a managed worktree and role slot, and returns a task reference promptly. Waiting children appear in the office before their provider execution starts. Deliver completion notifications where the negotiated protocol supports them; otherwise provide explicit bounded waits or reads with cursor semantics, without busy polling. In all cases the scheduler remains nonblocking, and dependent model decisions still require actual results.
+Workers propose additional work to the Chief; they cannot autonomously expand the objective or bypass its approval boundaries. An authorized delegation call persists a child task and its parent relationship, requests a managed worktree and role slot, and returns a task reference promptly. Waiting children appear in the office before their provider execution starts. Deliver completion notifications where the negotiated protocol supports them; otherwise provide explicit bounded waits or reads with cursor semantics, without busy polling. In all cases the scheduler remains nonblocking, and dependent model decisions still require actual results.
 
 Route MCP calls and desktop RPC commands through the same application command handlers. Neither transport spawns a child or mutates scheduler tables directly. This gives tasks created from a model the same history, capacity enforcement, idempotency, and worktree policy as tasks created from the UI. Defer remote/outside-client OAuth and internet exposure; internal scoped MCP is the first milestone.
 
@@ -93,35 +247,9 @@ Architectural references inspected on 2026-11-20:
 - https://github.com/pingdotgg/t3code/blob/main/docs/user/outside-agents.md
 - https://github.com/pingdotgg/t3code/blob/main/docs/user/providers-acp.md
 
-## Parallel execution with Luna subagents
-
-Use `gpt-6-luna` subagents for implementation work. Give each a focused brief with the goal, owned files, agreed interfaces, dependencies, acceptance criteria, and required checks, and the maintainability/self-documenting code rules. Use fresh-context delegation with the relevant plan excerpts, applicable AGENTS.md instructions, and files instead of relying on inherited conversation history. Do not silently substitute another model if Luna is unavailable; report the limitation.
-
-The primary agent coordinates work, settles interface decisions, integrates changes, and verifies the combined application. Run at most three Luna workers concurrently, leaving the fourth agent slot for the primary agent. Subagents do their assigned work without spawning more agents. These development-worker limits are separate from the product's three-desks-per-role execution limits.
-
-### Ownership and sequencing
-
-Agree on the event/command schema, provider capabilities, identity/thread/run model, role-slot lifecycle, and Bevy connection contract before parallel implementation. Use the repository hierarchy below to assign exact directory ownership for each worker. The primary agent owns shared contracts in `crates/protocol`, schema migrations in `crates/service/src/persistence/migrations`, and application composition. Workers request contract changes rather than editing them concurrently. Assign disjoint file ownership within the shared checkout; never have multiple workers edit the same file or database migration. Integrate and check each wave before assigning dependent work.
-
-| Wave | Luna worker A | Luna worker B | Luna worker C | Integration gate |
-| --- | --- | --- | --- | --- |
-| 0: feasibility and contracts | Direct provider spike, captured events, capability report | Bevy scene/layout prototype with four sections and three desks each | Configuration and thread discovery research for the selected runtime | Primary agent resolves provider choice and publishes versioned contracts before implementation proceeds |
-| 1: simulation and service foundation | Durable command path, read models, outbox, RPC/MCP transports | Bevy office, role sections, people, clock-in/out, and event projection using fixtures | Simulated runtime, chunked text streams, real tool runner, scenario fixtures | Full simulator drives office and paged transcript through real transport; primary agent integrates UI history wiring |
-| 2: one live worker and configuration | Provider adapter, scoped MCP registration, permissions, recovery | Agent settings UI, Markdown editor, skill selection, and provenance views | Configuration backend, native instruction/skill discovery, revision records | A configured real agent runs from Bevy; approval, reconnect, history, and settings are verified together |
-| 3: delegation and capacity | Scheduler, role capacity, desk leases, FIFO queues, and scoped cancellation | Delegation module, child session ownership, parent links, and native child discovery | Dynamic child visualization, team tree, queue displays, and cross-thread navigation | Five builder tasks produce exactly three running and two queued; parent/child history and same-role nested delegation work |
-| 4: delivery | Packaging, startup/shutdown, and clean-install smoke checks | Search, history usability, output pagination, and live-follow behavior | Office art and interaction polish, reduced motion, readable statuses | Primary agent runs the packaged end-to-end workflow and recovery checks |
-
-Wave assignments are work packages, not permission to cross ownership boundaries. Before each wave, allocate exact paths from the proposed file maps. For wave 1, split service foundation and thread storage into separate modules and let the primary agent integrate migrations and service wiring. For wave 2, configuration UI and backend share contracts agreed before dispatch. For wave 3, scheduler owns capacity decisions while delegation requests slots through its interface; Bevy only displays those decisions. Reassign work when a dependency is unresolved rather than implementing incompatible assumptions in parallel.
-
-### Worker handoff and verification
-
-Each worker reports changed files, implemented behavior, commands/checks run with actual results, unresolved issues, and any required integration changes. Workers must not claim success solely because code compiles. Verify behavior with fixtures, a controlled provider session, or direct execution appropriate to the workstream. Do not use paid live agent runs for checks that replay can establish.
-
-The primary agent inspects changes and runs the milestone acceptance checks on the integrated artifact. Fix small integration issues directly. Assign substantial follow-up work to Luna only when necessary and with renewed file ownership. Keep the existing milestone order and acceptance criteria; parallelize independent parts without skipping the one-real-worker proof or capacity/history checks.
-
 ## Bevy presentation and integrated application UI
 
-Use a 2D sprite office with an orthographic camera matching the mockups. Bevy owns role sections, desks, people, picking, movement, sprite-sheet animation, and clock-in/out visuals. Use egui through bevy_egui for inspector panels, virtualized thread history, team navigation, approvals, settings, Markdown source editing, and diff views in the same window and render integration. GPUI is not part of this stack. Full 3D is later scope, not a requirement for the first playable.
+Make the Chief conversation and internal job board the primary controls; worker transcripts are read-only inspection. Use a 2D sprite office with an orthographic camera matching the mockups. Bevy owns role sections, desks, people, picking, movement, sprite-sheet animation, and clock-in/out visuals. Use egui through bevy_egui for inspector panels, virtualized thread history, team navigation, approvals, settings, Markdown source editing, and diff views in the same window and render integration. GPUI is not part of this stack. Full 3D is later scope, not a requirement for the first playable.
 
 Pin compatible Bevy, bevy_egui, and Rust toolchain versions after an integration spike. Prove pointer/keyboard focus routing, clipboard, Unicode/IME input, long-list scrolling, text selection, display scaling, and keyboard navigation before committing the editor UX. Egui is a toolkit, not a ready-made full Markdown/code editor: use plain source editing first and validate required editing behavior explicitly. Validate accessibility on each target OS and record any gaps; do not assume parity with browser controls.
 
@@ -163,64 +291,6 @@ Create a rerunnable release benchmark binary in the acceptance crate for startup
 - [ ] Profile startup, CPU, memory, GPU allocations, and idle wakeups in a packaged release.
 - [ ] Pass the hard 200 MB app memory gate and full coding simulation before release. Report failures rather than marking the requirement complete with an exception.
 
-## Hard memory gate and end-to-end coding simulation
-
-The 200 MB app-process cap is a release requirement, not an existing measurement or a Rust performance guarantee. The native feasibility spike must measure the minimal Bevy/egui/service build first. If that baseline cannot satisfy the cap, stop expanding that implementation, profile allocations and enabled features, and report the architectural constraint. Do not quietly relax the budget, exclude the service, or hide caches in another DeskBound process to pass it. Identify architecture changes needed before proceeding.
-
-Bound all application queues, message pages, output buffers, textures, and in-memory indexes. Retain complete transcripts and tool outputs on disk while keeping only bounded windows in memory. Stream artifact reads and searches rather than loading full files or history. Under pressure, evict recoverable caches and suspend decorative rendering, preserving task state and recorded history. An arbitrary OS hard memory kill is not a valid implementation of the cap. Validate the maximum on named supported hardware/OS configurations with sufficiently frequent process sampling, peak counters where available, allocator diagnostics, and reported sampling limitations. Track graphics memory separately to prevent misleading claims about overall resource use.
-
-### A real tool loop in a disposable project
-
-Build a deterministic harness simulation with scripted model decisions and the same execution, approvals, tool dispatch, workspace, persistence, and event paths used by the tested integration. Responses may be scripted; file edits, commands, tests, failure states, handoffs, and resulting artifacts must actually execute. Label simulated agents clearly. A transcript fixture that only claims tools ran does not qualify.
-
-Create a small dependency-free Rust command-line task-tracker fixture under `fixtures/codebases/task_tracker`. Its starter implementation supports adding/listing tasks but lacks completion and filtered listing. Include realistic source modules, README, and scoped instruction files. Copy it into a disposable project outside the checkout for each run. Require the team to implement `complete <id>` and `list --completed`, keep normal listing behavior, update usage documentation, and pass actual acceptance tests. The target fixture's Rust test process is measured separately from DeskBound, just like any subprocess workload; record its peak and lifetime.
-
-The planner reads instructions, README, and relevant source, then produces a bounded plan. The builder searches symbols, reads files, applies patches, runs actual `cargo test`, inspects failures, and repairs the implementation. The reviewer inspects the exact produced revision and returns structured findings. The tester runs checks in its assigned workspace. Every tool call has an ID, input, approval state where applicable, actual output/exit status, timestamps, and an agent/thread/run association. Persist delegation briefs and returned artifacts, and visualize real transitions through desk queues and clock-in/out.
-
-Use a scenario executor at the adapter boundary that requests real tools through a controlled simulation tool runner. The runner validates disposable-workspace scope, executes permitted commands without interpolating arbitrary shell strings, records results, and feeds them back into the scripted tool loop. This runner is test infrastructure, not a claim that every external provider exposes tool execution to DeskBound. Providers that execute tools internally additionally need a real-provider smoke scenario proving their observed tool events and capability mapping. Clearly separate those two coverage claims.
-
-### Streaming workload simulator
-
-Build the simulator alongside the service foundation, not after the UI is complete. Provide one local Simulation mode that starts a disposable codebase, simulated provider sessions, the actual DeskBound service, and the normal desktop client without paid API access. Show a persistent simulation label. A seeded scenario determines model text, chunk timing, tool requests, faults, and expected final behavior; it must not write fake success directly into client state or bypass MCP/capacity/worktree admission.
-
-The simulated runtime runs as an external test process and implements a documented test provider control protocol. It streams model-like text and tool-request events, executes real tools through the simulation runner, and connects to DeskBound's actual MCP endpoint for delegation and permitted thread operations. Its provider adapter normalizes these messages through the same adapter interface used for live providers. This proves the harness boundary, not compatibility with a real provider's native protocol. Keep separate captured-native-event contract tests and a live provider smoke check.
-
-Simulate incremental output with stable message/block IDs, ordered delta sequence, configurable first-chunk delay, variable chunk sizes, pauses, bursts, simultaneous agent streams, and tool argument fragments that become executable only after a complete validated request. Split UTF-8 bytes/JSON frames across transport reads to test transport framing separately from semantic text deltas. Exercise end-of-message, tool completion, truncated streams, cancellation mid-response, duplicate events, reconnect, malformed external messages, bounded retries, and slow consumers. Do not fabricate private reasoning; stream ordinary assistant text and exposed summaries only.
-
-Persist canonical messages and flush/coalesce deltas at bounded intervals, with an explicit durable watermark and final flush. Define what incomplete output may be lost on a simulated process crash rather than implying every uncommitted token is durable. Reconnect reconstructs from canonical persisted text and resumes live updates without duplicating chunks. Assert exact completed text, correct message/run/tool attribution, and no per-token full-transcript copying.
-
-Starter scenario sequence:
-
-1. Create a temporary Git repository from the task-tracker fixture and show the planner streaming its analysis and task plan.
-2. Have the planner call real DeskBound MCP delegation for separate task-completion and listing-filter builders. The backend creates distinct worktrees, admits both, and shows actual clock-in events.
-3. Builders stream short progress messages while real search/read/patch commands execute; overlap independent work. One candidate deliberately fails a real test, reads the failure, and repairs it.
-4. Integrate accepted candidates into a managed integration worktree, send that exact combined revision to reviewer and tester, and stream their independent findings/output. Demonstrate separate five-builder capacity coverage with three active and two queued.
-5. Inject an approval, a cancellation, or a disconnect using scenario variants. Assert side effects and recovery, not only visible badges.
-6. Run independent CLI acceptance against the integrated code, display actual diff/tool history, and produce a report including memory peaks, stream latency, frame pacing, and execution timeline.
-
-Add `stream.rs`, `runtime.rs`, and a `src/bin/simulated_runtime.rs` entry to `crates/acceptance`, plus scenario definitions under `fixtures/scenarios/`. A simulation launch command and package-local developer instructions are part of milestone 1. Support fast deterministic checks with controlled time and separately paced visible runs using real asynchronous I/O; do not use artificial delays as correctness synchronization.
-
-Run small scenarios on every relevant change; run full coding, faults, twelve-agent streaming, history, and release-memory scenarios before milestone acceptance. Name explicit coverage in the report. No single fixture can prove every provider, filesystem, or OS behavior.
-
-### Required scenarios and independent assertions
-
-- [ ] Successful feature: planner → builder → reviewer/tester → acceptance, with actual file changes, passing tests, correct command output, documentation changes, and inspectable per-agent history. Assert behavior by executing the resulting CLI; do not trust the builder summary.
-- [ ] Failed first attempt: the first builder patch is deliberately wrong, a real test fails, the agent reads the output and applies a correction, and the next test passes. Preserve both attempts and their actual exit codes.
-- [ ] Review correction: reviewer finds a seeded omission at a pinned revision; builder fixes it; invalidate old review/test evidence and run checks against the new revision.
-- [ ] Approval: request an actual controlled write or command requiring approval. Denial must prevent its side effect; approval must execute it once. A stale or duplicate response cannot trigger another execution.
-- [ ] Capacity and nested delegation: create five independent builder subtasks across parents, assert three active leases and two queued before release, and prove queued workers perform no tools. Exercise safe parent yield for same-role children and inspect parent/child/grandchild threads.
-- [ ] Cancellation: cancel both queued and active work; assert queued commands never execute, owned running tools stop according to the supported cancellation semantics, and leases release only when execution stops.
-- [ ] Recovery: restart the desktop during editing and the service at a controlled command boundary. Restore persisted history without duplicate edits or commands; explicitly mark uncertain interrupted work rather than silently replaying it.
-- [ ] Configuration: two agents receive distinct role settings and skills, resolve scoped instruction files, and record the configuration used. A shared-file external edit is detected rather than overwritten.
-- [ ] Heavy output and history: a real fixture command emits a bounded known large output. Record it completely on disk, page it in the UI, preserve scroll position, and verify the app remains within 200 MB with at least 10,000 stored messages.
-- [ ] Office/UI: select working and queued subagents, navigate their individual threads and parent links, resolve approval from the panel, inspect the actual diff, and confirm hidden-window rendering suspension. Prefer semantic/headless controls where possible, plus a native-window integration check for rendering and input.
-
-### Test structure and release gate
-
-Extend `crates/acceptance` with focused modules `scenario.rs`, `scripted_agent.rs`, `tool_runner.rs`, and `assertions.rs`; add integration scenarios under its `tests/`. Keep disposable-project creation and cleanup in the scenario harness. Run Rust formatting, Clippy, crate tests, integration scenarios, native UI checks, and release-build memory/performance checks. The final acceptance gate runs the full simulated coding task, not just a visual replay or a set of mocked successes.
-
-Retain a reviewable run report with scenario seed, build/runtime versions, actual tool-call ledger, final diff, test/CLI outputs, thread references, lifecycle outcomes, and app/subprocess memory peaks. Simulation data is reproducible and contains no personal repositories or credentials. Run a separate opt-in authenticated provider smoke test when available; report it as unverified when credentials or runtime capabilities prevent it. A passing scripted simulation does not prove a provider can enforce permissions, surface native subagents, or expose its full transcript.
-
 ## Nonblocking tools and agent scheduling
 
 Never block the UI thread, backend scheduler, or unrelated model sessions on a tool call. Tool execution is asynchronous: persist the request, assign a stable tool-call ID, dispatch permitted work, and deliver completion/output as correlated events. Use async process I/O, bounded queues, cancellation handles, and deadlines. File/database/blocking library operations run on bounded blocking workers rather than the async scheduler or render thread.
@@ -258,7 +328,7 @@ Give tools explicit working directories and per-run temporary directories, outpu
 
 ### Handoff, review, and integration
 
-Persist each candidate change as a task-owned commit at a known SHA without pushing or modifying the user's branch. Preserve intermediate working state for recovery as needed. Hand reviewers and testers the exact candidate revision in separate worktrees; do not let review read a builder's changing directory. Review and independent tests may run concurrently after that revision is available. A new candidate invalidates evidence attached to an older revision.
+Persist each candidate change as a task-owned commit at a known SHA without pushing or modifying the user's branch. Preserve intermediate working state for recovery as needed. Hand Breaker workers the exact candidate revision in separate worktrees; do not let review read a builder's changing directory. Review and independent tests may run concurrently after that revision is available. A new candidate invalidates evidence attached to an older revision.
 
 One coordinator owns each target integration branch. Apply accepted candidates in dependency order, recording source and resulting SHAs. Run relevant integration checks against the combined tree because individually passing changes can conflict in behavior. Do not merge directly into the user's checked-out branch or publish remotely without the applicable explicit user action. Update competing candidates against the current integration revision when needed and revalidate affected evidence.
 
@@ -268,7 +338,7 @@ Release a worktree only after all owned tool processes have stopped. Keep failed
 
 ### Latency and resource policy
 
-- Dispatch independent searches/reads together, stream progress, and run reviewers/tests as soon as their immutable input exists. Dependent reads/tests still await the required change.
+- Dispatch independent searches/reads together, stream progress, and run Breaker checks as soon as their immutable input exists. Dependent reads/tests still await the required change.
 - Reuse verified runtime sessions only when project/configuration scope and provider semantics permit; otherwise create isolated sessions with bounded context. Do not mix one agent's conversation or instructions into another to save startup time.
 - Use focused checks during iteration and full relevant acceptance on integration. Cache validated results only by exact input revision, configuration, toolchain, and test command; never reuse stale evidence after a change.
 - Bound concurrent compilations, test suites, provider calls, and disk-heavy commands separately from agent slots. Worktree count alone does not determine safe parallelism. Maintain the hard 200 MB DeskBound-process cap; report child workload resources separately and use configurable total workload limits to prevent exhausting the machine.
@@ -279,7 +349,7 @@ Release a worktree only after all owned tool processes have stopped. Keep failed
 - [ ] Two builders edit the same relative source path in separate worktrees without changing each other's files or the user's checkout.
 - [ ] Three independent builder tasks actually overlap; two additional builders queue with zero executed tools until admitted.
 - [ ] A dependent task uses its predecessor's accepted revision, while independent tasks keep their specified baseline.
-- [ ] Reviewer and tester read the same immutable candidate SHA while the builder's next attempt cannot alter their input.
+- [ ] Independent Breaker workers read the same immutable candidate SHA while the builder's next attempt cannot alter their input.
 - [ ] A simulated integration conflict retains both candidates, creates an explicit resolution task, and verifies the combined result.
 - [ ] Identical test ports, temp filenames, and mutable external fixtures are isolated or scheduled through resource leases, proving file isolation alone is not assumed sufficient.
 - [ ] Cancellation/restart preserves dirty changes, stops owned processes, and prevents duplicate branch/worktree creation or destructive cleanup.
@@ -287,48 +357,9 @@ Release a worktree only after all owned tool processes have stopped. Keep failed
 
 Keep this product scheduling separate from development delegation: Luna workers implementing DeskBound continue to use explicitly assigned disjoint paths unless a prepared isolated checkout is deliberately requested through the delegation system. Product worktree management does not authorize ad hoc checkout creation for development subagents.
 
-## Product decisions
-
-- Build an entirely independent harness. T3 Code is the architectural reference for connection and orchestration boundaries. DeskBound remains independent: no T3 connection, fork, runtime dependency, or reused backend. Similar architecture does not imply binary or API compatibility.
-- Own the orchestration, event protocol, persistence, role configuration, permission handling, workspace management, and Bevy presentation. Connect directly to supported agent runtimes through adapters.
-
-- Begin with an orthographic office scene split into Planner, Builder, Reviewer, and Tester sections, each with three work desks, plus a task board and an inspector. Defer isometric art, office building, multiplayer, mobile, and remote access.
-- One person represents one configured agent identity. Each execution creates a separate run with its own runtime session. Role, provider, model, task, run, and workspace are separate fields.
-- Roles define instructions, allowed tools, workspace access, output requirements, and handoff rules. Clothing only helps recognize the person.
-- Start with explicit task assignment and an explicit workflow. Introduce autonomous decomposition only after handoffs, cancellation, review, and recovery work.
-- Treat the first release as a local developer tool. Code review, diffs, logs, and approvals must remain convenient even while the office is animated.
-
-## What the office shows
-
-| Recorded state or event | Office behavior | Information on selection |
-| --- | --- | --- |
-| Idle | At an unoccupied desk or break area | Available role and last run |
-| Starting | Walks to assigned desk | Run identity and workspace |
-| Running | Works at desk | Latest observed tool, file, or reported activity |
-| Test command observed | Test indicator at desk | Command, output, exit status when available |
-| Review task running | Reviewer reads at review desk | Diff and structured findings |
-| Waiting for approval | Raises hand with persistent badge | Exact requested action and approval controls |
-| Blocked | Stops working with reason badge | Dependency, error, or user question |
-| Handoff created | Brief visual link between people | Source task, recipient, artifact, and next action |
-| Complete | Marks task board card complete | Result, changed files, verification evidence |
-| Connection lost | Office shows stale status | Last update and reconnect state |
-
-Never label hidden reasoning as observed activity. If the runtime supplies no detailed activity, show "Running". Decorative movement must not imply an unobserved tool call or real agent-to-agent conversation. Use text and icons alongside colors. Respect reduced motion.
-
-## Roles and workflow
-
-| Role | Responsibility | Initial access | Deliverable |
-| --- | --- | --- | --- |
-| Planner | Split the request into bounded tasks and acceptance criteria | Read project | Structured plan |
-| Builder | Implement one assigned task | Write assigned worktree; run permitted commands | Diff and work summary |
-| Reviewer | Inspect the builder's exact revision | Read-only review workspace | Findings tied to files and revision |
-| Tester | Run agreed checks and report failures | Disposable test workspace with controlled command access | Commands, exit codes, evidence |
-
-The human acts as team lead initially. A workflow is planner → human plan approval → builder → reviewer and tester → builder revision if needed → human acceptance. The scheduler performs handoffs; it does not require another paid model acting as manager. Reviewers can report issues but cannot silently rewrite the implementation.
-
 ## Service and client contract
 
-Persist Agent, Thread, Message, Task, Run, Workspace, Approval, Artifact, and Event records. Tasks can have dependencies; runs have attempts and provider session references. An agent identity may have several past runs but only one active run initially.
+Persist Objective, Job, SpecRevision, Handoff, Finding, Agent, Thread, Message, Task, Run, Workspace, Approval, Artifact, and Event records. Migrate existing Task/role records explicitly and preserve stable history identifiers. Tasks can have dependencies; runs have attempts and provider session references. An agent identity may have several past runs but only one active run initially.
 
 Every event contains `schema_version`, `event_id`, increasing `sequence`, `timestamp`, `type`, relevant entity IDs, and a typed payload. Event types include agent status, task assignment, run started, observed activity, approval requested/resolved, artifact created, handoff created, and run completed/failed/cancelled.
 
@@ -352,136 +383,11 @@ Example wire event:
 }
 ```
 
-Commands carry a unique `command_id`; repeated delivery returns the same result rather than launching duplicate work. Commands include task create/assign, run start/cancel, approval resolve, and snapshot request. Do not promise pause/resume unless the runtime supports it; cancellation and a new run are distinct operations.
+Commands carry a unique `command_id`; repeated delivery returns the same result rather than launching duplicate work. User assignment and continuation go through the Chief; worker transcripts expose no direct message composer. Commands include Chief-authorized task create/assign, run start/cancel, approval resolve, and snapshot request. Do not promise pause/resume unless the runtime supports it; cancellation and a new run are distinct operations.
 
 On connection, send a consistent snapshot with its sequence, followed by events after that sequence. On reconnect, replay from the client's last sequence or replace state with a fresh snapshot. Deduplicate by event sequence. Keep large transcripts and command output outside scene state and load them in pages. Coalesce frequent activity updates for display while preserving meaningful lifecycle events.
 
 The service is authoritative. Reloading the desktop client must not kill agent work. If the service restarts, reconcile provider sessions and process ownership; mark uncertain runs interrupted rather than inventing successful completion or blindly restarting commands.
-
-## Repository hierarchy and ownership
-
-Use a small Cargo workspace. Create modules only when their milestone requires them. The following is the canonical ownership map; all relative paths resolve inside DeskBound.
-
-```text
-DeskBound/
-  Cargo.toml                         Workspace members and shared dependency versions
-  Cargo.lock                         Commit the application lockfile
-  rust-toolchain.toml                Pinned compatible toolchain
-  rustfmt.toml
-  .gitignore
-  crates/
-    protocol/
-      Cargo.toml
-      src/
-        lib.rs                       Deliberate public exports
-        entities.rs                  IDs and wire lifecycle enums
-        events.rs                    Versioned observable facts
-        commands.rs                  Actions and acknowledgements
-        queries.rs                   Paged history/artifact requests and responses
-        snapshots.rs                 Consistent state and sequence boundary
-    service/
-      Cargo.toml
-      src/
-        main.rs                      Standalone service entry and shutdown
-        lib.rs                       Service composition root
-        transport/
-          mod.rs                     Authenticated listener and shared transport wiring
-          rpc.rs                     Desktop commands, queries, subscriptions
-          mcp.rs                     Agent callback tools and scoped identity
-        orchestration/
-          mod.rs                     Shared command entry for RPC and MCP
-          decisions.rs               State validation, events, effect intents
-          effects.rs                 Bounded durable outbox worker and reconciliation
-        persistence/
-          mod.rs                     Database worker and transaction boundary
-          events.rs                  Persisted event ordering and replay
-          receipts.rs                Command deduplication and retry horizon
-          outbox.rs                  Durable effect intents and attempts
-          snapshots.rs               Snapshot assembly
-          migrations/                Ordered SQL migrations
-        execution/
-          mod.rs                     Explicit execution operations
-          scheduler.rs               Dependencies and run admission
-          capacity.rs                Three role slots, leases, FIFO queues
-          delegation.rs              Child runs, parent links, cancellation scope
-          runs.rs                    Provider lifecycle and recovery
-        providers/
-          mod.rs                     Runtime adapter interface and capabilities
-          instances.rs               Account/configuration and session ownership
-          mcp_registration.rs        Verified thread-scoped tool registration
-          <runtime>/                 Actual runtime selected by feasibility spike
-            mod.rs                   Direct runtime implementation
-            events.rs                Native event normalization
-        agents.rs                    Identity/role settings and configuration revisions
-        instructions.rs              Native file discovery, scopes, atomic editing
-        skills.rs                    Skill folders, selection, revision tracking
-        approvals.rs                 Scoped policy and approval lifecycle
-        threads.rs                   Conversation records, paging, search
-        workspaces/
-          mod.rs                     Workspace lease operations and revision ownership
-          git.rs                     Worktree/branch registration and reconciliation
-          integration.rs             Candidate commits, integration revisions, conflicts
-        artifacts.rs                 Diffs, long outputs, artifact metadata/access
-      tests/                         Service integration and real database checks
-    desktop/
-      Cargo.toml
-      src/
-        main.rs                      Native app entry
-        lib.rs                       Bevy plugins and application composition
-        lifecycle.rs                 Owned service start/attach/close/quit
-        connection.rs                Bounded async protocol bridge and reconnection
-        projection.rs                Client state from snapshots and events
-        selection.rs                 Local agent/thread selection
-        office/
-          mod.rs                     Office plugin and system ordering
-          layout.rs                  Four sections, stable desk IDs, queue positions
-          desks.rs                   Desk visuals derived from leases
-          workers/
-            mod.rs                   Worker spawning, selection, status labels
-            animation.rs             Sprite frames and visual state transitions
-            movement.rs              Paths and interpolation, no scheduling
-        ui/
-          mod.rs                     Egui layout and input ownership
-          inspector.rs               Selected-agent summary and navigation
-          threads.rs                 Paged transcript, tools, live follow
-          team.rs                    Parent-child tree and history navigation
-          tasks.rs                   Task board and queue controls
-          settings/
-            mod.rs                   Identity, model, skill/tool settings
-            instructions.rs          Markdown source editing and conflict diff
-            skills.rs                Skill source/resource editing
-          approvals.rs               Exact requested action and response controls
-      assets/
-        office/                      Environment sprites and desk assets
-        workers/                     Character sheets and animation metadata
-        attribution.md               Sources and licenses
-      tests/                         Projection and UI/scene integration checks
-    acceptance/
-      Cargo.toml
-      src/lib.rs                     Shared full-system scenario harness
-      src/bin/performance.rs         Release benchmark runner
-      tests/                         End-to-end capacity, recovery, history scenarios
-  fixtures/
-    sessions/office_session.jsonl     Sanitized normalized replay
-    providers/<runtime>/             Sanitized native runtime captures
-  scripts/                           Build, package, and boundary verification only
-  docs/
-    superpowers/plans/2026-11-16-agent-office.md
-    research/provider-spike.md
-    research/native-ui-spike.md       Version pairing and UI/performance evidence
-```
-
-### Dependency rules
-
-- `desktop` and `service` depend on `protocol`, never on each other's implementation. `acceptance` may exercise both through public test entry points and protocol operations. Bevy/egui dependencies belong only to desktop and acceptance fixtures that need them.
-- `protocol` contains Serde wire types and typed IDs only, without Tokio, database rows, Bevy entities, provider-native types, or scheduling logic. Version serialization explicitly and validate untrusted messages at boundaries.
-- Service transport invokes feature operations; execution owns admission and lifecycle; adapters own runtime specifics; persistence owns connections and transactions. The service composition root wires them without global mutable state or service locators.
-- Client connection/projection owns received state; UI and scene consume it and send commands. Bevy entities are visual handles, never persisted agent IDs or authoritative run state. Store only required projections in ECS.
-- Use private modules and `pub(crate)` by default. Public cross-feature operations expose domain types, not internal storage or renderer details. Avoid dependency cycles and one-method wrapper traits; use traits where runtime substitution or an actual boundary needs them.
-- Unit tests live beside behavior under `#[cfg(test)]`; crate-local `tests/` covers boundaries; `acceptance/tests` covers full workflows. Shared recordings live in root fixtures. No duplicate cross-project tests folder.
-- Assets stay under desktop assets with attribution. SQLite, logs, transcripts, secrets, managed worktrees, and configuration snapshots stay in OS application-data/workspace locations outside the source checkout. Native instruction/skill files retain their original scopes and paths.
-- The primary agent owns workspace manifests/lockfile, protocol exports, migrations, and composition wiring during parallel waves. Assign exact modules to workers. Do not make a literal `<runtime>` directory; use the selected runtime's verified name.
-- Enforce crate boundaries through Cargo manifests and Rust visibility. Add a small CI boundary check for forbidden dependencies and cross-feature visibility escapes. Run formatting, Clippy, workspace checks, and meaningful behavioral tests at integration gates.
 
 ## Maintainability and self-documenting code
 
@@ -528,71 +434,9 @@ Avoid vague names such as `Manager`, `Helper`, `Processor`, `data`, `handleStuff
 - [ ] Review each changed module for mixed ownership, unexplained booleans, vague names, duplicate rules, unnecessary wrappers, and narrative comments. Fix the structure before integrating.
 - [ ] Luna handoffs identify the public operations changed and confirm that their owned files respect these rules. The primary agent verifies the integrated boundaries rather than relying on worker self-report.
 
-## Milestone 0: Prove direct agent execution
-
-- [ ] Pin compatible Rust, Bevy, and bevy_egui versions. Build a twelve-desk sprite scene with selection, scrolling transcript, text editing, and reactive idle scheduling. Record UI support, limitations, and release-profile measurements in `docs/research/native-ui-spike.md`.
-
-- [ ] Select one agent runtime with a documented structured control interface. Verify the current interface, authentication, event format, approval support, cancellation, and session lifecycle directly against its documentation and a local run.
-- [ ] Build a small direct adapter spike that starts one actual run, records tool activity, exercises an approval, cancels a run, and determines whether sessions can be recovered.
-- [ ] Verify native control plus thread-scoped DeskBound MCP registration with the first runtime; capture an actual callback tool call.
-- [ ] Define the harness-owned adapter contract: start run, send follow-up input, resolve approval, cancel run, stream normalized events, and report capabilities. Expose recovery only when the runtime supports it.
-- [ ] Write `docs/research/provider-spike.md` with pinned versions, commands used, captured events, capability limitations, credential handling, and process ownership.
-
-Acceptance: the independent service controls a real agent directly without T3 Code or terminal-screen scraping.
-
-## Execution ownership
-
-The first version owns the multi-agent harness and delegates each coding session's model/tool loop to a supported agent runtime. This provides an independent product while allowing users to use their installed agents. The service must still enforce role policy through supported runtime controls or an execution boundary, and reject roles whose restrictions cannot be enforced.
-
-A custom model/tool loop is a separate expansion if required: call model APIs directly, manage context and tool dispatch, execute file and shell tools, enforce permissions before every tool call, handle retries and usage accounting, and persist resumable turns. This requires separate credentials and billing assumptions. Keep that implementation behind the same adapter boundary rather than coupling the desktop client to a provider.
-
-## Milestone 1: Prove the office with a streaming workload simulator
-
-- [ ] Scaffold the Cargo workspace, Bevy/egui shell, and owned Rust service lifecycle; enforce crate/module boundaries before feature work.
-- [ ] Create four role sections with three desks each, agent characters, a task board, and the inspector using placeholder assets.
-- [ ] Build the simulated runtime, streamed text/delta contract, disposable codebase runner, and local simulation launcher through the normal service and MCP paths.
-- [ ] Create scenarios showing idle → running → approval → handoff → review → completion, plus failure, cancellation, and lost connection. Retain lightweight replay fixtures for focused projection tests.
-- [ ] Implement one state projection consumed by both replay and live events.
-- [ ] Add click-to-inspect, role labels, visible blocking reasons, and reduced motion.
-- [ ] Verify duplicate events do not duplicate people or tasks, replay produces the same final state, and interrupted animations do not lose state transitions.
-
-Acceptance: launch a local simulation, watch incremental model text and actual tool operations in isolated fixture worktrees, and inspect attributed threads. A person unfamiliar with the implementation can identify each role, active task, and who needs attention using the office and inspector. Report which later multi-role/fault variants remain pending.
-
-## Milestone 2: Connect one real worker end to end
-
-- [ ] Implement the direct runtime adapter, independent scheduler, persistent task/run/event records, and loopback transport with a per-launch connection secret.
-- [ ] Connect Bevy through snapshot plus event streaming.
-- [ ] Assign a bounded task in a disposable repository; show actual file activity and resulting diff.
-- [ ] Implement approval requests and cancellation with explicit acknowledgements. Approvals are scoped to the exact run and request; reject stale requests.
-- [ ] Verify Bevy reconnect while work continues, denied approval, provider exit, and service restart during a run.
-
-Acceptance: request a small code change from Bevy, see the real worker act, inspect the actual diff and test output, and cancel another run without orphaning owned processes.
-
-## Milestone 3: Add roles and controlled handoffs
-
-- [ ] Store role definitions and apply access restrictions through the runtime or execution boundary. Prompts alone do not enforce read-only access.
-- [ ] Implement the explicit planner/builder/reviewer/tester workflow and dependency states.
-- [ ] Give concurrent writers separate Git worktrees. Prepare reviewer and tester workspaces from an exact builder revision, including uncommitted changes captured as an artifact when needed.
-- [ ] Record handoff artifacts and review/test results against that revision. A new builder revision invalidates previous acceptance evidence.
-- [ ] Cap concurrent runs and correction cycles; halt with a visible reason on exhausted limits or failed dependencies.
-- [ ] Verify a review finding returns to the builder, a failed test blocks acceptance, and cancelling a parent task prevents queued children from starting.
-
-Acceptance: one real task passes through multiple roles with traceable artifacts, no shared-write collision, and final human acceptance. Merging changes remains an explicit action.
-
-## Milestone 4: Make daily use practical
-
-- [ ] Add searchable history, task filters, output pagination, and direct access to files and diffs.
-- [ ] Persist office identities and desk assignments; show measured usage only when supplied by the runtime, labeling estimates separately.
-- [ ] Package the Bevy desktop executable, assets, and Rust service executable with documented startup, shutdown, connection-secret handling, and provider prerequisites.
-- [ ] Run the full simulated coding workflow and packaged release benchmarks; verify the hard 200 MB app memory cap and native acceptance criteria.
-- [ ] Run a clean-install smoke test and recovery scenarios with several active agents. Keep UI input responsive during heavy output and bounded in memory.
-- [ ] Replace placeholder art after the real workflow is useful; preserve readable selection, status labels, and accessible controls.
-
-Acceptance: the user can install, run a project, quit/reopen the office, recover its state, and inspect completed work without a development terminal.
-
 ## Agent configuration workspace
 
-Selecting a person opens an inspector with Overview, Activity, Skills, Instructions, and Tools tabs. An Edit agent action opens a full-size configuration workspace; long Markdown files are edited there rather than squeezed into the office sidebar.
+Role-profile editing lives in the dedicated settings page. A worker inspector can link to that profile without opening a worker conversation. Long Markdown files use the full-size configuration workspace rather than the office sidebar. The following requirements elaborate the role-profile settings group.
 
 - Identity: name, appearance, role, runtime, model, and supported runtime settings.
 - Skills: discover installed skills, inspect their SKILL.md and supporting resources, create and edit skill folders, and select which skills are available for this identity. Distinguish skills made available from skills actually invoked when the runtime reports invocation.
@@ -606,57 +450,9 @@ Repository instruction files stay in the repository. Identity configuration refe
 
 Every run records a configuration revision, resolved role settings, selected skill revisions, discovered instruction file hashes, and adapter version. Apply harness setting changes to the next run; offer explicit restart for active runs. Native files can be re-read by a running provider, so disclose when edits may affect an active session rather than promising a frozen environment. Full reproducibility requires isolated instruction and skill snapshots with runtime support.
 
-## Milestone 2A: Make agents configurable
-
-Complete after the first live worker and before multi-role workflows.
-
-- [ ] Add agent settings with identity, runtime, model, skills, instructions, and tools sections.
-- [ ] Verify the first runtime's native instruction discovery and skill support. Report unsupported features without pretending they are applied.
-- [ ] Discover actual global, project, and directory instruction files with paths and provenance. Provide Markdown editing and diffs for writable files.
-- [ ] Discover and edit skill folders; persist per-identity availability only where the adapter can apply it, otherwise clearly report shared runtime scope.
-- [ ] Persist versioned identity settings and record configuration provenance for each run.
-- [ ] Detect external file edits and shared-file impact; show active-run implications before saving.
-- [ ] Verify two identities receive their intended configurations, a changed role applies to the next run, native file discovery matches observed runtime behavior, and concurrent editor changes are preserved.
-
-Acceptance: configure a reviewer from the app, edit its project instruction file, attach a supported review skill, inspect configuration provenance, and launch a run that demonstrably uses those settings. Existing configuration revisions remain inspectable.
-
-## Subagents and per-agent thread history
-
-Subagents are first-class identities with their own threads, runs, status, configuration provenance, and parent relationships. Persist parent_agent_id, parent_run_id, delegation_id, and origin for each delegated child. A parent may delegate many children, and children may delegate further children when policy permits. Keep agent identity, conversation thread, and run attempt separate: one agent can have multiple threads, and one thread can contain multiple runs.
-
-### Office behavior
-
-- A reported child creation or harness-owned delegation creates a visible person with name, role, task, and parent badge. Harness-controlled children queue at their role section and clock into one of its three desks before execution starts. Clicking the parent badge selects the delegating agent.
-- A brief handoff animation connects parent and child. Persist the relationship in a team tree so it remains inspectable after the animation ends.
-- Every active child shows running, waiting, blocked, completed, failed, or cancelled state using the same rules as primary agents. A completed child can leave its desk, but remains in history and the team tree.
-- Each role section has exactly three working desks. When all are occupied, show additional children in a waiting area or queue list with their queue position. Do not create overflow working desks. Keep queued, active, and completed counts visible and allow jumping to every child.
-- Make nested delegation depth, concurrency limits, cancellation scope, and workspace ownership explicit. Cancelling a parent offers clearly named parent-only or whole-task-tree operations; the scheduler records and enforces the selected scope.
-
-### Thread browser
-
-Selecting any primary agent or subagent exposes a Threads tab. Show its conversations with title, project, timestamps, status, and parent task. Selecting a thread opens a full-size transcript panel with chronological messages, observed tool calls and results, approvals, delegation events, artifacts, errors, and completion summaries. Support search, pagination, follow-live, and links between a delegation message and the child's thread. Preserve the user's scroll position while new messages arrive unless follow-live is enabled.
-
-Thread entries have stable IDs, timestamps, run IDs, role/type, ordered content blocks, and tool-call/result correlation IDs. Stream updates into a persisted message rather than creating a new message per token. A new run in an existing conversation retains its position in that conversation. Store large outputs as paged artifacts with truncation notices and access to the full recorded output. Mark failures, unavailable content, and incomplete tool results explicitly.
-
-Record the context or brief passed to a child and its returned result where observable. Distinguish those handoff records from the child's full conversation; do not infer that the parent read all child messages. Display provider-reported activity and exposed reasoning summaries only. Hidden reasoning and unavailable native subagent transcripts are not recoverable history.
-
-The adapter contract must declare whether native child discovery, child lifecycle events, child transcript retrieval, and child control are supported. Native runtime subagents are visualized when their identity and lifecycle are observable. If the runtime exposes only a delegation call and result, show a child card with the observed states and a clear limited-visibility label. For full visibility, prefer harness-owned delegation into individually controlled sessions. Correlate native and harness reports to avoid duplicate children. Do not promise historical import or retroactive child transcripts unless the provider supports them.
-
-### Milestone 3A: Prove visible delegation and history
-
-- [ ] Extend storage and the event protocol with threads, messages, delegation relationships, native visibility capabilities, and correlated tool results. Route agent delegation through scoped DeskBound MCP and the shared durable command path.
-- [ ] Implement harness-owned delegation with independent child sessions, recorded briefs, inherited or overridden configuration, and explicit workspace ownership.
-- [ ] Add dynamic child people, parent badges, an expandable team tree, three-desk role sections, clock-in/out, and waiting queues.
-- [ ] Add per-agent thread lists, full transcripts, search, paged output, follow-live, and parent-child thread navigation.
-- [ ] Integrate observable native subagents from the first runtime, explicitly labeling partial lifecycle or transcript access.
-- [ ] Verify parent → child → grandchild navigation, concurrent child output attribution, child completion and failure, scoped cancellation, and history persistence after restart.
-- [ ] Verify reconnect does not duplicate children or messages, historical threads remain accessible after people leave the office, and missing provider history is labeled rather than invented.
-
-Acceptance: watch a parent delegate two workers, select either worker in the office, read its own recorded conversation and tool output, navigate back to the parent, and inspect all three histories after reopening the application.
-
 ## Role sections, desk capacity, and clock-in
 
-The office has separate Planner, Builder, Reviewer, and Tester sections. Each section has three numbered desks and a visible occupancy counter such as "Builders 3/3 · 2 waiting". The initial maximum is three executing agents per role, across all parents and nesting levels in this local harness. This includes primary agents using that role, so every controlled execution has a corresponding desk. These are execution slots, not a limit on saved agent identities or historical threads.
+Role capacity follows the six responsibility types, without requiring six visible office sections or six active sessions. Preserve the three-executing-runs-per-worker-role ceiling and any lower provider/global limits. Chief orchestration has separate bounded capacity and does not consume a worker desk. Saved identities and history do not consume execution slots. The board and office show actual occupancy and waiting counts; role migration must not double capacity accidentally.
 
 - Created → queued: the subagent appears at the entrance or section waiting area. Its thread can show its assignment and queue status, but its provider run has not started.
 - Queued → assigned: the scheduler atomically reserves a desk in the matching role section and records the assignment before starting the provider run. Show the person clocking in and walking to that numbered desk. Animation does not gate execution.
@@ -673,23 +469,41 @@ For native subagents, strict capacity enforcement requires intercepting delegati
 Acceptance checks:
 
 - [ ] Submit five builder tasks: exactly three run and two wait; completing one starts the highest-priority eligible queued task, using FIFO for equal priorities.
-- [ ] Fill all three reviewer desks: builders and testers can still start if global/provider capacity permits.
+- [ ] Fill all three Breaker slots: Builder and Scout work can still start if global/provider capacity permits.
 - [ ] Create children from different parents: they share the same three desks for their role.
 - [ ] Cancel a queued child: it never starts and its queue position disappears.
 - [ ] Restart during active runs: desk assignments reconcile without duplicate launches or over-capacity execution.
 - [ ] Exercise same-role nested delegation: parent execution yields safely before a waiting child needs its slot, or the UI reports the unsupported operation explicitly.
 
-## Later scope
+## Worker history and delegation inspection
 
-Add a second provider only after the adapter contract is proven. Consider autonomous task decomposition, multiple project rooms, remote machines, customization, and an isometric view separately. Remote access needs a separate authentication and transport design. Do not expose the initial loopback service to the network.
+Keep Agent, Thread, Run, and delegation identities separate. Chief-authorized delegation records parent IDs, origin, bounded brief, handoff package, workspace, and permission ceiling. Workers may request additional jobs through the Chief; nested execution requires the same admission and ownership checks.
 
-## First playable target
+Expose read-only worker thread lists, paginated chronological messages, correlated tool inputs/results, approvals, artifacts, errors, and completion records. Preserve scroll position unless follow-live is enabled. Store complete large outputs as paged artifacts and coalesce streamed text into stable message IDs. Parent/child navigation must survive restart and not duplicate identities after reconnect. Never infer that the Chief read full child transcripts from a handoff summary.
 
-One room, one real builder, one task, one approval, one inspectable diff, and reliable reconnect. Expand to the four-role workflow after this works. Walking to a desk must never delay the underlying coding task.
+Provider capabilities declare native child visibility, history retrieval, control, and strict capacity support. Show limited visibility explicitly. Hidden reasoning and unavailable historical transcripts cannot be reconstructed. Prefer individually controlled harness sessions for enforceable visibility and capacity.
 
-## References
+## Validation, packaging, and release
+
+Use colocated Rust unit tests and cross-boundary crate tests. Run formatting, Clippy, relevant crate tests, service/RPC/MCP integration, native graphical checks, and release memory scenarios. Simulated decisions must drive actual file/process execution through normal service paths, with explicit simulation labels.
+
+Exercise a disposable coding project with parallel isolated builders, an actual failed test and repair, immutable-revision Breaker checks, combined-tree integration checks, Chief acceptance, and Operator action within authorization. Verify five same-role jobs produce three admitted and two waiting; queued jobs execute no tools. Include denial/stale approvals, cancellation, service/desktop restart, incomplete streams, slow consumers, configuration conflicts, and heavy-output pagination with at least 10,000 stored messages.
+
+Keep a report with build/runtime versions, actual tool-call ledger, final diff/artifacts, test output, handoff IDs, lifecycle outcomes, token accounting, latency, and app/external-process/GPU memory reporting. Scripted journeys establish orchestration behavior only; live-provider claims require observed provider behavior. Reuse current acceptance fixtures where valid and migrate their roles and handoffs to this plan.
+
+Package the native desktop, service, assets, and notices. Verify private startup credentials, attach/reconnect, active-work quit/background/cancel flows, clean-install launch, restart, and platform signing limitations. Expand art and animation only after feasibility; animation never delays execution or implies unobserved activity.
+
+## Development ownership
+
+The primary agent delegates implementation to Luna, resolves contracts, integrates changes, and verifies the combined artifact. Luna workers implement their assigned paths directly and do not delegate again. At most three workers run concurrently. Use focused briefs with exact paths, agreed interfaces, dependencies, criteria, and actual checks. Shared protocol contracts, root manifests/lockfiles, migrations, and composition stay primary-owned unless explicitly coordinated.
+
+Assign paths after the code inventory rather than treating a speculative file tree as an instruction to add layers. Use prepared isolated checkouts when required by the applicable repository workflow; never create development worktrees manually. Verify returned changes and their real behavior before integration. Use Conventional Commits for new commits and do not rewrite existing history without user instruction.
+
+## Later scope and references
+
+Second providers follow a proven first adapter. Remote access, multiple project rooms, isometric presentation, and a custom model/tool loop need separate scope. Chief-owned decomposition is part of this release. Do not expose the initial loopback service to the network.
+
+Project root is `/Users/moose/Desktop/Productivity/DeskBound`. Keep planning and implementation artifacts here. Bevy and bevy_egui remain the desktop stack; no GPUI, Electron, webview, or DeskBound-owned Node service is required. Service-side composition must fit the independent Rust architecture and memory gate.
 
 - Bevy: https://bevy.org/
-- bevy_egui integration and compatibility: https://github.com/vladbat00/bevy_egui
-
-Stack revised 2026-11-19. Verify exact crate versions, runtime capabilities, native UI behavior, and idle scheduling during milestone 0. No GPUI, Electron, React, Three.js, or DeskBound-owned Node service is included in the selected architecture.
+- bevy_egui: https://github.com/mvlabat/bevy_egui

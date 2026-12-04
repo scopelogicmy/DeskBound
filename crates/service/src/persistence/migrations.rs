@@ -17,6 +17,105 @@ pub(super) fn apply(database: &Connection) -> Result<(), Failure> {
     if version < 4 {
         migrate_delivery_effects(database)?;
     }
+    if version < 5 {
+        migrate_chief_workflow(database)?;
+    }
+    if version < 6 {
+        let transaction = database.unchecked_transaction()?;
+        transaction.execute_batch(
+            "CREATE TABLE IF NOT EXISTS application_settings(scope TEXT PRIMARY KEY,json TEXT NOT NULL,revision TEXT NOT NULL);
+             CREATE TABLE IF NOT EXISTS application_settings_audit(id INTEGER PRIMARY KEY AUTOINCREMENT,scope TEXT NOT NULL,revision TEXT NOT NULL,json TEXT NOT NULL);
+             CREATE TABLE IF NOT EXISTS chief_wakeups(objective_id TEXT PRIMARY KEY,last_event_sequence INTEGER NOT NULL);
+             CREATE TABLE IF NOT EXISTS update_barrier(id INTEGER PRIMARY KEY CHECK(id=1));
+             CREATE TABLE IF NOT EXISTS provider_usage(task_id TEXT PRIMARY KEY,run_id TEXT NOT NULL,json TEXT NOT NULL);
+             CREATE TABLE IF NOT EXISTS session_credentials(task_id TEXT PRIMARY KEY,token TEXT NOT NULL);
+             INSERT OR IGNORE INTO session_credentials(task_id,token)
+                SELECT json_extract(response,'$.task.id'),json_extract(response,'$.token') FROM receipts
+                WHERE json_type(response,'$.task.id')='text' AND json_type(response,'$.token')='text';
+             PRAGMA user_version=6;
+             ",
+        )?;
+        let has_size: bool = transaction.query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('mcp_calls') WHERE name='response_bytes')", [], |row| row.get(0))?;
+        if !has_size {
+            transaction.execute_batch("ALTER TABLE mcp_calls ADD COLUMN response_bytes INTEGER")?;
+        }
+        transaction.commit()?;
+    }
+    Ok(())
+}
+
+fn migrate_chief_workflow(database: &Connection) -> Result<(), Failure> {
+    let transaction = database.unchecked_transaction()?;
+    transaction.execute_batch(
+        "CREATE TABLE IF NOT EXISTS objectives(id TEXT PRIMARY KEY,chief_task_id TEXT,json TEXT NOT NULL);
+         CREATE TABLE IF NOT EXISTS job_specs(id TEXT PRIMARY KEY,objective_id TEXT NOT NULL,json TEXT NOT NULL);
+         CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,objective_id TEXT NOT NULL,owner_task_id TEXT,json TEXT NOT NULL);
+         CREATE INDEX IF NOT EXISTS jobs_objective ON jobs(objective_id,id);
+         CREATE INDEX IF NOT EXISTS jobs_owner ON jobs(owner_task_id);
+         CREATE TABLE IF NOT EXISTS handoffs(id TEXT PRIMARY KEY,objective_id TEXT NOT NULL,job_id TEXT NOT NULL,json TEXT NOT NULL,accepted INTEGER NOT NULL DEFAULT 0);
+         CREATE INDEX IF NOT EXISTS handoffs_job ON handoffs(job_id);
+         CREATE TABLE IF NOT EXISTS workflow_events(sequence INTEGER PRIMARY KEY AUTOINCREMENT,objective_id TEXT NOT NULL,job_id TEXT,kind TEXT NOT NULL,payload TEXT NOT NULL);
+         CREATE TABLE IF NOT EXISTS artifact_records(id TEXT PRIMARY KEY,objective_id TEXT NOT NULL,job_id TEXT NOT NULL,title TEXT NOT NULL,revision TEXT NOT NULL,source TEXT NOT NULL,sha256 TEXT NOT NULL,relative_path TEXT NOT NULL,total_bytes INTEGER NOT NULL);
+         CREATE INDEX IF NOT EXISTS artifacts_objective ON artifact_records(objective_id,id);
+         CREATE VIRTUAL TABLE IF NOT EXISTS evidence_fts USING fts5(artifact_id UNINDEXED,objective_id UNINDEXED,title,source,body);",
+    )?;
+    let mut state = super::snapshot(&transaction)?;
+    use deskbound_protocol::{AgentRole, application::*};
+    for (id, role, instructions) in [
+        (
+            "chief",
+            AgentRole::Chief,
+            "You are the Chief of Staff, the user's sole conversation. Own intake, scope, budget, deadline, approvals, job board, delegation, synthesis, and bounded rework. Use DeskBound workflow MCP tools. Ask for clarification before starting workers when the request is not actionable. Create versioned acceptance criteria before building. Delegate only necessary roles. Require independent Breaker evidence before accepting Builder work. Never treat a successful provider turn as job completion. Respect Operator approval boundaries. Return compact summaries with evidence references; retrieve raw evidence only when needed.",
+        ),
+        (
+            "gatekeeper",
+            AgentRole::Gatekeeper,
+            "Define the goal, budget, deadline, and approval boundary. Return unresolved questions to the Chief before launching workers. Use established defaults when sufficient.",
+        ),
+        (
+            "scout",
+            AgentRole::Scout,
+            "Return a small evidence pack with sources, checked dates, and explicit unknowns. Do not make product decisions or write the final user answer. Submit a standardized handoff with retrievable artifacts.",
+        ),
+        (
+            "spec",
+            AgentRole::Spec,
+            "Define versioned acceptance criteria and out-of-scope work. Do not silently change locked criteria. Record a new revision and return affected work for revalidation.",
+        ),
+        (
+            "specialist",
+            AgentRole::Builder,
+            "Create the assigned artifact against the exact governing spec. Work only in assigned paths. Do not change acceptance criteria. Store artifacts and proof and submit the standard handoff.",
+        ),
+        (
+            "breaker",
+            AgentRole::Breaker,
+            "Independently check the artifact against the assigned spec revision. Find missing sources, broken paths, edge cases and unsupported claims. Record real commands, exit codes, exact revisions, and evidence. Never certify your own Builder work.",
+        ),
+        (
+            "operator",
+            AgentRole::Operator,
+            "Record passed criteria, failed criteria, and unresolved human decisions. Publish, send, purchase, or change production only within recorded approval rules. Otherwise request exact scoped approval through the Chief. Never infer approval from a worker handoff.",
+        ),
+    ] {
+        if !state.agents.iter().any(|agent| agent.id == id) {
+            state.agents.push(AgentConfiguration {
+                id: id.into(),
+                name: role.label().into(),
+                role,
+                runtime: RuntimeKind::Codex,
+                model: String::new(),
+                instructions: instructions.into(),
+                skills: Vec::new(),
+                allow_edits: matches!(role, AgentRole::Builder),
+                allow_shell: true,
+                require_approval: true,
+            });
+        }
+    }
+    super::save(&transaction, &state)?;
+    transaction.execute_batch("PRAGMA user_version=5")?;
+    transaction.commit()?;
     Ok(())
 }
 

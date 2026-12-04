@@ -133,12 +133,7 @@ fn verify_websocket_snapshot(service_url: &str, service_token: &str) -> Result<(
     .map_err(|_| "fixture WebSocket response frame was invalid")?;
     if !matches!(
         frame,
-        ServerFrame::Reply {
-            reply: Reply {
-                result: Ok(Response::Snapshot { .. }),
-                ..
-            }
-        }
+        ServerFrame::Reply { reply } if matches!(reply.result, Ok(Response::Snapshot { .. }))
     ) {
         return Err("fixture WebSocket did not return a snapshot".to_owned());
     }

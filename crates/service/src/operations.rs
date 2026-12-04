@@ -19,6 +19,7 @@ fn task_visible(snapshot: &Snapshot, scope: &str, id: &str) -> bool {
 }
 
 pub(crate) fn authorize(
+    database: &Connection,
     snapshot: &Snapshot,
     scope: Option<&str>,
     command: &Command,
@@ -32,10 +33,26 @@ pub(crate) fn authorize(
     if owner.state.is_terminal() {
         return Err("Task credential expired".into());
     }
+    let workflow_bound: bool = database.query_row(
+        "SELECT EXISTS(SELECT 1 FROM jobs WHERE owner_task_id=?1) OR EXISTS(SELECT 1 FROM objectives WHERE chief_task_id=?1)",
+        [scope], |row| row.get(0),
+    ).map_err(|error| error.to_string())?;
     let authorized = match command {
-        Command::Snapshot | Command::ProviderCapabilities => true,
+        Command::Workflow { .. } | Command::ComposeEvidence { .. } => true,
+        Command::Snapshot
+        | Command::ProviderCapabilities
+        | Command::ServiceInfo
+        | Command::ReadProviderUsage { .. } => true,
         Command::DelegateTask { spec } => {
-            spec.parent_task_id.as_deref() == Some(scope)
+            !workflow_bound
+                && matches!(
+                    owner.configuration.role,
+                    AgentRole::Planner
+                        | AgentRole::Builder
+                        | AgentRole::Reviewer
+                        | AgentRole::Tester
+                )
+                && spec.parent_task_id.as_deref() == Some(scope)
                 && spec.project_path == owner.spec.project_path
                 && snapshot
                     .agents
@@ -84,11 +101,37 @@ pub(crate) fn query(
     command: &Command,
 ) -> Result<Option<Response>, String> {
     match command {
+        Command::ReadProviderUsage { task_id } => {
+            Ok(Some(Response::ProviderUsage {
+                records: crate::usage::read(database, snapshot, scope, task_id.as_deref())?,
+            }))
+        }
+        Command::ServiceInfo => Ok(Some(Response::ServiceInfo {
+            version: env!("CARGO_PKG_VERSION").into(),
+            protocol_version: deskbound_protocol::PROTOCOL_VERSION,
+            database_schema: deskbound_protocol::DATABASE_SCHEMA_VERSION,
+        })),
+        Command::ComposeEvidence { steps, return_step, output_limit } => {
+            Ok(Some(Response::EvidenceComposition {
+                composition: crate::composition::execute(database, snapshot, scope, steps, *return_step, *output_limit)?,
+            }))
+        }
+        Command::Workflow { command } if command.is_read() => {
+            if let Some(response) = crate::evidence::execute(database, snapshot, scope, command)? {
+                return Ok(Some(Response::Workflow { response }));
+            }
+            Ok(crate::workflow::query(database, snapshot, scope, command)?
+                .map(|response| Response::Workflow { response }))
+        }
+        Command::Settings { command } if command.is_read() => {
+            Ok(Some(Response::Settings {
+                document: crate::settings::execute(database, scope, command)?,
+            }))
+        }
         Command::SessionCredential{task_id}=>{
             if scope.is_some(){return Err("Session credentials require desktop authorization".into());}
-            let response:String=database.query_row("SELECT response FROM receipts WHERE json_extract(response,'$.task.id')=?1 LIMIT 1",[task_id],|row|row.get(0)).map_err(|error|error.to_string())?;
-            let Response::TaskCreated{token,..}=serde_json::from_str(&response).map_err(|error|error.to_string())? else {return Err("No task credential".into());};
-            Ok(Some(Response::Credential{token}))
+            let token: String = database.query_row("SELECT token FROM session_credentials WHERE task_id=?1", [task_id], |row| row.get(0)).map_err(|_| "No task credential")?;
+            Ok(Some(Response::Credential { token }))
         }
         Command::Snapshot=>{
             let mut view=snapshot.clone();
@@ -152,6 +195,10 @@ pub(crate) fn mutate(
     command: Command,
 ) -> Result<Response, String> {
     match command {
+        Command::RecordProviderUsage { task_id, usage } => {
+            crate::usage::record(database, snapshot, &task_id, usage)?;
+            Ok(Response::Accepted)
+        }
         Command::ConfigureAgent { configuration } => {
             if configuration.id.is_empty()
                 || configuration.id.len() > 100
@@ -221,12 +268,9 @@ pub(crate) fn mutate(
                 created_sequence: snapshot.sequence,
             };
             let token = new_id() + &new_id();
-            database
-                .execute(
-                    "INSERT INTO principals(hash,task_id) VALUES(?1,?2)",
-                    params![hash(&token), task.id],
-                )
-                .map_err(|error| error.to_string())?;
+            crate::persistence::conversations::register_scoped_credential(
+                database, &token, &task.id,
+            )?;
             snapshot.tasks.push(task.clone());
             crate::conversations::record_conversation(snapshot, &task);
             crate::conversations::record_message(

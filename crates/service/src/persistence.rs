@@ -40,6 +40,15 @@ pub(crate) fn initialize(database: &Connection) -> Result<(), Failure> {
         )?;
     }
     migrations::apply(database)?;
+    let validation_marker = database
+        .path()
+        .and_then(|path| std::path::Path::new(path).parent())
+        .map(|directory| directory.join("update-validation"));
+    if validation_marker.is_some_and(|path| path.exists()) {
+        database.execute("INSERT OR IGNORE INTO update_barrier(id) VALUES(1)", [])?;
+    } else {
+        database.execute("DELETE FROM update_barrier", [])?;
+    }
     Ok(())
 }
 

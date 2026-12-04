@@ -27,6 +27,13 @@ pub(crate) struct OutputViewer {
 }
 
 impl OutputViewer {
+    pub(crate) fn selected_run(&self) -> Option<RunId> {
+        self.pending
+            .as_ref()
+            .map(|pending| pending.run_id.clone())
+            .or_else(|| self.page.as_ref().map(|page| page.run_id.clone()))
+    }
+
     pub(crate) fn open(
         &mut self,
         message_id: String,

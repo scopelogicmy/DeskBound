@@ -1,8 +1,8 @@
 # DeskBound
 
-DeskBound is an early Rust feasibility prototype for a coding-agent office. The planned architecture has a Bevy desktop, an independent Rust service, runtime adapters, and an agent-facing MCP server.
+DeskBound is a native Rust workspace where you talk to one Chief of Staff. The Chief coordinates Gatekeeper, Scout, Spec, Builder, Breaker, and Operator responsibilities through a durable internal job board. The Bevy desktop connects to an independent Rust service and scoped MCP tools.
 
-DeskBound now includes an independent SQLite service, authenticated RPC and scoped MCP, role-based task admission, managed worktrees, persisted thread history, approvals, configuration editing, and a connected coding simulator. The office remains an early interface; detailed animation, history polish, full recovery coverage, packaging, and final benchmarks remain in progress.
+DeskBound now includes an independent SQLite service, authenticated RPC and scoped MCP, role-based task admission, managed worktrees, persisted thread history, approvals, configuration editing, and a connected coding simulator. The Chief workspace adds versioned acceptance criteria, standard handoffs, immutable evidence artifacts, SQLite FTS5 retrieval, bounded read-only tool composition, and a dedicated settings page. Release verification and production update distribution have separate gates.
 
 The budget is 200 MB for the desktop and service combined. Earlier measurements cover the desktop prototype only and do not establish the connected application's final memory use.
 
@@ -40,7 +40,34 @@ For a manually managed headless connected simulation, start `deskbound-service` 
 
 The workspace pins Rust 1.87.0, Bevy 0.16.1, and bevy_egui 0.34.1. These pins establish the current experiment, not a promise to track an older framework release indefinitely.
 
-Use the team panel to select tasks and read individual histories. The Changes tab inspects the recorded base-to-candidate Git diff, runs a trusted service-owned verification command in the candidate worktree, pages its output, and applies the exact candidate by fast-forward only after explicit confirmation; dirty, stale, or conflicting targets leave the repository untouched. The Continue tab lists every run in the conversation, shows the bounded continuation summary, and creates a new run on an explicit base with a fresh credential. Configure saved profiles for simulated or Codex execution. The Codex adapter uses a private, task-scoped DeskBound MCP connection and injects the bounded continuation context for continued runs; native subagents are disabled so delegation goes through DeskBound's scheduler. Unsupported provider restrictions are rejected rather than silently ignored. The live connection smoke has verified an actual read_task callback; the full native journey remains pending.
+Create an objective in the Chief workspace. The service persists intake and asks for missing information before launching an actionable Chief run. The Chief creates and dispatches jobs; worker conversations remain read-only inspection. Job completion requires Chief acceptance against the assigned spec and evidence. Builder acceptance additionally requires an independent Breaker result pinned to its exact submitted handoff. Provider turn completion alone moves work to review.
+
+Open Settings for display preferences, role profiles, native instruction/skill files, global defaults, project overrides, provider capabilities, usage, and updates. Settings writes detect stale revisions and preserve unsaved drafts. Provider authentication remains owned by the installed Codex runtime; the settings page does not collect or store provider passwords. Current native support is Codex; simulation remains explicitly labeled.
+
+The new built-in role profiles use Codex and require launch approval by default. Configure their model, skills, and supported permissions in Settings. Existing Planner/Builder/Reviewer/Tester records remain accessible as historical profiles; their capacity maps to the corresponding new role pool. Chief has a separate bounded execution slot. A budget unit currently means one provider run start, not a token or currency amount.
+
+Raw evidence stays outside model context. The service exposes scoped `get_job`, `read_board`, `read_handoff`, `store_artifact`, `search_evidence`, and `read_artifact` tools. `compose_evidence` runs up to eight read-only steps, can bind an artifact read to an earlier search hit, and returns only the selected result. Every step is authorized and bounded; it cannot run shell, SQL, mutations, or approval actions. Full raw records remain retrievable by exact ID/hash/revision.
+
+## Release updates
+
+The updater is macOS-first. It downloads signed release metadata and packages in bounded background workers, verifies the Ed25519 manifest, archive digest, app signature and notarization, and stages the update. Restart waits for a safe idle service, approvals, and unsaved edits. The service update barrier blocks new side effects while the owned service stops. An independent bundled helper installs the app/service pair, validates the new service before releasing queued work, and retains recovery data on failure.
+
+Production update discovery is disabled until the build supplies the public trust root through `DESKBOUND_RELEASE_PUBLIC_KEY` and `DESKBOUND_RELEASE_TEAM_ID`, and Settings has an HTTPS release feed. Public keys are build configuration; private release keys never belong in the checkout or ordinary settings. Development binaries and attached service windows do not install automatic updates.
+
+After packaging, Developer ID signing, and notarization, prepare a local release with:
+
+```sh
+python3 scripts/prepare_release.py \
+  --app artifacts/DeskBound.app \
+  --channel stable --architecture arm64 \
+  --package-url https://YOUR_RELEASE_HOST/DeskBound-VERSION-macos-arm64.zip \
+  --team-identifier YOUR_APPLE_TEAM \
+  --signing-key /private/path/release-signing-key.pem \
+  --output artifacts/release
+```
+
+The script produces the package and `manifest.json`; it does not publish them. Host those files at your HTTPS release endpoint and configure the matching feed/channel in Settings. The current local packaging script creates an ad-hoc development bundle, so it cannot satisfy production updater authenticity/notarization checks. Binary rollback is limited by database schema compatibility; failures that cannot be safely rolled back remain visible with recoverable backups.
+
 
 ## Run a coding workload simulation
 
@@ -66,6 +93,7 @@ cargo test --workspace
 cargo test -p deskbound-acceptance --test gate_a_journey
 cargo test -p deskbound-acceptance --test delivery_journey
 python3 scripts/check_boundaries.py
+python3 scripts/check_chief_provider.py --output artifacts/chief-provider-check
 ```
 
 The connected acceptance journey drives a real service, repository, worktree, failing executable check, repair, checkpoint, inspection, verification, explicit fast-forward, second run, and reopen. Lifecycle tests use real service processes. Candidate inspection caps a single diff at 4 MiB and the application lock assumes the target repository stores `.git` as a directory. Native graphical Gate A and a bounded live-Codex repo journey remain unverified, so these checks do not constitute release acceptance.

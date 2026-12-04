@@ -1,13 +1,19 @@
+mod chief;
+mod composition;
 mod configuration;
 mod conversations;
 mod delivery;
 mod documents;
+mod evidence;
 mod execution;
 mod operations;
 mod persistence;
 pub(crate) mod providers;
+mod settings;
 mod transport;
+mod usage;
 mod verification;
+mod workflow;
 mod workspaces;
 
 use deskbound_protocol::application::*;
@@ -30,6 +36,7 @@ pub struct Service {
     pub(crate) data_dir: PathBuf,
     changes: broadcast::Sender<u64>,
     endpoint: Mutex<Option<String>>,
+    update_effects: std::sync::RwLock<()>,
 }
 
 impl Drop for Service {
@@ -53,6 +60,37 @@ pub(crate) fn new_id() -> String {
 }
 
 impl Service {
+    pub(crate) fn workflow_role(
+        &self,
+        token: &str,
+    ) -> Result<Option<deskbound_protocol::AgentRole>, String> {
+        let Some(scope) = self.task_scope(token)? else {
+            return Ok(None);
+        };
+        let database = rusqlite::Connection::open(self.data_dir.join("deskbound.sqlite"))
+            .map_err(|error| error.to_string())?;
+        let bound: bool = database.query_row("SELECT EXISTS(SELECT 1 FROM jobs WHERE owner_task_id=?1) OR EXISTS(SELECT 1 FROM objectives WHERE chief_task_id=?1)", [&scope], |row| row.get(0)).map_err(|error| error.to_string())?;
+        if !bound {
+            return Ok(None);
+        }
+        Ok(self
+            .snapshot()?
+            .tasks
+            .iter()
+            .find(|task| task.id == scope)
+            .map(|task| task.configuration.role))
+    }
+
+    pub(crate) fn update_preparing(&self) -> Result<bool, String> {
+        let database = rusqlite::Connection::open(self.data_dir.join("deskbound.sqlite"))
+            .map_err(|error| error.to_string())?;
+        database
+            .query_row("SELECT EXISTS(SELECT 1 FROM update_barrier)", [], |row| {
+                row.get(0)
+            })
+            .map_err(|error| error.to_string())
+    }
+
     pub fn open(data_dir: &Path, admin_token: String) -> Result<Arc<Self>, Failure> {
         if admin_token.len() < 24 {
             return Err("Admin token must be at least 24 characters".into());
@@ -83,15 +121,26 @@ impl Service {
             admin_token,
             data_dir: data_dir.canonicalize()?,
             endpoint: Mutex::new(None),
+            update_effects: std::sync::RwLock::new(()),
             changes,
         });
         service.recover()?;
         Ok(service)
     }
 
-    pub(crate) fn record_mcp_call(&self, token: &str, tool: &str) -> Result<(), String> {
+    pub(crate) fn record_mcp_call(
+        &self,
+        token: &str,
+        tool: &str,
+        response_bytes: u64,
+    ) -> Result<(), String> {
         self.database
-            .record_mcp_call(token.into(), self.admin_hash.clone(), tool.into())
+            .record_mcp_call(
+                token.into(),
+                self.admin_hash.clone(),
+                tool.into(),
+                response_bytes,
+            )
             .map_err(|error| error.to_string())
     }
 
@@ -150,14 +199,22 @@ impl Service {
         database
             .busy_timeout(std::time::Duration::from_secs(5))
             .map_err(|error| error.to_string())?;
-        database
+        let task_id: String = database
             .query_row(
                 "SELECT task_id FROM principals WHERE hash=?1",
                 [hash(token)],
-                |row| row.get::<_, String>(0),
+                |row| row.get(0),
             )
-            .map(Some)
-            .map_err(|_| "Unauthorized".to_owned())
+            .map_err(|_| "Unauthorized".to_owned())?;
+        if !self
+            .snapshot()?
+            .tasks
+            .iter()
+            .any(|task| task.id == task_id && !task.state.is_terminal())
+        {
+            return Err("Task credential expired".into());
+        }
+        Ok(Some(task_id))
     }
 
     pub(crate) fn continuation_context(
@@ -212,6 +269,43 @@ impl Service {
         if request.command_id.is_empty() || request.command_id.len() > 160 {
             return Err("Invalid command ID".into());
         }
+        let _update_exclusive = if matches!(
+            request.command,
+            Command::PrepareUpdate | Command::ReleaseUpdate
+        ) {
+            Some(
+                self.update_effects
+                    .write()
+                    .map_err(|_| "Update effect lock poisoned")?,
+            )
+        } else {
+            None
+        };
+        let _external_effect = if matches!(
+            request.command,
+            Command::ApplyCandidate { .. }
+                | Command::ApplyDelivery { .. }
+                | Command::RunVerification { .. }
+                | Command::WriteDocument { .. }
+        ) {
+            let guard = self
+                .update_effects
+                .read()
+                .map_err(|_| "Update effect lock poisoned")?;
+            let database = rusqlite::Connection::open(self.data_dir.join("deskbound.sqlite"))
+                .map_err(|error| error.to_string())?;
+            let blocked: bool = database
+                .query_row("SELECT EXISTS(SELECT 1 FROM update_barrier)", [], |row| {
+                    row.get(0)
+                })
+                .map_err(|error| error.to_string())?;
+            if blocked {
+                return Err("Application update has paused new side effects".into());
+            }
+            Some(guard)
+        } else {
+            None
+        };
         if let Command::ApplyDelivery {
             planner_task_id,
             candidate_revision,

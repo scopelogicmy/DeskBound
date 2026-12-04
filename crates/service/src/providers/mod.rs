@@ -202,6 +202,14 @@ fn session_configuration(
     let endpoint = service.mcp_url()?;
     let resolved = crate::configuration::resolve(task)?;
     let mut instructions = task.configuration.instructions.clone();
+    let database = rusqlite::Connection::open(service.data_dir.join("deskbound.sqlite"))
+        .map_err(|error| error.to_string())?;
+    database
+        .busy_timeout(std::time::Duration::from_secs(5))
+        .map_err(|error| error.to_string())?;
+    if let Some(context) = crate::chief::context(&database, &service.snapshot()?, &task.id)? {
+        instructions.push_str(&context);
+    }
     instructions.push_str(&format!("\nDeskBound task ID: {}. Original project: {}. Use DeskBound MCP tools for delegation; native subagents are disabled. Child TaskSpec parent_task_id must be this task ID and project_path must be the original project. Do not call finish_task before your actual work is complete.",task.id,task.spec.project_path));
     match (&task.delivery, task.configuration.role) {
         (Some(_), AgentRole::Builder) => instructions.push_str(
@@ -219,11 +227,29 @@ fn session_configuration(
         _ => {}
     }
     if task.continuation.is_some() {
-        let context = service.continuation_context(
+        let mut context = service.continuation_context(
             &task.thread_id,
             &task.spec.title,
             task.base_revision.clone(),
         )?;
+        if task.configuration.role == AgentRole::Chief {
+            context.messages.retain(|message| {
+                matches!(message.kind, MessageKind::User | MessageKind::Assistant)
+            });
+            let retained_from = context.messages.len().saturating_sub(8);
+            context.messages.drain(..retained_from);
+            for message in &mut context.messages {
+                if message.text.len() > 1024 {
+                    let mut end = 1024;
+                    while !message.text.is_char_boundary(end) {
+                        end -= 1;
+                    }
+                    message.text.truncate(end);
+                    context.truncated = true;
+                }
+            }
+            context.older_history = true;
+        }
         instructions.push_str(&continuation_instructions(task, &context));
     }
     for (path, text) in resolved.selected_skills {
@@ -285,6 +311,18 @@ async fn run_session(
     input.write_all((json!({"id":1,"method":"initialize","params":{"clientInfo":{"name":"deskbound","version":"0.1.0"}}}).to_string()+"\n").as_bytes()).await.map_err(|error|error.to_string())?;
     let mut native_thread = None;
     let mut turn_started = false;
+    let mut usage = deskbound_protocol::workflow::ProviderUsage {
+        task_id: task.id.clone(),
+        run_id: task.run_id.as_str().into(),
+        input_tokens: None,
+        cached_input_tokens: None,
+        output_tokens: None,
+        reasoning_output_tokens: None,
+        total_tokens: None,
+        compactions: 0,
+        model_calls: None,
+        provider_turns: 0,
+    };
     loop {
         let line = tokio::select! {
             line=lines.next_line()=>line.map_err(|error|error.to_string())?,
@@ -300,6 +338,43 @@ async fn run_session(
             return Err("Provider exited before completing its turn".into());
         };
         let message: Value = serde_json::from_str(&line).map_err(|error| error.to_string())?;
+        let usage_method = message["method"].as_str().unwrap_or("");
+        let usage_changed = if usage_method == "thread/tokenUsage/updated" {
+            let total = &message["params"]["tokenUsage"]["total"];
+            usage.input_tokens = total["inputTokens"].as_u64();
+            usage.cached_input_tokens = total["cachedInputTokens"].as_u64();
+            usage.output_tokens = total["outputTokens"].as_u64();
+            usage.reasoning_output_tokens = total["reasoningOutputTokens"].as_u64();
+            usage.total_tokens = total["totalTokens"].as_u64();
+            true
+        } else if usage_method == "turn/started" {
+            usage.provider_turns = usage.provider_turns.saturating_add(1);
+            true
+        } else if usage_method == "item/completed"
+            && message["params"]["item"]["type"] == "contextCompaction"
+        {
+            usage.compactions = usage.compactions.saturating_add(1);
+            true
+        } else {
+            false
+        };
+        if usage_changed {
+            service
+                .dispatch_async(
+                    admin,
+                    Request {
+                        command_id: new_id(),
+                        command: Command::RecordProviderUsage {
+                            task_id: task.id.clone(),
+                            usage: usage.clone(),
+                        },
+                    },
+                )
+                .await
+                .result
+                .map_err(|error| error.message)?;
+        }
+
         if let Some(error) = message.get("error") {
             return Err(format!("Provider protocol error: {error}"));
         }

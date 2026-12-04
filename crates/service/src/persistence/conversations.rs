@@ -95,16 +95,22 @@ pub(crate) fn insert_user_message(
 
 pub(crate) fn register_scoped_credential(
     database: &Connection,
-    credential_hash: &str,
+    token: &str,
     task_id: &str,
 ) -> Result<(), String> {
     database
         .execute(
             "INSERT INTO principals(hash,task_id) VALUES(?1,?2)",
-            params![credential_hash, task_id],
+            params![crate::hash(token), task_id],
         )
-        .map(|_| ())
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+    database
+        .execute(
+            "INSERT INTO session_credentials(task_id,token) VALUES(?1,?2)",
+            params![task_id, token],
+        )
+        .map_err(|error| error.to_string())?;
+    Ok(())
 }
 
 fn readable_preview(mut preview: Vec<u8>) -> Result<String, String> {

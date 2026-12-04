@@ -1,5 +1,9 @@
 use crate::state::{Office, ThreadDraft, WorkspaceView};
 use bevy::prelude::*;
+use deskbound_protocol::{
+    application::{AgentConfiguration, Document},
+    settings::SettingsDocument,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs;
@@ -14,12 +18,24 @@ struct SavedWorkspace {
     project: String,
     recent_projects: Vec<String>,
     selected_task: Option<String>,
+    selected_objective: Option<String>,
     selected_agent: String,
     task_title: String,
-    work_view: bool,
     ui_scale: f32,
     reduced_motion: bool,
     thread_drafts: BTreeMap<String, ThreadDraft>,
+    chief_draft: String,
+    chief_drafts: BTreeMap<String, String>,
+    objective_goal: String,
+    objective_project: String,
+    settings_document: Option<SettingsDocument>,
+    project_settings_document: Option<SettingsDocument>,
+    settings_global_dirty: bool,
+    settings_project_dirty: bool,
+    configuration_draft: Option<AgentConfiguration>,
+    configuration_original: Option<AgentConfiguration>,
+    document_draft: Option<Document>,
+    document_original: Option<Document>,
 }
 
 impl SavedWorkspace {
@@ -44,12 +60,42 @@ impl SavedWorkspace {
             project: office.project.clone(),
             recent_projects: office.recent_projects.clone(),
             selected_task: office.selected_task.clone(),
+            selected_objective: office.workflow.selected_objective.clone(),
             selected_agent: office.selected_agent.clone(),
             task_title: office.task_title.clone(),
-            work_view: office.workspace_view == WorkspaceView::Work,
             ui_scale: office.ui_scale,
             reduced_motion: office.reduced_motion,
             thread_drafts,
+            chief_draft: office.workflow.chief_message.clone(),
+            chief_drafts: office.workflow.chief_drafts.clone(),
+            objective_goal: office.workflow.objective_goal.clone(),
+            objective_project: office.workflow.objective_project.clone(),
+            settings_document: office
+                .settings_global_dirty
+                .then(|| office.settings_document.clone())
+                .flatten(),
+            project_settings_document: office
+                .settings_project_dirty
+                .then(|| office.project_settings_document.clone())
+                .flatten(),
+            settings_global_dirty: office.settings_global_dirty,
+            settings_project_dirty: office.settings_project_dirty,
+            configuration_draft: office
+                .configuration_dirty
+                .then(|| office.configuration.clone())
+                .flatten(),
+            configuration_original: office
+                .configuration_dirty
+                .then(|| office.configuration_original.clone())
+                .flatten(),
+            document_draft: office
+                .document_dirty
+                .then(|| office.document.clone())
+                .flatten(),
+            document_original: office
+                .document_dirty
+                .then(|| office.document_original.clone())
+                .flatten(),
         }
     }
 
@@ -61,11 +107,27 @@ impl SavedWorkspace {
             office.selected_agent = self.selected_agent;
         }
         office.task_title = self.task_title;
-        office.workspace_view = if self.work_view {
-            WorkspaceView::Work
-        } else {
-            WorkspaceView::Office
-        };
+        office.workspace_view = WorkspaceView::Work;
+        office.workflow.selected_objective = self.selected_objective;
+        office.workflow.chief_message = self.chief_draft;
+        office.workflow.chief_drafts = self.chief_drafts;
+        office.workflow.objective_goal = self.objective_goal;
+        office.workflow.objective_project = self.objective_project;
+        office.workflow.objective_form_open = !office.workflow.objective_goal.is_empty();
+        office.settings_document = self.settings_document;
+        office.project_settings_document = self.project_settings_document;
+        office.settings_global_dirty = self.settings_global_dirty;
+        office.settings_project_dirty = self.settings_project_dirty;
+        office.configuration = self.configuration_draft;
+        office.configuration_original = self.configuration_original;
+        office.configuration_dirty = office.configuration.is_some();
+        office.document = self.document_draft;
+        office.document_original = self.document_original;
+        office.document_dirty = office.document.is_some();
+        office.settings_dirty = office.settings_global_dirty
+            || office.settings_project_dirty
+            || office.configuration_dirty
+            || office.document_dirty;
         office.ui_scale = if (1. ..=1.5).contains(&self.ui_scale) {
             self.ui_scale
         } else {
@@ -257,5 +319,12 @@ mod tests {
         }
         .restore(&mut office);
         assert_eq!(office.ui_scale, 1.25);
+    }
+    #[test]
+    fn chief_workspace_restore_keeps_legacy_office_overlay_disabled() {
+        let mut office = Office::new("http://127.0.0.1".into(), false, false, None);
+        assert_eq!(office.workspace_view, WorkspaceView::Work);
+        SavedWorkspace::default().restore(&mut office);
+        assert_eq!(office.workspace_view, WorkspaceView::Work);
     }
 }
