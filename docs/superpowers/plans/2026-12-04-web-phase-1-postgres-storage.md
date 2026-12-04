@@ -167,11 +167,11 @@ pub fn probe_database_lock(database_url: &str) -> Result<(), StartupError>;   //
 
 `open_with(…, None)` behaves exactly like `open`. With `Some(url)`, the service keeps the data-directory `fs2` lock, opens one extra `postgres::Client` that takes `pg_try_advisory_lock(4379000)` and is held in a new `Service` field for the service's lifetime, and points every `Database::open` call (worker, delivery, verification, workspaces) at `Backend::Postgres { url }`. Store the chosen `Backend` on `Service` and pass it where modules currently join `deskbound.sqlite` onto `data_dir`. `main.rs` reads `DATABASE_URL`; when present it calls `probe_database_lock` after `probe_instance_lock`, mapping a held lock to `StartupSignal::InstanceLocked` and a connection failure to `StartupSignal::Configuration`.
 
-- [ ] **Step 1: Write failing tests**: `second_service_on_same_database_is_instance_locked` (start the real binary twice with different data directories and the same temporary database; the second exits with code 3), `unreachable_database_is_a_configuration_failure` (`DATABASE_URL=postgres://u:secret-xyz@127.0.0.1:1/x`; exit code 2; stderr lacks `secret-xyz`), `postgres_service_survives_restart` (dispatch `ConfigureAgent`, stop, start again on the same database, snapshot shows the change).
-- [ ] **Step 2: Run** `cargo test -p deskbound-service --test postgres_lifecycle` — expected: FAIL.
-- [ ] **Step 3: Implement** `open_with`, `probe_database_lock`, and the `main.rs` wiring.
-- [ ] **Step 4: Run** `cargo test -p deskbound-service` with the test URL — expected: PASS.
-- [ ] **Step 5: Commit** — `feat(service): select PostgreSQL with DATABASE_URL and lock the database instance`
+- [x] **Step 1: Write failing tests**: `second_service_on_same_database_is_instance_locked` (start the real binary twice with different data directories and the same temporary database; the second exits with code 3), `unreachable_database_is_a_configuration_failure` (`DATABASE_URL=postgres://u:secret-xyz@127.0.0.1:1/x`; exit code 2; stderr lacks `secret-xyz`), `postgres_service_survives_restart` (dispatch `ConfigureAgent`, stop, start again on the same database, snapshot shows the change).
+- [x] **Step 2: Run** `cargo test -p deskbound-service --test postgres_lifecycle` — expected: FAIL.
+- [x] **Step 3: Implement** `open_with`, `probe_database_lock`, and the `main.rs` wiring.
+- [x] **Step 4: Run** `cargo test -p deskbound-service` with the test URL — expected: PASS.
+- [x] **Step 5: Commit** — `feat(service): select PostgreSQL with DATABASE_URL and lock the database instance`
 
 ### Task 5: Child processes never inherit service secrets
 

@@ -87,14 +87,20 @@ pub(crate) fn execute(
             arguments,
         } => run(service, task_id, program, arguments, scope),
         Command::CancelVerification { verification_id } => {
-            cancel(&service.data_dir, verification_id, scope)
+            cancel(&service.database_backend, verification_id, scope)
         }
-        Command::ListVerifications { task_id } => list(&service.data_dir, task_id, scope),
+        Command::ListVerifications { task_id } => list(&service.database_backend, task_id, scope),
         Command::ReadVerificationOutput {
             verification_id,
             offset,
             limit,
-        } => read_output(&service.data_dir, verification_id, *offset, *limit, scope),
+        } => read_output(
+            &service.database_backend,
+            verification_id,
+            *offset,
+            *limit,
+            scope,
+        ),
         _ => Err("Unsupported verification command".into()),
     }
 }
@@ -106,8 +112,8 @@ fn ensure_scope(scope: Option<&str>, task_id: &str) -> Result<(), String> {
     }
 }
 
-pub(crate) fn reconcile(data_dir: &Path) -> Result<(), String> {
-    let mut database = database(data_dir)?;
+pub(crate) fn reconcile(backend: &Backend) -> Result<(), String> {
+    let mut database = database(backend)?;
     let table_exists = database
         .query_one(
             match database.dialect() {
@@ -157,7 +163,7 @@ fn run(
     let stdout = create_private_file(&output_path)?;
     let stderr = stdout.try_clone().map_err(|error| error.to_string())?;
     let started_sequence = insert_running(
-        &service.data_dir,
+        &service.database_backend,
         &verification_id,
         &task.id,
         task.run_id.as_str(),
@@ -168,7 +174,7 @@ fn run(
         &output_path,
     )?;
     spawn_runner(
-        service.data_dir.clone(),
+        service.database_backend.clone(),
         verification_id.clone(),
         worktree.clone(),
         program.to_owned(),
@@ -223,7 +229,7 @@ fn validate_command(program: &str, arguments: &[String]) -> Result<(), String> {
 
 #[allow(clippy::too_many_arguments)]
 fn insert_running(
-    data_dir: &Path,
+    backend: &Backend,
     verification_id: &str,
     task_id: &str,
     run_id: &str,
@@ -234,7 +240,7 @@ fn insert_running(
     output_path: &Path,
 ) -> Result<u64, String> {
     let arguments = serde_json::to_string(arguments).map_err(|error| error.to_string())?;
-    let mut database = database(data_dir)?;
+    let mut database = database(backend)?;
     let sequence = database.transaction(|database| {
         let sequence = database
             .query_one(
@@ -266,7 +272,7 @@ fn insert_running(
 
 #[allow(clippy::too_many_arguments)]
 fn spawn_runner(
-    data_dir: PathBuf,
+    backend: Backend,
     verification_id: String,
     worktree: PathBuf,
     program: String,
@@ -276,7 +282,6 @@ fn spawn_runner(
 ) -> Result<(), String> {
     let (sender, receiver) = mpsc::channel();
     let thread_id = verification_id.clone();
-    let thread_data_dir = data_dir.clone();
     thread::Builder::new()
         .name(format!("verification-{verification_id}"))
         .spawn(move || {
@@ -286,7 +291,7 @@ fn spawn_runner(
                 Err(error) => {
                     let reason = error.to_string();
                     let _ = persist_terminal(
-                        &thread_data_dir,
+                        &backend,
                         &thread_id,
                         &VerificationState::Failed {
                             reason: reason.clone(),
@@ -334,7 +339,7 @@ fn spawn_runner(
                     },
                 }
             };
-            let _ = persist_terminal(&thread_data_dir, &thread_id, &state);
+            let _ = persist_terminal(&backend, &thread_id, &state);
         })
         .map_err(|error| error.to_string())?;
     receiver
@@ -380,8 +385,12 @@ fn wait_for_exit(owned: &OwnedProcess) -> Option<std::process::ExitStatus> {
     }
 }
 
-fn cancel(data_dir: &Path, verification_id: &str, scope: Option<&str>) -> Result<Response, String> {
-    let mut database = database(data_dir)?;
+fn cancel(
+    backend: &Backend,
+    verification_id: &str,
+    scope: Option<&str>,
+) -> Result<Response, String> {
+    let mut database = database(backend)?;
     let stored = read_stored(&mut database, verification_id)?.ok_or("Unknown verification")?;
     ensure_scope(scope, &stored.task_id)?;
     if !matches!(
@@ -410,7 +419,7 @@ fn cancel(data_dir: &Path, verification_id: &str, scope: Option<&str>) -> Result
     owned.cancelled.store(true, Ordering::SeqCst);
     signal_owned(&owned)?;
     wait_owned_exit(&owned)?;
-    persist_state_if_running(data_dir, verification_id, &VerificationState::Cancelled)?;
+    persist_state_if_running(backend, verification_id, &VerificationState::Cancelled)?;
     let stored = read_stored(&mut database, verification_id)?.ok_or("Unknown verification")?;
     Ok(Response::Verification {
         verification: Box::new(stored.into_run()?),
@@ -482,20 +491,20 @@ fn process_identity(pid: u32) -> Option<String> {
     }
 }
 
-fn list(data_dir: &Path, task_id: &str, scope: Option<&str>) -> Result<Response, String> {
+fn list(backend: &Backend, task_id: &str, scope: Option<&str>) -> Result<Response, String> {
     ensure_scope(scope, task_id)?;
     let query = format!(
         "SELECT {VERIFICATION_COLUMNS} FROM verification_runs WHERE task_id=?1 ORDER BY created_sequence ASC"
     );
     let mut verifications = Vec::new();
-    for row in database(data_dir)?.query(&query, &[task_id.into()])? {
+    for row in database(backend)?.query(&query, &[task_id.into()])? {
         verifications.push(stored_from_row(&row)?.into_run()?);
     }
     Ok(Response::Verifications { verifications })
 }
 
 fn read_output(
-    data_dir: &Path,
+    backend: &Backend,
     verification_id: &str,
     offset: u64,
     limit: usize,
@@ -504,7 +513,7 @@ fn read_output(
     if limit == 0 || limit > MAXIMUM_VERIFICATION_OUTPUT_PAGE_BYTES {
         return Err("Verification output page limit must be between 1 and 64 KiB".into());
     }
-    let mut database = database(data_dir)?;
+    let mut database = database(backend)?;
     let stored = read_stored(&mut database, verification_id)?.ok_or("Unknown verification")?;
     ensure_scope(scope, &stored.task_id)?;
     let output_path = Path::new(&stored.output_path);
@@ -550,12 +559,12 @@ fn read_output(
 }
 
 fn persist_state_if_running(
-    data_dir: &Path,
+    backend: &Backend,
     verification_id: &str,
     state: &VerificationState,
 ) -> Result<(), String> {
     let (encoded, exit_code) = encode_terminal(state)?;
-    database(data_dir)?.execute(
+    database(backend)?.execute(
         "UPDATE verification_runs SET state=?2, exit_code=?3 WHERE id=?1 AND state='running'",
         &[verification_id.into(), encoded.into(), exit_code.into()],
     )?;
@@ -563,17 +572,17 @@ fn persist_state_if_running(
 }
 
 fn persist_terminal(
-    data_dir: &Path,
+    backend: &Backend,
     verification_id: &str,
     state: &VerificationState,
 ) -> Result<(), String> {
     let (encoded, exit_code) = encode_terminal(state)?;
-    let stored = read_stored(&mut database(data_dir)?, verification_id)?
+    let stored = read_stored(&mut database(backend)?, verification_id)?
         .ok_or("Verification record disappeared")?;
     let total_bytes = std::fs::metadata(&stored.output_path)
         .map(|metadata| metadata.len())
         .unwrap_or(stored.total_bytes.max(0) as u64);
-    database(data_dir)?.execute(
+    database(backend)?.execute(
         "UPDATE verification_runs SET
             state=CASE WHEN state='running' THEN ?2 ELSE state END,
             exit_code=CASE WHEN state='running' THEN ?3 ELSE exit_code END,
@@ -589,10 +598,8 @@ fn persist_terminal(
     Ok(())
 }
 
-fn database(data_dir: &Path) -> Result<Database, String> {
-    Ok(Database::open(&Backend::Sqlite {
-        path: data_dir.join("deskbound.sqlite"),
-    })?)
+fn database(backend: &Backend) -> Result<Database, String> {
+    Ok(Database::open(backend)?)
 }
 
 fn read_stored(
@@ -749,12 +756,13 @@ mod tests {
         let directory = TemporaryDirectory::new("verification-reconcile")?;
         let service =
             Service::open(&directory.0, TOKEN.into()).map_err(|error| error.to_string())?;
+        let backend = service.database_backend.clone();
         let output_directory = directory.0.join("verification");
         create_private_directory(&output_directory)?;
         let output_path = output_directory.join("reconcile.log");
         create_private_file(&output_path)?;
         insert_running(
-            &directory.0,
+            &backend,
             "reconcile-verification",
             "task",
             "run",
@@ -765,8 +773,8 @@ mod tests {
             &output_path,
         )?;
         drop(service);
-        reconcile(&directory.0)?;
-        let stored = read_stored(&mut database(&directory.0)?, "reconcile-verification")?
+        reconcile(&backend)?;
+        let stored = read_stored(&mut database(&backend)?, "reconcile-verification")?
             .ok_or("Verification row is missing")?;
         assert_eq!(stored.into_run()?.state, VerificationState::Interrupted);
         Ok(())
@@ -777,6 +785,7 @@ mod tests {
         let directory = TemporaryDirectory::new("verification-terminal-metadata")?;
         let service =
             Service::open(&directory.0, TOKEN.into()).map_err(|error| error.to_string())?;
+        let backend = service.database_backend.clone();
         let output_directory = directory.0.join("verification");
         create_private_directory(&output_directory)?;
         let output_path = output_directory.join("terminal.log");
@@ -784,7 +793,7 @@ mod tests {
         let output = vec![b'x'; 65_536];
         std::fs::write(&output_path, &output).map_err(|error| error.to_string())?;
         insert_running(
-            &directory.0,
+            &backend,
             "terminal-verification",
             "terminal-task",
             "terminal-run",
@@ -796,12 +805,12 @@ mod tests {
         )?;
 
         persist_terminal(
-            &directory.0,
+            &backend,
             "terminal-verification",
             &VerificationState::Completed { exit_code: 0 },
         )?;
 
-        let stored = read_stored(&mut database(&directory.0)?, "terminal-verification")?
+        let stored = read_stored(&mut database(&backend)?, "terminal-verification")?
             .ok_or("Verification record disappeared")?;
         assert_eq!(
             decode_state(&stored.state, stored.exit_code)?,
@@ -875,7 +884,7 @@ mod tests {
         bytes.extend_from_slice(b"tail");
         std::fs::write(&output_path, &bytes).map_err(|error| error.to_string())?;
         insert_running(
-            &directory.0,
+            &service.database_backend,
             "paging-verification",
             "task",
             "run",

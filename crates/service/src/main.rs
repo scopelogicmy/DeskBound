@@ -10,7 +10,8 @@ use std::{
 mod lifecycle;
 
 use lifecycle::{
-    LaunchRecordAssessment, LaunchRecordFile, StartupError, StartupSignal, probe_instance_lock,
+    LaunchRecordAssessment, LaunchRecordFile, StartupError, StartupSignal, probe_database_lock,
+    probe_instance_lock,
 };
 
 #[tokio::main]
@@ -49,13 +50,30 @@ async fn run() -> Result<(), StartupError> {
         StartupError::new(StartupSignal::Configuration, "DESKBOUND_TOKEN is required")
     })?;
 
+    let database_url = std::env::var("DATABASE_URL")
+        .ok()
+        .filter(|url| !url.is_empty());
+
     probe_instance_lock(&directory)?;
-    let service = Service::open(&directory, token).map_err(|error| {
+    let service_directory = directory.clone();
+    let service = tokio::task::spawn_blocking(move || {
+        if let Some(url) = &database_url {
+            probe_database_lock(url)?;
+        }
+        Service::open_with(&service_directory, token, database_url).map_err(|error| {
+            StartupError::new(
+                StartupSignal::IncompatibleService,
+                format!("service rejected startup: {error}"),
+            )
+        })
+    })
+    .await
+    .map_err(|error| {
         StartupError::new(
             StartupSignal::IncompatibleService,
-            format!("service rejected startup: {error}"),
+            format!("service startup stopped: {error}"),
         )
-    })?;
+    })??;
     let data_dir = directory.canonicalize().map_err(|error| {
         StartupError::new(
             StartupSignal::Configuration,

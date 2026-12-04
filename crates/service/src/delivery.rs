@@ -1,4 +1,4 @@
-use crate::persistence::database::{Backend, Database};
+use crate::persistence::database::Database;
 use crate::{Service, hash, new_id};
 use deskbound_protocol::AgentRole;
 use deskbound_protocol::application::*;
@@ -176,7 +176,7 @@ pub(crate) fn mutate(
 }
 
 pub(crate) fn reconcile(service: &Arc<Service>, admin: &str) -> Result<(), String> {
-    let mut database = open_database(&service.data_dir)?;
+    let mut database = service.open_database()?;
     let claimed = database
         .query(
             "SELECT id,planner_task_id FROM delivery_effects WHERE state='running'",
@@ -214,16 +214,16 @@ pub(crate) fn reconcile(service: &Arc<Service>, admin: &str) -> Result<(), Strin
 }
 
 pub(crate) fn run_pending(service: &Arc<Service>, admin: &str) -> Result<(), String> {
-    let Some(effect) = claim_delivery_effect(&service.data_dir)? else {
+    let Some(effect) = claim_delivery_effect(service)? else {
         return Ok(());
     };
     match execute_effect(service, admin, &effect) {
         Ok(()) => {
-            set_effect_state(&service.data_dir, &effect.id, "completed")?;
+            set_effect_state(service, &effect.id, "completed")?;
             Ok(())
         }
         Err(reason) => {
-            let _ = set_effect_state(&service.data_dir, &effect.id, "failed");
+            let _ = set_effect_state(service, &effect.id, "failed");
             let _ = service.dispatch(
                 admin,
                 Request {
@@ -303,8 +303,8 @@ fn builder_base(snapshot: &Snapshot, planner_task_id: &str, attempt: u8) -> Opti
         .and_then(|task| task.base_revision.clone())
 }
 
-fn claim_delivery_effect(data_dir: &Path) -> Result<Option<ClaimedEffect>, String> {
-    let mut database = open_database(data_dir)?;
+fn claim_delivery_effect(service: &Service) -> Result<Option<ClaimedEffect>, String> {
+    let mut database = service.open_database()?;
     database.transaction(|database| {
         let Some(row) = database.query_optional(
             "SELECT id,planner_task_id,attempt FROM delivery_effects WHERE state='pending' ORDER BY created_sequence,rowid LIMIT 1",
@@ -326,18 +326,12 @@ fn claim_delivery_effect(data_dir: &Path) -> Result<Option<ClaimedEffect>, Strin
     })
 }
 
-fn set_effect_state(data_dir: &Path, id: &str, state: &str) -> Result<(), String> {
-    open_database(data_dir)?.execute(
+fn set_effect_state(service: &Service, id: &str, state: &str) -> Result<(), String> {
+    service.open_database()?.execute(
         "UPDATE delivery_effects SET state=?2 WHERE id=?1",
         &[id.into(), state.into()],
     )?;
     Ok(())
-}
-
-fn open_database(data_dir: &Path) -> Result<Database, String> {
-    Ok(Database::open(&Backend::Sqlite {
-        path: data_dir.join("deskbound.sqlite"),
-    })?)
 }
 
 fn start_delivery(

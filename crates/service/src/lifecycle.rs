@@ -209,6 +209,17 @@ pub fn probe_instance_lock(data_dir: &Path) -> Result<(), StartupError> {
     outcome
 }
 
+pub fn probe_database_lock(database_url: &str) -> Result<(), StartupError> {
+    match deskbound_service::database_lock_available(database_url) {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(StartupError::new(
+            StartupSignal::InstanceLocked,
+            "another service already owns this database",
+        )),
+        Err(error) => Err(StartupError::new(StartupSignal::Configuration, error)),
+    }
+}
+
 pub fn process_is_running(pid: u32) -> bool {
     if pid == 0 {
         return false;

@@ -5,6 +5,7 @@ pub(crate) mod conversations;
 pub(crate) mod database;
 mod migrations;
 mod postgres_backend;
+pub(crate) use postgres_backend::{InstanceLock, InstanceLockOutcome, acquire_instance_lock};
 mod postgres_schema;
 mod worker;
 pub(crate) use worker::DatabaseWorker;

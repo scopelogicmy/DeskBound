@@ -4,6 +4,7 @@ use postgres::{
     config::{Host, SslMode},
     types::{ToSql, Type},
 };
+use std::{sync::mpsc, thread};
 use tokio_postgres_rustls::MakeRustlsConnect;
 
 pub(super) const BEGIN_SERIALIZED_WRITE: &str = "BEGIN; SELECT pg_advisory_xact_lock(4379001);";
@@ -60,6 +61,57 @@ fn tls_connector() -> MakeRustlsConnect {
         .with_root_certificates(roots)
         .with_no_client_auth();
     MakeRustlsConnect::new(config)
+}
+
+const INSTANCE_LOCK_KEY: i64 = 4379000;
+
+pub(crate) enum InstanceLockOutcome {
+    Acquired(InstanceLock),
+    HeldElsewhere,
+}
+
+pub(crate) struct InstanceLock {
+    _release: mpsc::Sender<()>,
+}
+
+pub(crate) fn acquire_instance_lock(url: &str) -> Result<InstanceLockOutcome, DatabaseFailure> {
+    let url = url.to_owned();
+    let (outcome_sender, outcome_receiver) = mpsc::sync_channel(1);
+    let (release_sender, release_receiver) = mpsc::channel::<()>();
+    thread::Builder::new()
+        .name("deskbound-database-lock".into())
+        .spawn(move || {
+            let acquired = connect(&url).and_then(|mut client| {
+                let acquired: bool = client
+                    .query_one("SELECT pg_try_advisory_lock($1)", &[&INSTANCE_LOCK_KEY])?
+                    .try_get(0)?;
+                Ok((client, acquired))
+            });
+            match acquired {
+                Ok((client, true)) => {
+                    let _ = outcome_sender.send(Ok(true));
+                    let _ = release_receiver.recv();
+                    drop(client);
+                }
+                Ok((_, false)) => {
+                    let _ = outcome_sender.send(Ok(false));
+                }
+                Err(failure) => {
+                    let _ = outcome_sender.send(Err(failure));
+                }
+            }
+        })
+        .map_err(|error| DatabaseFailure::new(error.to_string()))?;
+    match outcome_receiver.recv() {
+        Ok(Ok(true)) => Ok(InstanceLockOutcome::Acquired(InstanceLock {
+            _release: release_sender,
+        })),
+        Ok(Ok(false)) => Ok(InstanceLockOutcome::HeldElsewhere),
+        Ok(Err(failure)) => Err(failure),
+        Err(_) => Err(DatabaseFailure::new(
+            "Database lock thread stopped unexpectedly",
+        )),
+    }
 }
 
 pub(super) fn execute(

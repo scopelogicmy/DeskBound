@@ -21,10 +21,18 @@ use tokio::sync::broadcast;
 pub type Failure = Box<dyn std::error::Error + Send + Sync>;
 pub use transport::serve;
 
+pub fn database_lock_available(database_url: &str) -> Result<bool, String> {
+    match persistence::acquire_instance_lock(database_url)? {
+        persistence::InstanceLockOutcome::Acquired(_) => Ok(true),
+        persistence::InstanceLockOutcome::HeldElsewhere => Ok(false),
+    }
+}
+
 pub struct Service {
     database: persistence::DatabaseWorker,
-    database_backend: persistence::database::Backend,
+    pub(crate) database_backend: persistence::database::Backend,
     _instance_lock: std::fs::File,
+    _database_lock: Option<persistence::InstanceLock>,
     pub(crate) shutting_down: std::sync::atomic::AtomicBool,
     admin_hash: String,
     admin_token: String,
@@ -55,6 +63,14 @@ pub(crate) fn new_id() -> String {
 
 impl Service {
     pub fn open(data_dir: &Path, admin_token: String) -> Result<Arc<Self>, Failure> {
+        Self::open_with(data_dir, admin_token, None)
+    }
+
+    pub fn open_with(
+        data_dir: &Path,
+        admin_token: String,
+        database_url: Option<String>,
+    ) -> Result<Arc<Self>, Failure> {
         if admin_token.len() < 24 {
             return Err("Admin token must be at least 24 characters".into());
         }
@@ -74,13 +90,27 @@ impl Service {
         instance_lock
             .try_lock_exclusive()
             .map_err(|_| "Another service already owns this data directory")?;
-        let database_backend = persistence::database::Backend::Sqlite {
-            path: data_dir.join("deskbound.sqlite"),
+        let (database_backend, database_lock) = match database_url {
+            None => (
+                persistence::database::Backend::Sqlite {
+                    path: data_dir.join("deskbound.sqlite"),
+                },
+                None,
+            ),
+            Some(url) => match persistence::acquire_instance_lock(&url)? {
+                persistence::InstanceLockOutcome::Acquired(lock) => {
+                    (persistence::database::Backend::Postgres { url }, Some(lock))
+                }
+                persistence::InstanceLockOutcome::HeldElsewhere => {
+                    return Err("Another service already owns this database".into());
+                }
+            },
         };
         let database = persistence::DatabaseWorker::open(database_backend.clone())?;
         let (changes, _) = broadcast::channel(128);
         let service = Arc::new(Self {
             _instance_lock: instance_lock,
+            _database_lock: database_lock,
             shutting_down: std::sync::atomic::AtomicBool::new(false),
             database,
             database_backend,
@@ -273,7 +303,7 @@ impl Service {
     }
 
     fn recover(self: &Arc<Self>) -> Result<(), Failure> {
-        verification::reconcile(&self.data_dir)?;
+        verification::reconcile(&self.database_backend)?;
         delivery::reconcile(self, &self.admin_token)?;
         self.database.recover().map_err(|error| error.to_string())?;
         Ok(())
