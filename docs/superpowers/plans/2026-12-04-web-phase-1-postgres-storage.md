@@ -197,11 +197,11 @@ pub fn probe_database_lock(database_url: &str) -> Result<(), StartupError>;   //
 
 Each journey's body becomes `fn run_journey(database_url: Option<&str>) -> Result<(), Failure>`. `ServiceProcess::start` takes `database_url: Option<&str>`: `Some` sets `DATABASE_URL`, `None` calls `.env_remove("DATABASE_URL")`. Restarts within a journey reuse the same URL. The existing test functions call `run_journey(None)`; new functions `gate_a_journey_on_postgres` and `delivery_journey_on_postgres` create a temporary database and call `run_journey(Some(url))`, or skip as described in "Test database".
 
-- [ ] **Step 1: Add the PostgreSQL test functions** and the `database_url` parameter.
-- [ ] **Step 2: Run** `cargo test -p deskbound-acceptance --test gate_a_journey` and `--test delivery_journey` with `DESKBOUND_TEST_DATABASE_URL` set and with `DATABASE_URL=postgres://invalid` exported in the shell — expected: all four tests PASS (the SQLite runs ignore the stray variable).
-- [ ] **Step 3: Run the full check list**: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (with the test URL), `python3 scripts/check_boundaries.py` — expected: all pass.
-- [ ] **Step 4: Measure**: `python3 scripts/measure_combined.py --launch` on SQLite still meets the 200 MB combined budget; record the PostgreSQL-mode service resident memory under the connected workload in the commit message body (the 100 MB web budget is a proposal pending approval).
-- [ ] **Step 5: Commit** — `test(acceptance): run connected journeys on SQLite and PostgreSQL`
+- [x] **Step 1: Add the PostgreSQL test functions** and the `database_url` parameter.
+- [x] **Step 2: Run** `cargo test -p deskbound-acceptance --test gate_a_journey` and `--test delivery_journey` with `DESKBOUND_TEST_DATABASE_URL` set and with `DATABASE_URL=postgres://invalid` exported in the shell — expected: all four tests PASS (the SQLite runs ignore the stray variable).
+- [x] **Step 3: Run the full check list**: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (with the test URL), `python3 scripts/check_boundaries.py` — expected: all pass.
+- [x] **Step 4: Measure**: `python3 scripts/measure_combined.py --launch` on SQLite still meets the 200 MB combined budget; record the PostgreSQL-mode service resident memory under the connected workload in the commit message body (the 100 MB web budget is a proposal pending approval).
+- [x] **Step 5: Commit** — `test(acceptance): run connected journeys on SQLite and PostgreSQL`
 
 ## Done when
 

@@ -1881,6 +1881,7 @@ name = "deskbound-acceptance"
 version = "0.1.0"
 dependencies = [
  "deskbound-protocol",
+ "postgres",
  "reqwest",
  "serde",
  "serde_json",

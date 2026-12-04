@@ -133,6 +133,7 @@ impl ServiceProcess {
             .arg("--port")
             .arg("0")
             .env("DESKBOUND_TOKEN", token)
+            .env_remove("DATABASE_URL")
             .stdout(Stdio::piped())
             .stderr(Stdio::from(stderr))
             .spawn()

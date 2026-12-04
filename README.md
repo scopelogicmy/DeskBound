@@ -70,6 +70,24 @@ python3 scripts/check_boundaries.py
 
 The connected acceptance journey drives a real service, repository, worktree, failing executable check, repair, checkpoint, inspection, verification, explicit fast-forward, second run, and reopen. Lifecycle tests use real service processes. Candidate inspection caps a single diff at 4 MiB and the application lock assumes the target repository stores `.git` as a directory. Native graphical Gate A and a bounded live-Codex repo journey remain unverified, so these checks do not constitute release acceptance.
 
+## Run the service on PostgreSQL
+
+The desktop always keeps its own SQLite database. A headless service uses PostgreSQL when `DATABASE_URL` is set:
+
+```sh
+docker run -d --name deskbound-postgres -e POSTGRES_PASSWORD=deskbound -p 55432:5432 postgres:17
+DATABASE_URL=postgres://postgres:deskbound@127.0.0.1:55432/postgres \
+  DESKBOUND_TOKEN=... ./target/release/deskbound-service --data-dir NEW_DIRECTORY
+```
+
+The service creates its schema on first start and holds a PostgreSQL advisory lock, so a second service on the same database exits with code 3. An unreachable database exits with code 2. Local hosts connect without TLS unless the URL sets `sslmode`; other hosts require TLS verified against public web roots. The data directory still holds the service lock, launch record, and verification output. Child processes never inherit `DATABASE_URL` or `DESKBOUND_TOKEN`.
+
+To run the PostgreSQL tests, point `DESKBOUND_TEST_DATABASE_URL` at a server where the user can create databases; each test creates and drops its own database. Without it, those tests print `skipped` and pass.
+
+```sh
+DESKBOUND_TEST_DATABASE_URL=postgres://postgres:deskbound@127.0.0.1:55432/postgres cargo test --workspace
+```
+
 ## Package for macOS
 
 ```sh
