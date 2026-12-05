@@ -7,7 +7,21 @@ use std::collections::{HashMap, HashSet, VecDeque};
 const MAXIMUM_PRIORITY_COMPONENT: usize = 32;
 const AGING_PROMOTION_SEQUENCE_DISTANCE: u64 = (MAXIMUM_PRIORITY_COMPONENT + 1) as u64;
 
+#[cfg(test)]
 pub(crate) fn admit(tasks: &mut [TaskRecord]) -> Vec<String> {
+    admit_with_capacity(tasks, MAXIMUM_AGENTS_PER_ROLE as u8)
+}
+
+#[cfg(test)]
+pub(crate) fn admit_with_capacity(tasks: &mut [TaskRecord], capacity: u8) -> Vec<String> {
+    admit_with_project_capacities(tasks, capacity, &HashMap::new())
+}
+
+pub(crate) fn admit_with_project_capacities(
+    tasks: &mut [TaskRecord],
+    capacity: u8,
+    project_capacities: &HashMap<String, u8>,
+) -> Vec<String> {
     let indices_by_id: HashMap<_, _> = tasks
         .iter()
         .enumerate()
@@ -107,6 +121,24 @@ pub(crate) fn admit(tasks: &mut [TaskRecord]) -> Vec<String> {
     });
     let mut admitted = Vec::new();
     for index in indices {
+        if tasks[index].configuration.role != deskbound_protocol::AgentRole::Chief {
+            let project_capacity = project_capacities
+                .get(&tasks[index].spec.project_path)
+                .copied()
+                .unwrap_or(capacity);
+            let active_in_project = tasks
+                .iter()
+                .filter(|task| {
+                    task.configuration.role.capacity_role()
+                        == tasks[index].configuration.role.capacity_role()
+                        && task.spec.project_path == tasks[index].spec.project_path
+                        && task.state.desk().is_some()
+                })
+                .count();
+            if active_in_project >= usize::from(project_capacity) {
+                continue;
+            }
+        }
         if tasks.iter().any(|task| {
             task.spec.agent_id == tasks[index].spec.agent_id && task.state.desk().is_some()
         }) {
@@ -114,11 +146,19 @@ pub(crate) fn admit(tasks: &mut [TaskRecord]) -> Vec<String> {
         }
         let occupied: HashSet<_> = tasks
             .iter()
-            .filter(|task| task.configuration.role == tasks[index].configuration.role)
+            .filter(|task| {
+                task.configuration.role.capacity_role()
+                    == tasks[index].configuration.role.capacity_role()
+            })
             .filter_map(|task| task.state.desk())
             .collect();
-        if let Some(desk) = (0..MAXIMUM_AGENTS_PER_ROLE as u8).find(|desk| !occupied.contains(desk))
-        {
+        let role_capacity =
+            if tasks[index].configuration.role == deskbound_protocol::AgentRole::Chief {
+                1
+            } else {
+                capacity.min(MAXIMUM_AGENTS_PER_ROLE as u8)
+            };
+        if let Some(desk) = (0..role_capacity).find(|desk| !occupied.contains(desk)) {
             tasks[index].state = TaskState::Running { desk };
             admitted.push(tasks[index].id.clone());
         }
@@ -512,5 +552,27 @@ mod tests {
         assert!(admit(&mut tasks).is_empty());
         assert_eq!(tasks[0].state, TaskState::Cancelling { desk: 2 });
         assert_eq!(tasks[1].state, TaskState::Queued);
+    }
+    #[test]
+    fn migrated_review_roles_share_one_capacity_pool() {
+        let mut tasks = vec![
+            task("old-review-a", "a", AgentRole::Reviewer, 0),
+            task("old-review-b", "b", AgentRole::Reviewer, 1),
+            task("new-breaker", "c", AgentRole::Breaker, 2),
+            task("old-test", "d", AgentRole::Tester, 3),
+        ];
+        assert_eq!(admit(&mut tasks).len(), 3);
+        assert_eq!(tasks[3].state, TaskState::Queued);
+    }
+
+    #[test]
+    fn chief_has_a_separate_bounded_slot() {
+        let mut tasks = vec![
+            task("build", "builder", AgentRole::Builder, 0),
+            task("chief-one", "chief-one", AgentRole::Chief, 1),
+            task("chief-two", "chief-two", AgentRole::Chief, 2),
+        ];
+        assert_eq!(admit_with_capacity(&mut tasks, 1).len(), 2);
+        assert_eq!(tasks[2].state, TaskState::Queued);
     }
 }

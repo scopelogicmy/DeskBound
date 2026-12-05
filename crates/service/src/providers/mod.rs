@@ -231,6 +231,27 @@ impl Reporter<'_> {
         .await
     }
 
+    async fn usage(
+        &self,
+        usage: &deskbound_protocol::workflow::ProviderUsage,
+    ) -> Result<(), String> {
+        self.service
+            .dispatch_async(
+                self.admin,
+                Request {
+                    command_id: new_id(),
+                    command: Command::RecordProviderUsage {
+                        task_id: self.task_id.to_owned(),
+                        usage: usage.clone(),
+                    },
+                },
+            )
+            .await
+            .result
+            .map(|_| ())
+            .map_err(|error| error.message)
+    }
+
     async fn report(&self, message: ReportedMessage) -> Result<(), String> {
         self.service
             .dispatch_async(
@@ -292,6 +313,10 @@ fn session_configuration(
     let endpoint = service.mcp_url()?;
     let resolved = crate::configuration::resolve(task)?;
     let mut instructions = task.configuration.instructions.clone();
+    let mut database = service.open_database()?;
+    if let Some(context) = crate::chief::context(&mut database, &service.snapshot()?, &task.id)? {
+        instructions.push_str(&context);
+    }
     instructions.push_str(&format!("\nDeskBound task ID: {}. Original project: {}. Use DeskBound MCP tools for delegation; native subagents are disabled. Child TaskSpec parent_task_id must be this task ID and project_path must be the original project. Do not call finish_task before your actual work is complete.",task.id,task.spec.project_path));
     match (&task.delivery, task.configuration.role) {
         (Some(_), AgentRole::Builder) => instructions.push_str(
@@ -309,11 +334,29 @@ fn session_configuration(
         _ => {}
     }
     if task.continuation.is_some() {
-        let context = service.continuation_context(
+        let mut context = service.continuation_context(
             &task.thread_id,
             &task.spec.title,
             task.base_revision.clone(),
         )?;
+        if task.configuration.role == AgentRole::Chief {
+            context.messages.retain(|message| {
+                matches!(message.kind, MessageKind::User | MessageKind::Assistant)
+            });
+            let retained_from = context.messages.len().saturating_sub(8);
+            context.messages.drain(..retained_from);
+            for message in &mut context.messages {
+                if message.text.len() > 1024 {
+                    let mut end = 1024;
+                    while !message.text.is_char_boundary(end) {
+                        end -= 1;
+                    }
+                    message.text.truncate(end);
+                    context.truncated = true;
+                }
+            }
+            context.older_history = true;
+        }
         instructions.push_str(&continuation_instructions(task, &context));
     }
     for (path, text) in resolved.selected_skills {

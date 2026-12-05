@@ -101,6 +101,18 @@ async fn run_session(
     .await?;
     let mut native_thread = None;
     let mut turn_started = false;
+    let mut usage = deskbound_protocol::workflow::ProviderUsage {
+        task_id: task.id.clone(),
+        run_id: task.run_id.as_str().into(),
+        input_tokens: None,
+        cached_input_tokens: None,
+        output_tokens: None,
+        reasoning_output_tokens: None,
+        total_tokens: None,
+        compactions: 0,
+        model_calls: None,
+        provider_turns: 0,
+    };
     loop {
         let line = tokio::select! {
             line = lines.next_line() => line.map_err(|error| error.to_string())?,
@@ -115,6 +127,9 @@ async fn run_session(
             return Err("Provider exited before completing its turn".into());
         };
         let message: Value = serde_json::from_str(&line).map_err(|error| error.to_string())?;
+        if record_usage(&mut usage, &message) {
+            reporter.usage(&usage).await?;
+        }
         if let Some(error) = message.get("error") {
             return Err(format!("Provider protocol error: {error}"));
         }
@@ -174,6 +189,29 @@ async fn run_session(
                 native_thread,
             });
         }
+    }
+}
+
+fn record_usage(usage: &mut deskbound_protocol::workflow::ProviderUsage, message: &Value) -> bool {
+    match message["method"].as_str().unwrap_or("") {
+        "thread/tokenUsage/updated" => {
+            let total = &message["params"]["tokenUsage"]["total"];
+            usage.input_tokens = total["inputTokens"].as_u64();
+            usage.cached_input_tokens = total["cachedInputTokens"].as_u64();
+            usage.output_tokens = total["outputTokens"].as_u64();
+            usage.reasoning_output_tokens = total["reasoningOutputTokens"].as_u64();
+            usage.total_tokens = total["totalTokens"].as_u64();
+            true
+        }
+        "turn/started" => {
+            usage.provider_turns = usage.provider_turns.saturating_add(1);
+            true
+        }
+        "item/completed" if message["params"]["item"]["type"] == "contextCompaction" => {
+            usage.compactions = usage.compactions.saturating_add(1);
+            true
+        }
+        _ => false,
     }
 }
 

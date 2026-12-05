@@ -117,7 +117,7 @@ def inspect_bundle(bundle, version):
     contents = Path(bundle) / "Contents"
     problems = []
     executables = {}
-    for executable in package_macos.BUILD_PACKAGES:
+    for executable in package_macos.BUNDLED_EXECUTABLES:
         path = contents / "MacOS" / executable
         if not path.is_file():
             problems.append(f"{path} is missing")

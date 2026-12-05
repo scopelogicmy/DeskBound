@@ -152,8 +152,19 @@ fn run(
         .iter()
         .find(|task| task.id == task_id)
         .ok_or("Unknown task")?;
-    if scope.is_some() && task.configuration.role != AgentRole::Tester {
-        return Err("Only a tester task can run verification through its credential".into());
+    if scope.is_some() && task.state.is_terminal() {
+        return Err("Task credential expired".into());
+    }
+    if scope.is_some()
+        && !matches!(
+            task.configuration.role,
+            AgentRole::Tester | AgentRole::Breaker
+        )
+    {
+        return Err(
+            "Only a Breaker or legacy tester task can run verification through its credential"
+                .into(),
+        );
     }
     let worktree = crate::workspaces::recorded_worktree(task)?.to_path_buf();
     let candidate = CandidateRevision::parse(crate::workspaces::git_head(&worktree)?)?;

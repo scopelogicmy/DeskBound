@@ -262,10 +262,10 @@ mod tests {
                     let request: Request = serde_json::from_str(socket.read()?.to_text()?)?;
                     assert!(matches!(request.command, Command::Snapshot));
                     let frame = ServerFrame::Reply {
-                        reply: Reply {
+                        reply: Box::new(Reply {
                             command_id: request.command_id,
                             result: Ok(Response::Accepted),
-                        },
+                        }),
                     };
                     socket.send(Message::Text(serde_json::to_string(&frame)?.into()))?;
                     if attempt == 0 {
@@ -322,10 +322,10 @@ mod tests {
                 socket.read()?;
                 for index in 0..300 {
                     let frame = ServerFrame::Reply {
-                        reply: Reply {
+                        reply: Box::new(Reply {
                             command_id: format!("reply-{index}"),
                             result: Ok(Response::Accepted),
-                        },
+                        }),
                     };
                     socket.send(Message::Text(serde_json::to_string(&frame)?.into()))?;
                 }

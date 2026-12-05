@@ -97,6 +97,13 @@ impl Database {
         }
     }
 
+    pub(crate) fn json_text(&self, column: &str, path: &[&str]) -> String {
+        match self.dialect() {
+            Dialect::Sqlite => format!("json_extract({column},'$.{}')", path.join(".")),
+            Dialect::Postgres => format!("({column}::jsonb #>> '{{{}}}')", path.join(",")),
+        }
+    }
+
     pub(crate) fn sqlite_connection(&self) -> Option<&rusqlite::Connection> {
         match &self.connection {
             Connection::Sqlite(connection) => Some(connection),
@@ -159,6 +166,35 @@ impl Database {
             .ok_or_else(|| DatabaseFailure::new("Query returned no rows"))
     }
 
+    pub(crate) fn query_row<T>(
+        &mut self,
+        sql: &str,
+        values: &[Value],
+        read: impl FnOnce(&Row) -> Result<T, DatabaseFailure>,
+    ) -> Result<T, DatabaseFailure> {
+        read(&self.query_one(sql, values)?)
+    }
+
+    pub(crate) fn query_row_optional<T>(
+        &mut self,
+        sql: &str,
+        values: &[Value],
+        read: impl FnOnce(&Row) -> Result<T, DatabaseFailure>,
+    ) -> Result<Option<T>, DatabaseFailure> {
+        self.query_optional(sql, values)?
+            .map(|row| read(&row))
+            .transpose()
+    }
+
+    pub(crate) fn query_map<T>(
+        &mut self,
+        sql: &str,
+        values: &[Value],
+        read: impl FnMut(&Row) -> Result<T, DatabaseFailure>,
+    ) -> Result<Vec<T>, DatabaseFailure> {
+        self.query(sql, values)?.iter().map(read).collect()
+    }
+
     pub(crate) fn transaction<T, E: From<DatabaseFailure>>(
         &mut self,
         work: impl FnOnce(&mut Database) -> Result<T, E>,
@@ -167,7 +203,7 @@ impl Database {
             return Err(DatabaseFailure::new("Nested transactions are not supported").into());
         }
         match self.connection {
-            Connection::Sqlite(_) => self.execute_batch("BEGIN")?,
+            Connection::Sqlite(_) => self.execute_batch("BEGIN IMMEDIATE")?,
             Connection::Postgres(_) => {
                 self.execute_batch(postgres_backend::BEGIN_SERIALIZED_WRITE)?
             }
@@ -188,7 +224,150 @@ impl Database {
     }
 }
 
+pub(crate) trait ColumnValue: Sized {
+    fn from_column(value: &Value) -> Option<Self>;
+}
+
+impl ColumnValue for String {
+    fn from_column(value: &Value) -> Option<Self> {
+        match value {
+            Value::Text(text) => Some(text.clone()),
+            _ => None,
+        }
+    }
+}
+
+impl ColumnValue for i64 {
+    fn from_column(value: &Value) -> Option<Self> {
+        match value {
+            Value::Integer(number) => Some(*number),
+            _ => None,
+        }
+    }
+}
+
+impl ColumnValue for u64 {
+    fn from_column(value: &Value) -> Option<Self> {
+        i64::from_column(value).and_then(|number| u64::try_from(number).ok())
+    }
+}
+
+impl ColumnValue for u32 {
+    fn from_column(value: &Value) -> Option<Self> {
+        i64::from_column(value).and_then(|number| u32::try_from(number).ok())
+    }
+}
+
+impl ColumnValue for i32 {
+    fn from_column(value: &Value) -> Option<Self> {
+        i64::from_column(value).and_then(|number| i32::try_from(number).ok())
+    }
+}
+
+impl ColumnValue for usize {
+    fn from_column(value: &Value) -> Option<Self> {
+        i64::from_column(value).and_then(|number| usize::try_from(number).ok())
+    }
+}
+
+impl ColumnValue for bool {
+    fn from_column(value: &Value) -> Option<Self> {
+        i64::from_column(value).map(|number| number != 0)
+    }
+}
+
+impl<T: ColumnValue> ColumnValue for Option<T> {
+    fn from_column(value: &Value) -> Option<Self> {
+        match value {
+            Value::Null => Some(None),
+            other => T::from_column(other).map(Some),
+        }
+    }
+}
+
+pub(crate) trait IntoValue {
+    fn to_value(&self) -> Result<Value, DatabaseFailure>;
+}
+
+impl<T: IntoValue + ?Sized> IntoValue for &T {
+    fn to_value(&self) -> Result<Value, DatabaseFailure> {
+        (**self).to_value()
+    }
+}
+
+impl IntoValue for str {
+    fn to_value(&self) -> Result<Value, DatabaseFailure> {
+        Ok(Value::Text(self.to_owned()))
+    }
+}
+
+impl IntoValue for String {
+    fn to_value(&self) -> Result<Value, DatabaseFailure> {
+        Ok(Value::Text(self.clone()))
+    }
+}
+
+impl IntoValue for bool {
+    fn to_value(&self) -> Result<Value, DatabaseFailure> {
+        Ok(Value::Integer(i64::from(*self)))
+    }
+}
+
+impl IntoValue for i64 {
+    fn to_value(&self) -> Result<Value, DatabaseFailure> {
+        Ok(Value::Integer(*self))
+    }
+}
+
+impl IntoValue for i32 {
+    fn to_value(&self) -> Result<Value, DatabaseFailure> {
+        Ok(Value::Integer(i64::from(*self)))
+    }
+}
+
+impl IntoValue for u32 {
+    fn to_value(&self) -> Result<Value, DatabaseFailure> {
+        Ok(Value::Integer(i64::from(*self)))
+    }
+}
+
+impl IntoValue for u64 {
+    fn to_value(&self) -> Result<Value, DatabaseFailure> {
+        Value::try_from(*self)
+    }
+}
+
+impl IntoValue for usize {
+    fn to_value(&self) -> Result<Value, DatabaseFailure> {
+        i64::try_from(*self)
+            .map(Value::Integer)
+            .map_err(|_| DatabaseFailure::new("Value exceeds the signed 64-bit range"))
+    }
+}
+
+impl<T: IntoValue> IntoValue for Option<T> {
+    fn to_value(&self) -> Result<Value, DatabaseFailure> {
+        self.as_ref().map_or(Ok(Value::Null), IntoValue::to_value)
+    }
+}
+
+macro_rules! values {
+    ($($value:expr),* $(,)?) => {
+        [$($crate::persistence::database::IntoValue::to_value(&$value)?),*]
+    };
+}
+pub(crate) use values;
+
 impl Row {
+    pub(crate) fn get<T: ColumnValue>(&self, index: usize) -> Result<T, DatabaseFailure> {
+        T::from_column(self.value(index)?).ok_or_else(|| {
+            DatabaseFailure::new(format!(
+                "Column {index} is not a {}",
+                std::any::type_name::<T>()
+            ))
+        })
+    }
+
     fn value(&self, index: usize) -> Result<&Value, DatabaseFailure> {
         self.0
             .get(index)
@@ -276,6 +455,12 @@ impl From<String> for Value {
 impl From<&String> for Value {
     fn from(text: &String) -> Self {
         Self::Text(text.clone())
+    }
+}
+
+impl From<bool> for Value {
+    fn from(value: bool) -> Self {
+        Self::Integer(i64::from(value))
     }
 }
 

@@ -8,8 +8,8 @@ use deskbound_protocol::{
 use std::collections::HashSet;
 use std::time::Duration;
 
-pub(crate) const SCENE_MIN: Vec2 = Vec2::new(-610., -340.);
-pub(crate) const SCENE_MAX: Vec2 = Vec2::new(320., 340.);
+pub(crate) const SCENE_MIN: Vec2 = Vec2::new(-660., -650.);
+pub(crate) const SCENE_MAX: Vec2 = Vec2::new(450., 410.);
 
 const MAXIMUM_VISIBLE_WAITING_PEOPLE: usize = 5;
 const TERMINAL_RETENTION: Duration = Duration::from_secs(2);
@@ -17,11 +17,13 @@ const FLOOR: Color = Color::srgb(0.88, 0.83, 0.72);
 const WALL: Color = Color::srgb(0.76, 0.68, 0.56);
 const WOOD: Color = Color::srgb(0.48, 0.31, 0.20);
 const WOOD_LIGHT: Color = Color::srgb(0.68, 0.48, 0.31);
-const RUGS: [Color; 4] = [
+const RUGS: [Color; 6] = [
     Color::srgb(0.68, 0.72, 0.59),
     Color::srgb(0.76, 0.57, 0.43),
     Color::srgb(0.53, 0.62, 0.65),
     Color::srgb(0.72, 0.66, 0.52),
+    Color::srgb(0.61, 0.67, 0.72),
+    Color::srgb(0.66, 0.70, 0.58),
 ];
 
 #[derive(Component)]
@@ -48,14 +50,20 @@ enum WorkerPhase {
 
 fn role_index(role: AgentRole) -> usize {
     match role {
-        AgentRole::Planner => 0,
-        AgentRole::Builder => 1,
-        AgentRole::Reviewer => 2,
-        AgentRole::Tester => 3,
+        AgentRole::Chief => 6,
+        AgentRole::Gatekeeper => 0,
+        AgentRole::Scout => 1,
+        AgentRole::Spec | AgentRole::Planner => 2,
+        AgentRole::Builder => 3,
+        AgentRole::Breaker | AgentRole::Reviewer | AgentRole::Tester => 4,
+        AgentRole::Operator => 5,
     }
 }
 
 fn position(role: usize, desk: u8) -> Vec3 {
+    if role == 6 {
+        return Vec3::new(-90., 330., 0.);
+    }
     Vec3::new(
         -500. + (role % 2) as f32 * 450. + f32::from(desk) * 130.,
         160. - (role / 2) as f32 * 290.,
@@ -100,8 +108,8 @@ pub(crate) fn setup(mut commands: Commands, office: Res<Office>) {
         return;
     }
     commands.spawn((
-        Sprite::from_color(FLOOR, Vec2::new(1100., 760.)),
-        Transform::from_xyz(-90., 10., -10.),
+        Sprite::from_color(FLOOR, Vec2::new(1100., 1060.)),
+        Transform::from_xyz(-90., -120., -10.),
     ));
     commands.spawn((
         Sprite::from_color(WALL, Vec2::new(1100., 24.)),
@@ -483,9 +491,17 @@ pub(crate) fn select_worker(
         } else {
             None
         };
-        for (role, name) in ["Planning", "Building", "Reviewing", "Testing"]
-            .into_iter()
-            .enumerate()
+        for (role, name) in [
+            "Gatekeeper",
+            "Scout",
+            "Spec",
+            "Builder",
+            "Breaker",
+            "Operator",
+            "Chief",
+        ]
+        .into_iter()
+        .enumerate()
         {
             let tasks: Vec<_> = office
                 .snapshot
@@ -532,7 +548,7 @@ pub(crate) fn select_worker(
                     egui::pos2(point.x, point.y),
                     egui::Align2::CENTER_CENTER,
                     if waiting == 0 {
-                        format!("{name} {occupied}/3")
+                        format!("{name} {occupied}/{}", if role == 6 { 1 } else { 3 })
                     } else if compact {
                         format!("{name} {occupied}/3\n{waiting} waiting")
                     } else {

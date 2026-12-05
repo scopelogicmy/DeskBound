@@ -708,6 +708,31 @@ pub enum Command {
     TestConnection {
         agent_id: String,
     },
+    RecordProviderUsage {
+        task_id: String,
+        usage: crate::workflow::ProviderUsage,
+    },
+    ReadProviderUsage {
+        task_id: Option<String>,
+    },
+    ServiceInfo,
+    ComposeEvidence {
+        steps: Vec<crate::workflow::EvidenceReadStep>,
+        return_step: usize,
+        output_limit: usize,
+    },
+    ResumeChief {
+        objective_id: String,
+        event_sequence: u64,
+    },
+    PrepareUpdate,
+    ReleaseUpdate,
+    Settings {
+        command: crate::settings::SettingsCommand,
+    },
+    Workflow {
+        command: crate::workflow::WorkflowCommand,
+    },
     SessionCredential {
         task_id: String,
     },
@@ -853,7 +878,7 @@ pub struct Request {
     pub command: Command,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Document {
     pub relative_path: String,
     pub text: String,
@@ -881,6 +906,23 @@ pub enum Response {
     },
     ConnectionTestStarted {
         task_id: String,
+    },
+    ProviderUsage {
+        records: Vec<crate::workflow::ProviderUsage>,
+    },
+    ServiceInfo {
+        version: String,
+        protocol_version: u32,
+        database_schema: u32,
+    },
+    EvidenceComposition {
+        composition: crate::workflow::EvidenceComposition,
+    },
+    Settings {
+        document: crate::settings::SettingsDocument,
+    },
+    Workflow {
+        response: crate::workflow::WorkflowResponse,
     },
     Credential {
         token: String,
@@ -969,7 +1011,7 @@ pub struct Reply {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ServerFrame {
-    Reply { reply: Reply },
+    Reply { reply: Box<Reply> },
     Changed { sequence: u64 },
 }
 

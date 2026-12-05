@@ -1,15 +1,21 @@
+mod chief;
+mod composition;
 mod configuration;
 mod conversations;
 mod delivery;
 mod documents;
 mod endpoints;
+mod evidence;
 mod execution;
 mod operations;
 mod persistence;
 pub(crate) mod providers;
 mod secrets;
+mod settings;
 mod transport;
+mod usage;
 mod verification;
+mod workflow;
 mod workspaces;
 
 use deskbound_protocol::application::*;
@@ -90,6 +96,7 @@ pub struct Service {
     pub(crate) data_dir: PathBuf,
     changes: broadcast::Sender<u64>,
     endpoint: Mutex<Option<String>>,
+    update_effects: std::sync::RwLock<()>,
 }
 
 impl Drop for Service {
@@ -113,6 +120,38 @@ pub(crate) fn new_id() -> String {
 }
 
 impl Service {
+    pub(crate) fn workflow_role(
+        &self,
+        token: &str,
+    ) -> Result<Option<deskbound_protocol::AgentRole>, String> {
+        let Some(scope) = self.task_scope(token)? else {
+            return Ok(None);
+        };
+        let bound = self
+            .open_database()?
+            .query_optional(
+                "SELECT 1 FROM jobs WHERE owner_task_id=?1 UNION ALL SELECT 1 FROM objectives WHERE chief_task_id=?1 LIMIT 1",
+                &[scope.as_str().into()],
+            )?
+            .is_some();
+        if !bound {
+            return Ok(None);
+        }
+        Ok(self
+            .snapshot()?
+            .tasks
+            .iter()
+            .find(|task| task.id == scope)
+            .map(|task| task.configuration.role))
+    }
+
+    pub(crate) fn update_preparing(&self) -> Result<bool, String> {
+        Ok(self
+            .open_database()?
+            .query_optional("SELECT 1 FROM update_barrier LIMIT 1", &[])?
+            .is_some())
+    }
+
     pub fn open(data_dir: &Path, admin_token: String) -> Result<Arc<Self>, Failure> {
         Self::open_with(
             data_dir,
@@ -177,6 +216,7 @@ impl Service {
             admin_token,
             data_dir: data_dir.canonicalize()?,
             endpoint: Mutex::new(None),
+            update_effects: std::sync::RwLock::new(()),
             changes,
         });
         secrets::verify_keys(&mut service.open_database()?, &service.keyring)?;
@@ -184,9 +224,19 @@ impl Service {
         Ok(service)
     }
 
-    pub(crate) fn record_mcp_call(&self, token: &str, tool: &str) -> Result<(), String> {
+    pub(crate) fn record_mcp_call(
+        &self,
+        token: &str,
+        tool: &str,
+        response_bytes: u64,
+    ) -> Result<(), String> {
         self.database
-            .record_mcp_call(token.into(), self.admin_hash.clone(), tool.into())
+            .record_mcp_call(
+                token.into(),
+                self.admin_hash.clone(),
+                tool.into(),
+                response_bytes,
+            )
             .map_err(|error| error.to_string())
     }
 
@@ -280,8 +330,19 @@ impl Service {
             .flatten()
             .map(|row| row.text(0))
             .transpose()?
-            .map(Some)
             .ok_or_else(|| "Unauthorized".to_owned())
+            .and_then(|task_id| {
+                if self
+                    .snapshot()?
+                    .tasks
+                    .iter()
+                    .any(|task| task.id == task_id && !task.state.is_terminal())
+                {
+                    Ok(Some(task_id))
+                } else {
+                    Err("Task credential expired".into())
+                }
+            })
     }
 
     pub(crate) fn continuation_context(
@@ -332,6 +393,36 @@ impl Service {
         if request.command_id.is_empty() || request.command_id.len() > 160 {
             return Err("Invalid command ID".into());
         }
+        let _update_exclusive = if matches!(
+            request.command,
+            Command::PrepareUpdate | Command::ReleaseUpdate
+        ) {
+            Some(
+                self.update_effects
+                    .write()
+                    .map_err(|_| "Update effect lock poisoned")?,
+            )
+        } else {
+            None
+        };
+        let _external_effect = if matches!(
+            request.command,
+            Command::ApplyCandidate { .. }
+                | Command::ApplyDelivery { .. }
+                | Command::RunVerification { .. }
+                | Command::WriteDocument { .. }
+        ) {
+            let guard = self
+                .update_effects
+                .read()
+                .map_err(|_| "Update effect lock poisoned")?;
+            if self.update_preparing()? {
+                return Err("Application update has paused new side effects".into());
+            }
+            Some(guard)
+        } else {
+            None
+        };
         if let Command::ApplyDelivery {
             planner_task_id,
             candidate_revision,

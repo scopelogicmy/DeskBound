@@ -54,6 +54,7 @@ pub(crate) fn task_finished(
         AgentRole::Reviewer | AgentRole::Tester => {
             evidence_task_finished(database, snapshot, &link, &task)
         }
+        _ => Err("Chief workflow roles cannot enter a legacy delivery".into()),
     }
 }
 
@@ -384,10 +385,7 @@ fn start_delivery(
         created_sequence: snapshot.sequence,
     };
     let token = new_id() + &new_id();
-    database.execute(
-        "INSERT INTO principals(hash,task_id) VALUES(?1,?2)",
-        &[hash(&token).into(), task.id.as_str().into()],
-    )?;
+    crate::persistence::conversations::register_scoped_credential(database, &token, &task.id)?;
     insert_task_receipt(database, &task, &token)?;
     snapshot.tasks.push(task.clone());
     crate::conversations::record_conversation(snapshot, &task);
@@ -1219,10 +1217,7 @@ fn create_delivery_task(
         created_sequence: snapshot.sequence,
     };
     let token = new_id() + &new_id();
-    database.execute(
-        "INSERT INTO principals(hash,task_id) VALUES(?1,?2)",
-        &[hash(&token).into(), task.id.as_str().into()],
-    )?;
+    crate::persistence::conversations::register_scoped_credential(database, &token, &task.id)?;
     insert_task_receipt(database, &task, &token)?;
     snapshot.tasks.push(task.clone());
     crate::conversations::record_conversation(snapshot, &task);
@@ -1476,16 +1471,12 @@ fn role_rank(role: AgentRole) -> u8 {
         AgentRole::Builder => 1,
         AgentRole::Reviewer => 2,
         AgentRole::Tester => 3,
+        _ => 4,
     }
 }
 
 fn role_label(role: AgentRole) -> &'static str {
-    match role {
-        AgentRole::Planner => "Planner",
-        AgentRole::Builder => "Builder",
-        AgentRole::Reviewer => "Reviewer",
-        AgentRole::Tester => "Tester",
-    }
+    role.label()
 }
 
 fn delivery_is_terminal(state: &DeliveryState) -> bool {
