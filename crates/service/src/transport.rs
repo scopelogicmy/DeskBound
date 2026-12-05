@@ -85,43 +85,67 @@ fn tools(role: Option<deskbound_protocol::AgentRole>) -> Value {
     let definitions = [
         (
             "delegate_task",
+            "delegate_task",
             "Create a child task in an isolated workspace",
         ),
-        ("read_task", "Read scoped task and agent status"),
-        ("read_thread", "Read a permitted thread"),
         (
+            "read_task",
+            "snapshot",
+            "Read scoped task and agent status; send command {\"type\":\"snapshot\"}",
+        ),
+        ("read_thread", "read_thread", "Read a permitted thread"),
+        (
+            "read_message_output",
             "read_message_output",
             "Read a bounded page of recorded message output",
         ),
-        ("send_thread_message", "Append a user message"),
         (
+            "send_thread_message",
+            "send_message",
+            "Append a user message",
+        ),
+        (
+            "cancel_task",
             "cancel_task",
             "Request cancellation of owned task or descendants",
         ),
-        ("report_message", "Record observed text or tool activity"),
         (
+            "report_message",
+            "report_message",
+            "Record observed text or tool activity",
+        ),
+        (
+            "finish_task",
             "finish_task",
             "Finalize a simulated task; native runs are finalized by the provider adapter",
         ),
-        ("request_approval", "Ask the human to approve an action"),
         (
+            "request_approval",
+            "request_approval",
+            "Ask the human to approve an action",
+        ),
+        (
+            "run_verification",
             "run_verification",
             "Run a recorded verification in the assigned test workspace. command={type:run_verification,task_id,program,arguments:[string]}. Returns verification ID and exact candidate revision.",
         ),
         (
             "list_verifications",
+            "list_verifications",
             "Read actual recorded checks. command={type:list_verifications,task_id}. Never infer success from a started process.",
         ),
         (
+            "read_verification_output",
             "read_verification_output",
             "Read bounded raw check output. command={type:read_verification_output,verification_id,offset,limit}.",
         ),
         (
             "cancel_verification",
+            "cancel_verification",
             "Cancel an owned recorded check. command={type:cancel_verification,verification_id}.",
         ),
     ];
-    let mut definitions: Vec<Value> = definitions.map(|(name, description)| json!({"name":name,"description":description,"inputSchema":{"type":"object","properties":{"command_id":{"type":"string"},"command":{"type":"object","description":"DeskBound typed command payload; type must match this tool"}},"required":["command_id","command"]}})).into();
+    let mut definitions: Vec<Value> = definitions.map(|(name,command_type,description)|json!({"name":name,"description":description,"inputSchema":{"type":"object","properties":{"command_id":{"type":"string","description":"Unique ID for this call"},"command":{"type":"object","description":format!("DeskBound command payload; its type field must be {command_type}"),"properties":{"type":{"type":"string","const":command_type}},"required":["type"]}},"required":["command_id","command"]}})).into();
     definitions.extend(workflow_tools());
     definitions.push(json!({
         "name":"compose_evidence",
@@ -625,7 +649,7 @@ pub async fn serve(
             }
             if let Ok(snapshot) = effects.snapshot_async().await {
                 for task in snapshot.tasks.into_iter().filter(|task| {
-                    task.configuration.runtime == RuntimeKind::Codex
+                    task.configuration.runtime != RuntimeKind::Simulated
                         && task.worktree_path.is_some()
                         && matches!(task.state, TaskState::Running { .. })
                 }) {
@@ -816,5 +840,23 @@ mod tests {
             schema["properties"]["open_questions"]["items"]["required"][0],
             "question"
         );
+    }
+
+    #[test]
+    fn tool_schemas_name_the_command_type_each_tool_accepts() -> Result<(), String> {
+        let listed = tools(None);
+        let read_task = listed["tools"]
+            .as_array()
+            .and_then(|tools| tools.iter().find(|tool| tool["name"] == "read_task"))
+            .ok_or("read_task missing")?;
+        let command_type =
+            &read_task["inputSchema"]["properties"]["command"]["properties"]["type"]["const"];
+        assert_eq!(command_type, "snapshot");
+        serde_json::from_value::<Request>(serde_json::json!({
+            "command_id": "probe",
+            "command": {"type": command_type},
+        }))
+        .map_err(|error| error.to_string())?;
+        Ok(())
     }
 }

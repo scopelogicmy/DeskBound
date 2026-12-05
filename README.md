@@ -101,6 +101,25 @@ To run the PostgreSQL tests, point `DESKBOUND_TEST_DATABASE_URL` at a server whe
 DESKBOUND_TEST_DATABASE_URL=postgres://postgres:deskbound@127.0.0.1:55432/postgres cargo test --workspace
 ```
 
+### Runtimes and model endpoints
+
+A profile pairs a runtime with an optional model endpoint (where the model runs). The runtime is either an installed agent CLI or Direct API, where DeskBound runs the agent loop itself and calls the model API with no CLI installed. Each runtime drives these endpoint protocols:
+
+| Runtime | Executable | Endpoint protocol |
+| --- | --- | --- |
+| Codex | `codex` | OpenAI Responses |
+| Claude Code | `claude` | Anthropic Messages |
+| Qwen Code | `qwen` | OpenAI Chat Completions |
+| Direct API | built in | OpenAI Chat Completions, Anthropic Messages |
+
+`SaveModelEndpoint` stores an endpoint, and its API key is the secret `model_endpoint.<id>.api_key`. `DiscoverModels` reads the endpoint's `/models` list, and `AddModel` adds a model by hand. `ListRuntimes` reports which executables are on `PATH` and their versions. Configuring a profile with an endpoint its runtime cannot drive is refused.
+
+Each run gets a private home under `<data-dir>/runtime/<task>` (`0700`), which holds the runtime's settings, MCP configuration and key file. It is removed when the run ends. Subagents are disabled in every runtime so delegation goes through DeskBound. With an endpoint, the runtime never reads the operator's own login. Without one, the desktop edition falls back to the runtime's existing login. A service on PostgreSQL has no such login, so it refuses to launch a profile without an endpoint.
+
+Direct API needs an endpoint and a model name. Its tools are `read_file` and `list_files`; with edits allowed, `write_file` and `replace_in_file`; with shell allowed, `run_shell` (120-second limit). It also gets the DeskBound MCP tools. File tools refuse paths outside the worktree, including through symlinks. Its shell is not sandboxed beyond the worktree as the working directory, and the model key never enters its environment. It stops after 40 model steps and receives whole responses, not streamed tokens.
+
+`TestConnection` runs a disposable task that must call `read_task` and write `deskbound-connection-check.txt`. A pairing is recorded as verified, and shown by `ListModelEndpoints`, only when both happened. Qwen Code reads its key from an environment variable, so its shell commands can see the key. The Qwen Code adapter follows Qwen Code's documentation and has not been run against a live install.
+
 ## Package and release
 
 Create a local macOS app bundle:

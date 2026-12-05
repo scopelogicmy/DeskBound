@@ -100,7 +100,6 @@ pub(crate) fn list(database: &mut Database) -> Result<Vec<SecretStatus>, String>
         .collect()
 }
 
-#[cfg(test)]
 pub(crate) fn reveal(
     database: &mut Database,
     keyring: &Keyring,
@@ -165,7 +164,7 @@ pub(crate) fn verify_keys(database: &mut Database, keyring: &Keyring) -> Result<
     Ok(())
 }
 
-fn validate_name(name: &str) -> Result<(), String> {
+pub(crate) fn validate_name(name: &str) -> Result<(), String> {
     let mut characters = name.chars();
     let valid = name.len() <= MAXIMUM_NAME_BYTES
         && characters

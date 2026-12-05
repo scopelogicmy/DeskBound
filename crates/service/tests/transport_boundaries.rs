@@ -106,6 +106,7 @@ fn agent(id: &str, instructions: &str) -> AgentConfiguration {
         allow_edits: true,
         allow_shell: false,
         require_approval: false,
+        model_endpoint_id: None,
     }
 }
 
