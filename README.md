@@ -1,74 +1,78 @@
 # DeskBound
 
-DeskBound is an early Rust feasibility prototype for a coding-agent office. The planned architecture has a Bevy desktop, an independent Rust service, runtime adapters, and an agent-facing MCP server.
+DeskBound is a native Rust desktop app where you work with one Chief of Staff. Chief coordinates role-based jobs through a durable board. A separate Rust service stores workflow state, approvals, conversations, and evidence.
 
-DeskBound now includes an independent SQLite service, authenticated RPC and scoped MCP, role-based task admission, managed worktrees, persisted thread history, approvals, configuration editing, and a connected coding simulator. The office remains an early interface; detailed animation, history polish, full recovery coverage, packaging, and final benchmarks remain in progress.
+## Get started
 
-The budget is 200 MB for the desktop and service combined. Earlier measurements cover the desktop prototype only and do not establish the connected application's final memory use.
-
-## Run the connected application
-
-Build the workspace, then launch the desktop directly:
+Build and open the desktop app:
 
 ```sh
 cargo build --release --workspace
 ./target/release/deskbound-desktop
 ```
 
-The desktop resolves its private application data outside the checkout, ensures a `0600` token, launches the sibling `deskbound-service`, waits for authenticated readiness, and publishes a private launch record. A second launch attaches to the same service instead of starting another. Closing with queued, running, or cancelling work offers Return to app, Continue in background, or Cancel and quit; attached services are never killed by the desktop.
-
-The scripted developer launcher remains available and explicitly attaches to a service it starts:
+The desktop starts or attaches to its local service and keeps credentials and application data outside the checkout. To start a scripted simulation instead, run:
 
 ```sh
 python3 scripts/run_desktop.py --simulate
 ```
 
-With `--simulate`, a scripted coding team works on a disposable project through actual MCP calls and service-managed worktrees. To attach the desktop to a manually managed service, pass `--service-url http://127.0.0.1:PORT` and set `DESKBOUND_TOKEN`.
+Create an objective in the Chief workspace. Chief asks for missing details before starting work. Review jobs and handoffs on the board. Worker conversations are available for inspection; only Chief has a conversation input.
 
-To run the connected simulation without opening the desktop:
+Open **Settings** to change display preferences, role profiles, instructions, global defaults, project overrides, and update settings. Provider credentials remain in the installed Codex runtime. The current native provider is Codex; scripted simulation is labeled separately.
+
+## Run a connected service check
+
+Build the service and acceptance runner, then run the connected simulation:
 
 ```sh
 cargo build -p deskbound-service -p deskbound-acceptance
 python3 scripts/check_connected.py --output artifacts/my-connected-check
 ```
 
-The checker creates private temporary service state and credentials, runs the real service/MCP pipeline, and stops its owned service. Choose a new output directory.
+The script creates private temporary service state and credentials. It refuses to reuse an existing output directory. The acceptance runner uses a scripted runtime, so this check does not establish live-provider compatibility.
 
-For a manually managed headless connected simulation, start `deskbound-service` with a private `DESKBOUND_TOKEN`, then run `deskbound-acceptance --connected http://127.0.0.1:PORT --report NEW_DIRECTORY` with the same token in its environment. Never put tokens in source files or command arguments.
-
-## Runtime and current interface
-
-The workspace pins Rust 1.87.0, Bevy 0.16.1, and bevy_egui 0.34.1. These pins establish the current experiment, not a promise to track an older framework release indefinitely.
-
-Use the team panel to select tasks and read individual histories. The Changes tab inspects the recorded base-to-candidate Git diff, runs a trusted service-owned verification command in the candidate worktree, pages its output, and applies the exact candidate by fast-forward only after explicit confirmation; dirty, stale, or conflicting targets leave the repository untouched. The Continue tab lists every run in the conversation, shows the bounded continuation summary, and creates a new run on an explicit base with a fresh credential. Configure saved profiles for simulated or Codex execution. The Codex adapter uses a private, task-scoped DeskBound MCP connection and injects the bounded continuation context for continued runs; native subagents are disabled so delegation goes through DeskBound's scheduler. Unsupported provider restrictions are rejected rather than silently ignored. The live connection smoke has verified an actual read_task callback; the full native journey remains pending.
-
-## Run a coding workload simulation
-
-Choose a new report directory. The simulator refuses to reuse an existing directory.
+For the live Chief, Scout, and Chief journey, install and authenticate Codex first. Then run:
 
 ```sh
-mkdir -p artifacts
-cargo run --release -p deskbound-acceptance -- artifacts/my-simulation > artifacts/my-stream.jsonl
+cargo build --release -p deskbound-desktop -p deskbound-service
+python3 scripts/check_chief_journey.py \
+  --output artifacts/my-chief-journey \
+  --bin-dir target/release \
+  --timeout 300
 ```
 
-The simulator copies an incomplete Rust project, creates two real Git worktrees, and runs two scripted builders concurrently. They read and edit actual files, run Cargo tests, commit candidates, and integrate their changes. One builder first makes an incorrect change, observes a failing test, and repairs it. Final independent tests verify the combined revision.
+This journey starts real provider turns and uses isolated worktrees. It can incur provider usage. Give each run a new output directory.
 
-The report directory contains `report.json`, `final.diff`, `verification.txt`, individual tool records, and the disposable repository/worktrees. The JSONL stream contains incremental model-like text and correlated tool events. Tool execution is real. Model decisions are scripted.
+## Develop
 
-The positional command above is the original standalone simulator. Use the connected application command for service/MCP/worktree integration. The fixture is currently a small Rust library; command-line feature testing remains pending.
-
-## Verify the implementation
+Use the workspace checks before submitting changes:
 
 ```sh
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-cargo test -p deskbound-acceptance --test gate_a_journey
-cargo test -p deskbound-acceptance --test delivery_journey
 python3 scripts/check_boundaries.py
 ```
 
-The connected acceptance journey drives a real service, repository, worktree, failing executable check, repair, checkpoint, inspection, verification, explicit fast-forward, second run, and reopen. Lifecycle tests use real service processes. Candidate inspection caps a single diff at 4 MiB and the application lock assumes the target repository stores `.git` as a directory. Native graphical Gate A and a bounded live-Codex repo journey remain unverified, so these checks do not constitute release acceptance.
+The Rust workspace pins its toolchain in `rust-toolchain.toml`. Desktop code may depend on Bevy and egui. The service and desktop communicate through protocol types and do not depend on each other's internals.
+
+To capture the native Chief interface, run:
+
+```sh
+python3 scripts/check_chief_ui.py --output artifacts/my-chief-ui-check
+```
+
+To measure desktop and service memory together, build release binaries and run:
+
+```sh
+cargo build --release -p deskbound-desktop -p deskbound-service
+python3 scripts/measure_combined.py --launch --idle \
+  --seconds 60 \
+  --report artifacts/combined-idle.json
+```
+
+The combined resident-memory limit is 200,000,000 bytes. The report samples desktop and service RSS together and reports external workloads separately. It cannot rule out spikes between samples. GPU memory is reported separately when attributable.
 
 ## Run the service on PostgreSQL
 
@@ -88,41 +92,33 @@ To run the PostgreSQL tests, point `DESKBOUND_TEST_DATABASE_URL` at a server whe
 DESKBOUND_TEST_DATABASE_URL=postgres://postgres:deskbound@127.0.0.1:55432/postgres cargo test --workspace
 ```
 
-## Package for macOS
+## Package and release
+
+Create a local macOS app bundle:
 
 ```sh
 python3 scripts/package_macos.py --report artifacts/package-macos.json
-python3 scripts/test_package_macos.py
 ```
 
-The packaging script builds the release workspace and assembles `DeskBound.app` with the desktop, the service, and required notices. The bundled desktop resolves the service beside itself and keeps application data outside the bundle. The smoke test packages into a path containing spaces, launches twice with fresh application data, verifies the bundled service and launch-record lifecycle, and records the signing state. Local bundles are ad-hoc signed only: they are not Developer ID signed or notarized, so Gatekeeper distribution checks would reject them.
+The local package is an ad-hoc development build. It is not Developer ID signed or notarized and is not suitable for Gatekeeper distribution.
 
-## Measure combined memory
-
-Build both release binaries, then measure them together:
+Prepare a signed release package after you have a Developer ID signed and notarized app:
 
 ```sh
-cargo build --release -p deskbound-desktop -p deskbound-service
-python3 scripts/measure_combined.py --launch \
-  --desktop-bin target/release/deskbound-desktop \
-  --service-bin target/release/deskbound-service \
-  --seconds 60 --idle --report artifacts/combined-idle.json
-python3 scripts/measure_combined.py --launch \
-  --desktop-bin target/release/deskbound-desktop \
-  --service-bin target/release/deskbound-service \
-  --seconds 60 --list-only --report artifacts/combined-list-only.json
+python3 scripts/prepare_release.py \
+  --app artifacts/DeskBound.app \
+  --channel stable \
+  --architecture arm64 \
+  --package-url https://RELEASE_HOST/DeskBound-VERSION-macos-arm64.zip \
+  --team-identifier APPLE_TEAM_ID \
+  --signing-key /private/path/release-signing-key.pem \
+  --output artifacts/release
 ```
 
-The runner pairs desktop and service RSS at each sample, sums each pair, and reports the sampled peak against the hard 200,000,000-byte combined gate. External provider/tool processes are reported separately; GPU residency is unattributed and never subtracted. A sampled peak is not proof that no inter-sample spike occurred. Short 10-second idle and list-only runs on the final release build measured 138,608,640 and 132,890,624 bytes. A 30-minute idle soak sampled 1,800 paired points over 1,799.01 seconds and peaked at 132,104,192 bytes; the peak occurred in the first five minutes and later samples settled to a 73,793,536-byte median. No sample gaps or external processes were observed. The full scenario matrix and graphical observation remain pending. The older desktop-only `measure_native.py` remains as historical evidence and is not the release gate.
+The script creates the package and manifest; it does not publish them. Production update checks also require the build-time trust settings `DESKBOUND_RELEASE_PUBLIC_KEY` and `DESKBOUND_RELEASE_TEAM_ID`, plus an HTTPS feed configured in Settings. Keep the private release key outside the repository. The current packaging script does not sign or notarize the app.
 
-## Probe the installed runtime
+## Project documentation
 
-If Codex is installed, run the no-model initialization check:
-
-```sh
-python3 scripts/probe_codex.py --output artifacts/codex-initialize.json
-```
-
-This launches only the app-server initialization handshake, then terminates the owned process. It does not create a thread, submit a model request, change authentication, or prove MCP/session compatibility.
-
-See [the plan](docs/superpowers/plans/2026-11-16-agent-office.md), [native findings](docs/research/native-ui-spike.md), and [provider findings](docs/research/provider-spike.md).
+- [Changelog](CHANGELOG.md): a short history of changes and verification limits.
+- [Current implementation plan](docs/superpowers/plans/2026-11-16-agent-office.md): product contracts and remaining release gates.
+- [Development instructions](AGENTS.md).

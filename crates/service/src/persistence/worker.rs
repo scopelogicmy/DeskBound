@@ -1,4 +1,4 @@
-use super::database::{Backend, Database, Dialect, Value};
+use super::database::{Backend, Database, Value};
 use super::{initialize, snapshot};
 use crate::{Failure, execution, hash, operations};
 use deskbound_protocol::application::*;
@@ -38,6 +38,7 @@ enum DatabaseRequest {
         token: String,
         admin_hash: String,
         tool: String,
+        response_bytes: u64,
         reply: mpsc::SyncSender<Result<(), String>>,
     },
     TaskCredential {
@@ -149,11 +150,13 @@ impl DatabaseWorker {
         token: String,
         admin_hash: String,
         tool: String,
+        response_bytes: u64,
     ) -> Result<(), DatabaseError> {
         self.request(|reply| DatabaseRequest::RecordMcpCall {
             token,
             admin_hash,
             tool,
+            response_bytes,
             reply,
         })
     }
@@ -232,9 +235,16 @@ fn run(database: &mut Database, receiver: mpsc::Receiver<DatabaseRequest>) {
                 token,
                 admin_hash,
                 tool,
+                response_bytes,
                 reply,
             } => {
-                let _ = reply.send(record_mcp_call(database, &token, &admin_hash, &tool));
+                let _ = reply.send(record_mcp_call(
+                    database,
+                    &token,
+                    &admin_hash,
+                    &tool,
+                    response_bytes,
+                ));
             }
             DatabaseRequest::TaskCredential { task_id, reply } => {
                 let _ = reply.send(task_credential(database, &task_id));
@@ -346,7 +356,7 @@ fn dispatch(
         Some(scope_task(database, token)?.ok_or("Unauthorized")?)
     };
     let mut state = snapshot(database)?;
-    operations::authorize(&state, scope.as_deref(), &request.command)?;
+    operations::authorize(database, &state, scope.as_deref(), &request.command)?;
     if matches!(
         request.command,
         Command::ReadDocument { .. }
@@ -366,6 +376,17 @@ fn dispatch(
         &request.command,
     )? {
         return Ok((response, None));
+    }
+    let updating = database
+        .query_optional("SELECT 1 FROM update_barrier LIMIT 1", &[])?
+        .is_some();
+    if updating
+        && !matches!(
+            request.command,
+            Command::PrepareUpdate | Command::ReleaseUpdate
+        )
+    {
+        return Err("An application update is preparing; new work is paused".into());
     }
     let receipt_key = format!("{}:{}", hash(token), command_id);
     let fingerprint = serde_json::to_string(&request.command).map_err(|error| error.to_string())?;
@@ -411,8 +432,91 @@ fn dispatch(
     }
     database.transaction(|database| {
         state.sequence += 1;
-        let response = operations::mutate(database, &mut state, request.command)?;
-        for task_id in execution::scheduler::admit(&mut state.tasks) {
+        let completed_task = match &request.command {
+            Command::FinishTask { task_id, .. } => Some(task_id.clone()),
+            _ => None,
+        };
+        let response = match request.command {
+            Command::PrepareUpdate => {
+                if state.tasks.iter().any(|task| !task.state.is_terminal())
+                    || !state.approvals.is_empty()
+                {
+                    return Err("Update restart deferred while jobs or approvals are active".into());
+                }
+                if database
+                    .query_optional(
+                        "SELECT 1 FROM verification_runs WHERE state='running' LIMIT 1",
+                        &[],
+                    )?
+                    .is_some()
+                {
+                    return Err("Update restart deferred while verification is active".into());
+                }
+                database.execute(
+                    "INSERT INTO update_barrier(id) VALUES(1) ON CONFLICT(id) DO NOTHING",
+                    &[],
+                )?;
+                Response::Accepted
+            }
+            Command::ReleaseUpdate => {
+                database.execute("DELETE FROM update_barrier", &[])?;
+                Response::Accepted
+            }
+            Command::ResumeChief {
+                objective_id,
+                event_sequence,
+            } => crate::chief::resume(database, &mut state, &objective_id, event_sequence)?,
+            Command::ContinueConversation {
+                thread_id,
+                title,
+                base_revision,
+            } => crate::chief::continue_conversation(
+                database,
+                &mut state,
+                &thread_id,
+                &title,
+                base_revision.as_deref(),
+            )?,
+            Command::Workflow { command } => {
+                let response =
+                    match crate::evidence::execute(database, &state, scope.as_deref(), &command)? {
+                        Some(response) => response,
+                        None => crate::workflow::mutate(
+                            database,
+                            &mut state,
+                            scope.as_deref(),
+                            command,
+                        )?,
+                    };
+                Response::Workflow { response }
+            }
+            Command::Settings { command } => Response::Settings {
+                document: crate::settings::execute(database, scope.as_deref(), &command)?,
+            },
+            command => operations::mutate(database, &mut state, command)?,
+        };
+        crate::workflow::reconcile(database, &state)?;
+        if let Some(task_id) = completed_task {
+            crate::chief::record_worker_completion(database, &state, &task_id)?;
+        }
+        let concurrency = crate::settings::values(database, None)?.role_concurrency;
+        let mut project_capacities = std::collections::HashMap::new();
+        for task in &state.tasks {
+            if !project_capacities.contains_key(&task.spec.project_path)
+                && std::path::Path::new(&task.spec.project_path).is_dir()
+            {
+                project_capacities.insert(
+                    task.spec.project_path.clone(),
+                    crate::settings::values(database, Some(&task.spec.project_path))?
+                        .role_concurrency,
+                );
+            }
+        }
+        for task_id in execution::scheduler::admit_with_project_capacities(
+            &mut state.tasks,
+            concurrency,
+            &project_capacities,
+        ) {
             database.execute(
                 "INSERT INTO outbox(task_id,state) VALUES(?1,'pending') ON CONFLICT(task_id) DO NOTHING",
                 &[task_id.into()],
@@ -449,6 +553,7 @@ fn record_mcp_call(
     token: &str,
     admin_hash: &str,
     tool: &str,
+    response_bytes: u64,
 ) -> Result<(), String> {
     let task_id = if hash(token) == admin_hash {
         "desktop".to_owned()
@@ -456,30 +561,24 @@ fn record_mcp_call(
         scope_task(database, token)?.ok_or("Query returned no rows")?
     };
     database.execute(
-        "INSERT INTO mcp_calls(task_id,tool) VALUES(?1,?2)",
-        &[task_id.into(), tool.into()],
+        "INSERT INTO mcp_calls(task_id,tool,response_bytes) VALUES(?1,?2,?3)",
+        &[
+            task_id.into(),
+            tool.into(),
+            Value::try_from(response_bytes)?,
+        ],
     )?;
     Ok(())
 }
 fn task_credential(database: &mut Database, task_id: &str) -> Result<String, String> {
-    let response = database
+    Ok(database
         .query_one(
-            match database.dialect() {
-                Dialect::Sqlite => {
-                    "SELECT response FROM receipts WHERE json_extract(response,'$.task.id')=?1 LIMIT 1"
-                }
-                Dialect::Postgres => {
-                    "SELECT response FROM receipts WHERE (response::jsonb #>> '{task,id}')=?1 LIMIT 1"
-                }
-            },
+            "SELECT token FROM session_credentials WHERE task_id=?1",
             &[task_id.into()],
         )?
-        .text(0)?;
-    match serde_json::from_str::<Response>(&response).map_err(|error| error.to_string())? {
-        Response::TaskCreated { token, .. } => Ok(token),
-        _ => Err("Task credential unavailable".into()),
-    }
+        .text(0)?)
 }
+
 fn claim_pending(database: &mut Database) -> Result<Option<String>, String> {
     let task = database
         .query_optional(
@@ -534,6 +633,7 @@ fn recover(database: &mut Database) -> Result<(), String> {
         }
         state.approvals.clear();
         state.sequence += 1;
+        crate::workflow::reconcile(database, &state)?;
         super::save(database, &state)?;
         database.execute(
             "UPDATE outbox SET state='interrupted' WHERE state IN ('pending','running')",
@@ -556,6 +656,10 @@ mod tests {
         let path = directory.join("database.sqlite");
         let external = rusqlite::Connection::open(&path)?;
         let worker = std::sync::Arc::new(DatabaseWorker::open(Backend::Sqlite { path })?);
+        external.execute(
+            "INSERT INTO outbox(task_id,state) VALUES('blocked','pending')",
+            [],
+        )?;
         external.execute_batch("BEGIN IMMEDIATE")?;
         let (first_reply, first_result) = mpsc::sync_channel(1);
         worker

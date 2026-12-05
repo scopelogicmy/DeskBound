@@ -36,6 +36,32 @@ async fn run() -> Result<(), StartupError> {
     let directory = value("--data-dir")
         .map(PathBuf::from)
         .ok_or_else(|| StartupError::new(StartupSignal::Configuration, "--data-dir is required"))?;
+    if arguments
+        .iter()
+        .any(|argument| argument == "--database-schema")
+    {
+        let database = rusqlite::Connection::open_with_flags(
+            directory.join("deskbound.sqlite"),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .map_err(|error| StartupError::new(StartupSignal::Configuration, error.to_string()))?;
+        let database_schema: u32 = database
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .map_err(|error| StartupError::new(StartupSignal::Configuration, error.to_string()))?;
+        let response = deskbound_protocol::application::Response::ServiceInfo {
+            version: env!("CARGO_PKG_VERSION").into(),
+            protocol_version: deskbound_protocol::PROTOCOL_VERSION,
+            database_schema,
+        };
+        println!(
+            "{}",
+            serde_json::to_string(&response).map_err(|error| StartupError::new(
+                StartupSignal::Configuration,
+                error.to_string()
+            ))?
+        );
+        return Ok(());
+    }
     let port = value("--port")
         .map(|value| value.parse::<u16>())
         .transpose()
