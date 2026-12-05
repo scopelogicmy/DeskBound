@@ -810,6 +810,8 @@ impl ServiceController {
             .arg(self.launch_port.to_string())
             .env("DESKBOUND_TOKEN", &self.token)
             .env_remove("DATABASE_URL")
+            .env_remove("DESKBOUND_ENCRYPTION_KEY")
+            .env_remove("DESKBOUND_PREVIOUS_ENCRYPTION_KEY")
             .stdin(Stdio::null());
         attach_service_log(&mut command, &paths.service_log());
         let mut child = command.spawn().map_err(|error| {

@@ -581,9 +581,46 @@ pub struct Snapshot {
     pub deliveries: Vec<DeliveryRecord>,
 }
 
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct SecretValue(String);
+
+impl SecretValue {
+    pub fn new(value: impl Into<String>) -> Self {
+        Self(value.into())
+    }
+
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for SecretValue {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("SecretValue(<redacted>)")
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SecretStatus {
+    pub name: String,
+    pub configured: bool,
+    pub hint: Option<String>,
+    pub updated_at_unix_seconds: u64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Command {
+    SetSecret {
+        name: String,
+        value: SecretValue,
+    },
+    ClearSecret {
+        name: String,
+    },
+    ListSecrets,
+    RotateSecrets,
     RecordProviderUsage {
         task_id: String,
         usage: crate::workflow::ProviderUsage,
@@ -764,6 +801,15 @@ pub struct Document {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Response {
+    Secret {
+        secret: SecretStatus,
+    },
+    Secrets {
+        secrets: Vec<SecretStatus>,
+    },
+    SecretsRotated {
+        rewritten: u64,
+    },
     ProviderUsage {
         records: Vec<crate::workflow::ProviderUsage>,
     },

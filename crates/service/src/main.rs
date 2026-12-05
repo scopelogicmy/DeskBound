@@ -1,5 +1,5 @@
 use deskbound_protocol::application::LaunchRecord;
-use deskbound_service::{Service, serve};
+use deskbound_service::{EncryptionKeys, Service, serve};
 use std::{
     net::Ipv4Addr,
     path::PathBuf,
@@ -80,18 +80,22 @@ async fn run() -> Result<(), StartupError> {
         .ok()
         .filter(|url| !url.is_empty());
 
+    let encryption_keys = encryption_keys(database_url.is_some())?;
+
     probe_instance_lock(&directory)?;
     let service_directory = directory.clone();
     let service = tokio::task::spawn_blocking(move || {
         if let Some(url) = &database_url {
             probe_database_lock(url)?;
         }
-        Service::open_with(&service_directory, token, database_url).map_err(|error| {
-            StartupError::new(
-                StartupSignal::IncompatibleService,
-                format!("service rejected startup: {error}"),
-            )
-        })
+        Service::open_with(&service_directory, token, database_url, encryption_keys).map_err(
+            |error| {
+                StartupError::new(
+                    StartupSignal::IncompatibleService,
+                    format!("service rejected startup: {error}"),
+                )
+            },
+        )
     })
     .await
     .map_err(|error| {
@@ -177,4 +181,24 @@ async fn run() -> Result<(), StartupError> {
             format!("service stopped with an error: {error}"),
         )
     })
+}
+
+fn encryption_keys(shared_database: bool) -> Result<EncryptionKeys, StartupError> {
+    let variable = |name: &str| std::env::var(name).ok().filter(|value| !value.is_empty());
+    let keys = match variable("DESKBOUND_ENCRYPTION_KEY") {
+        Some(current) => EncryptionKeys::Provided {
+            current,
+            previous: variable("DESKBOUND_PREVIOUS_ENCRYPTION_KEY"),
+        },
+        None if shared_database => {
+            return Err(StartupError::new(
+                StartupSignal::Configuration,
+                "DESKBOUND_ENCRYPTION_KEY is required with DATABASE_URL",
+            ));
+        }
+        None => EncryptionKeys::DataDirectoryFile,
+    };
+    keys.check()
+        .map_err(|error| StartupError::new(StartupSignal::Configuration, error))?;
+    Ok(keys)
 }
