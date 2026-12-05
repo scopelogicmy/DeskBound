@@ -809,6 +809,7 @@ impl ServiceController {
             .arg("--port")
             .arg(self.launch_port.to_string())
             .env("DESKBOUND_TOKEN", &self.token)
+            .env_remove("DATABASE_URL")
             .stdin(Stdio::null());
         attach_service_log(&mut command, &paths.service_log());
         let mut child = command.spawn().map_err(|error| {

@@ -1,6 +1,6 @@
+use crate::persistence::database::{Database, Dialect, Value};
 use crate::{hash, new_id};
 use deskbound_protocol::{AgentRole, application::*};
-use rusqlite::{Connection, params};
 
 fn task_visible(snapshot: &Snapshot, scope: &str, id: &str) -> bool {
     let mut current = Some(id);
@@ -19,7 +19,7 @@ fn task_visible(snapshot: &Snapshot, scope: &str, id: &str) -> bool {
 }
 
 pub(crate) fn authorize(
-    database: &Connection,
+    database: &mut Database,
     snapshot: &Snapshot,
     scope: Option<&str>,
     command: &Command,
@@ -33,10 +33,12 @@ pub(crate) fn authorize(
     if owner.state.is_terminal() {
         return Err("Task credential expired".into());
     }
-    let workflow_bound: bool = database.query_row(
-        "SELECT EXISTS(SELECT 1 FROM jobs WHERE owner_task_id=?1) OR EXISTS(SELECT 1 FROM objectives WHERE chief_task_id=?1)",
-        [scope], |row| row.get(0),
-    ).map_err(|error| error.to_string())?;
+    let workflow_bound = database
+        .query_optional(
+            "SELECT 1 FROM jobs WHERE owner_task_id=?1 UNION ALL SELECT 1 FROM objectives WHERE chief_task_id=?1 LIMIT 1",
+            &[scope.into()],
+        )?
+        .is_some();
     let authorized = match command {
         Command::Workflow { .. } | Command::ComposeEvidence { .. } => true,
         Command::Snapshot
@@ -94,7 +96,7 @@ pub(crate) fn authorize(
 }
 
 pub(crate) fn query(
-    database: &Connection,
+    database: &mut Database,
     snapshot: &Snapshot,
     scope: Option<&str>,
     command_id: &str,
@@ -130,7 +132,7 @@ pub(crate) fn query(
         }
         Command::SessionCredential{task_id}=>{
             if scope.is_some(){return Err("Session credentials require desktop authorization".into());}
-            let token: String = database.query_row("SELECT token FROM session_credentials WHERE task_id=?1", [task_id], |row| row.get(0)).map_err(|_| "No task credential")?;
+            let token = database.query_optional("SELECT token FROM session_credentials WHERE task_id=?1", &[task_id.into()])?.ok_or("No task credential")?.text(0)?;
             Ok(Some(Response::Credential { token }))
         }
         Command::Snapshot=>{
@@ -140,11 +142,10 @@ pub(crate) fn query(
         }
         Command::ReadThread{thread_id,before,limit,search}=>{
             let limit=(*limit).clamp(1,100);
-            let mut statement=database.prepare("SELECT id,thread_id,task_id,sequence,kind,substr(CAST(text AS BLOB),1,8192),run_id,length(CAST(text AS BLOB)) FROM messages WHERE thread_id=?1 AND sequence<?2 AND instr(text,?3)>0 ORDER BY sequence DESC LIMIT ?4").map_err(|error|error.to_string())?;
-            let rows=statement.query_map(params![thread_id,before.unwrap_or(i64::MAX as u64),search,limit+1],|row|Ok((row.get::<_,String>(0)?,row.get::<_,String>(1)?,row.get::<_,String>(2)?,row.get::<_,u64>(3)?,row.get::<_,String>(4)?,row.get::<_,Vec<u8>>(5)?,row.get::<_,String>(6)?,row.get::<_,u64>(7)?))).map_err(|error|error.to_string())?;
+            let rows=database.query(match database.dialect(){Dialect::Sqlite=>"SELECT id,thread_id,task_id,sequence,kind,substr(CAST(text AS BLOB),1,8192),run_id,length(CAST(text AS BLOB)) FROM messages WHERE thread_id=?1 AND sequence<?2 AND instr(text,?3)>0 ORDER BY sequence DESC LIMIT ?4",Dialect::Postgres=>"SELECT id,thread_id,task_id,sequence,kind,substring(convert_to(text,'UTF8') from 1 for 8192),run_id,octet_length(text) FROM messages WHERE thread_id=?1 AND sequence<?2 AND strpos(text,?3)>0 ORDER BY sequence DESC LIMIT ?4"},&[thread_id.into(),Value::try_from(before.unwrap_or(i64::MAX as u64))?,search.into(),Value::try_from(limit as u64+1)?])?;
             let mut messages=Vec::new();
             for row in rows {
-                let (id,thread_id,task_id,sequence,kind,mut preview,run_id,total_bytes)=row.map_err(|error|error.to_string())?;
+                let (id,thread_id,task_id,sequence,kind,mut preview,run_id,total_bytes)=(row.text(0)?,row.text(1)?,row.text(2)?,row.unsigned(3)?,row.text(4)?,row.bytes(5)?,row.text(6)?,row.unsigned(7)?);
                 let valid_bytes=std::str::from_utf8(&preview).map_or_else(|error|error.valid_up_to(), |_|preview.len());
                 preview.truncate(valid_bytes);
                 let preview=String::from_utf8(preview).map_err(|error|error.to_string())?;
@@ -156,11 +157,12 @@ pub(crate) fn query(
         }
         Command::ReadMessageOutput{message_id,offset,limit}=>{
             if *limit==0 || *limit>64*1024 { return Err("Output page limit must be between 1 and 64 KiB".into()); }
-            let (task_id,run_id,total_bytes):(String,String,u64)=database.query_row("SELECT task_id,run_id,length(CAST(text AS BLOB)) FROM messages WHERE id=?1",[message_id],|row|Ok((row.get(0)?,row.get(1)?,row.get(2)?))).map_err(|_|"Unknown message output")?;
+            let row=database.query_optional(match database.dialect(){Dialect::Sqlite=>"SELECT task_id,run_id,length(CAST(text AS BLOB)) FROM messages WHERE id=?1",Dialect::Postgres=>"SELECT task_id,run_id,octet_length(text) FROM messages WHERE id=?1"},&[message_id.into()])?.ok_or("Unknown message output")?;
+            let (task_id,run_id,total_bytes)=(row.text(0)?,row.text(1)?,row.unsigned(2)?);
             if scope.is_some_and(|scope| !task_visible(snapshot,scope,&task_id)) { return Err("Output outside task scope".into()); }
             if *offset>total_bytes { return Err("Invalid output cursor".into()); }
             if message_id.len()>160 { return Err("Invalid message ID".into()); }
-            let raw:Vec<u8>=database.query_row("SELECT substr(CAST(text AS BLOB),?2+1,?3) FROM messages WHERE id=?1",params![message_id,offset,limit],|row|row.get(0)).map_err(|error|error.to_string())?;
+            let raw=database.query_one(match database.dialect(){Dialect::Sqlite=>"SELECT substr(CAST(text AS BLOB),?2+1,?3) FROM messages WHERE id=?1",Dialect::Postgres=>"SELECT substring(convert_to(text,'UTF8') from ?2::bigint::integer+1 for ?3::bigint::integer) FROM messages WHERE id=?1"},&[message_id.into(),Value::try_from(*offset)?,Value::try_from(*limit as u64)?])?.bytes(0)?;
             if raw.first().is_some_and(|byte| byte & 0xc0 == 0x80) { return Err("Invalid output cursor".into()); }
             let page_end=match std::str::from_utf8(&raw) {
                 Ok(_) => raw.len(),
@@ -190,7 +192,7 @@ pub(crate) fn query(
 }
 
 pub(crate) fn mutate(
-    database: &Connection,
+    database: &mut Database,
     snapshot: &mut Snapshot,
     command: Command,
 ) -> Result<Response, String> {
@@ -473,5 +475,82 @@ pub(crate) fn mutate(
         | Command::CompleteDeliveryIntegration { .. }
         | Command::FailDelivery { .. }) => crate::delivery::mutate(database, snapshot, command),
         _ => Err("Command is not a mutation".into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::query;
+    use crate::persistence::database::{Backend, Database, postgres_testing};
+    use deskbound_protocol::application::{Command, MessageKind, Response, RunId, Snapshot};
+
+    type TestResult = Result<(), Box<dyn std::error::Error + Send + Sync>>;
+    const RECORDED_TEXT: &str = "abé中🙂zzzzzzzzzz";
+
+    fn page_through(database: &mut Database, limit: usize) -> Result<Vec<String>, String> {
+        let snapshot = Snapshot::default();
+        let mut pages = Vec::new();
+        let mut offset = 0;
+        loop {
+            let command = Command::ReadMessageOutput {
+                message_id: "message".into(),
+                offset,
+                limit,
+            };
+            match query(database, &snapshot, None, "request", &command)? {
+                Some(Response::MessageOutput {
+                    text, next_offset, ..
+                }) => {
+                    pages.push(text);
+                    match next_offset {
+                        Some(next) => offset = next,
+                        None => return Ok(pages),
+                    }
+                }
+                _ => return Err("Expected a message output page".into()),
+            }
+        }
+    }
+
+    fn record_message(database: &mut Database) -> TestResult {
+        crate::persistence::initialize(database)?;
+        let run_id = RunId::parse("run-paging".into())?;
+        database.execute(
+            "INSERT INTO messages(id,thread_id,task_id,sequence,kind,text,run_id) VALUES('message','thread','task',1,?1,?2,?3)",
+            &[serde_json::to_string(&MessageKind::User)?.into(), RECORDED_TEXT.into(), run_id.as_str().into()],
+        )?;
+        Ok(())
+    }
+
+    fn paging_outcomes(database: &mut Database) -> Vec<Result<Vec<String>, String>> {
+        [1, 3, 4]
+            .into_iter()
+            .map(|limit| page_through(database, limit))
+            .collect()
+    }
+
+    #[test]
+    fn message_output_paging_matches_across_backends() -> TestResult {
+        let mut sqlite = Database::open(&Backend::Sqlite {
+            path: ":memory:".into(),
+        })?;
+        record_message(&mut sqlite)?;
+        let sqlite_outcomes = paging_outcomes(&mut sqlite);
+        assert!(sqlite_outcomes[0].is_err());
+        assert_eq!(
+            sqlite_outcomes[2]
+                .as_ref()
+                .map(|pages| pages.concat())
+                .as_deref(),
+            Ok(RECORDED_TEXT)
+        );
+        let Some(admin_url) = postgres_testing::test_database_url() else {
+            return Ok(());
+        };
+        let temporary = postgres_testing::TemporaryDatabase::create(&admin_url)?;
+        let mut postgres = Database::open(&temporary.backend())?;
+        record_message(&mut postgres)?;
+        assert_eq!(paging_outcomes(&mut postgres), sqlite_outcomes);
+        Ok(())
     }
 }

@@ -1,3 +1,4 @@
+use crate::WithoutServiceSecrets;
 use deskbound_protocol::application::{CandidateIdentity, CandidateRevision, TaskRecord};
 use std::{
     path::{Path, PathBuf},
@@ -29,6 +30,7 @@ pub(crate) fn prepare(
         .canonicalize()
         .map_err(|error| error.to_string())?;
     let status = Command::new("git")
+        .without_service_secrets()
         .args(["rev-parse", "--verify", preferred_base.unwrap_or("HEAD")])
         .current_dir(&project)
         .output()
@@ -47,6 +49,7 @@ pub(crate) fn prepare(
     let branch = format!("deskbound/{}", task.id);
     let base = String::from_utf8(status.stdout).map_err(|error| error.to_string())?;
     let output = Command::new("git")
+        .without_service_secrets()
         .args(["worktree", "add", "-b", &branch])
         .arg(&path)
         .arg(base.trim())
@@ -75,6 +78,7 @@ pub(crate) fn checkpoint(task: &TaskRecord) -> Result<String, String> {
         ],
     ] {
         let output = Command::new("git")
+            .without_service_secrets()
             .args(arguments)
             .current_dir(directory)
             .output()
@@ -84,6 +88,7 @@ pub(crate) fn checkpoint(task: &TaskRecord) -> Result<String, String> {
         }
     }
     let output = Command::new("git")
+        .without_service_secrets()
         .args(["rev-parse", "HEAD"])
         .current_dir(directory)
         .output()
@@ -118,6 +123,7 @@ pub(crate) fn recorded_worktree(task: &TaskRecord) -> Result<&Path, String> {
 
 fn git_output(directory: &Path, arguments: &[&str]) -> Result<std::process::Output, String> {
     Command::new("git")
+        .without_service_secrets()
         .args(arguments)
         .current_dir(directory)
         .output()
@@ -230,11 +236,11 @@ fn candidate_identity(task: &TaskRecord) -> Result<CandidateIdentity, String> {
 
 #[cfg(test)]
 pub(crate) mod fixtures {
+    use crate::persistence::database::{Backend, Database};
     use deskbound_protocol::{
         AgentRole,
         application::{AgentConfiguration, RunId, RuntimeKind, TaskRecord, TaskSpec, TaskState},
     };
-    use rusqlite::Connection;
     use std::path::{Path, PathBuf};
     use std::process::Command;
 
@@ -342,8 +348,10 @@ pub(crate) mod fixtures {
         head(directory)
     }
 
-    pub(crate) fn intent_database() -> Result<Connection, String> {
-        let connection = Connection::open_in_memory().map_err(|error| error.to_string())?;
+    pub(crate) fn intent_database() -> Result<Database, String> {
+        let mut connection = Database::open(&Backend::Sqlite {
+            path: ":memory:".into(),
+        })?;
         connection
             .execute_batch(
                 "CREATE TABLE application_intents(

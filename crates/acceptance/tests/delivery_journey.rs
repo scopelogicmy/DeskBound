@@ -22,6 +22,8 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
+mod support;
+
 type Failure = String;
 
 fn ensure(condition: bool, message: String) -> Result<(), Failure> {
@@ -212,16 +214,27 @@ struct ServiceProcess {
 }
 
 impl ServiceProcess {
-    fn start(binary: &Path, data_dir: &Path, token: &str) -> Result<Self, Failure> {
+    fn start(
+        binary: &Path,
+        data_dir: &Path,
+        token: &str,
+        database_url: Option<&str>,
+    ) -> Result<Self, Failure> {
         let stderr_path = data_dir.join("service.stderr");
         let stderr = fs::File::create(&stderr_path)
             .map_err(|error| format!("service stderr cannot be created: {error}"))?;
-        let mut child = ProcessCommand::new(binary)
+        let mut command = ProcessCommand::new(binary);
+        command
             .arg("--data-dir")
             .arg(data_dir)
             .arg("--port")
             .arg("0")
-            .env("DESKBOUND_TOKEN", token)
+            .env("DESKBOUND_TOKEN", token);
+        match database_url {
+            Some(url) => command.env("DATABASE_URL", url),
+            None => command.env_remove("DATABASE_URL"),
+        };
+        let mut child = command
             .stdout(Stdio::piped())
             .stderr(Stdio::from(stderr))
             .spawn()
@@ -1760,6 +1773,18 @@ fn apply_accepted_candidate(
 
 #[test]
 fn gate_b_complete_team_delivery_journey() -> Result<(), Failure> {
+    run_journey(None)
+}
+
+#[test]
+fn delivery_journey_on_postgres() -> Result<(), Failure> {
+    let Some(database) = support::TemporaryDatabase::create()? else {
+        return Ok(());
+    };
+    run_journey(Some(&database.url))
+}
+
+fn run_journey(database_url: Option<&str>) -> Result<(), Failure> {
     let started_at = unix_seconds();
     let root = temporary_root()?;
     let data_dir = root.join("data");
@@ -1776,7 +1801,7 @@ fn gate_b_complete_team_delivery_journey() -> Result<(), Failure> {
     let token = random_token()?;
     let service_binary = resolve_service_binary()?;
     let client = Client::new();
-    let mut service = ServiceProcess::start(&service_binary, &data_dir, &token)?;
+    let mut service = ServiceProcess::start(&service_binary, &data_dir, &token, database_url)?;
     let service_pid = service.pid;
 
     let clean = run_clean_delivery(

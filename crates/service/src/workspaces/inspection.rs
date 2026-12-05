@@ -1,3 +1,4 @@
+use crate::WithoutServiceSecrets;
 use crate::workspaces::{
     candidate_identity, canonical_project_path, git_branch, git_head, git_stdout_bytes,
     recorded_worktree,
@@ -119,6 +120,7 @@ impl TempDiff {
         drop(file);
         let output_argument = format!("--output={}", guard.path.display());
         let output = Command::new("git")
+            .without_service_secrets()
             .args([
                 "-c",
                 "core.quotePath=false",

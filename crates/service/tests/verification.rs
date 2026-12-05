@@ -10,6 +10,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod support;
+
 const TOKEN: &str = "verification-integration-admin-token";
 const WAIT_LIMIT: Duration = Duration::from_secs(20);
 
@@ -105,6 +107,10 @@ struct ServiceProcess {
 
 impl ServiceProcess {
     fn start(data_dir: &Path) -> Result<Self, String> {
+        Self::start_with_database(data_dir, None)
+    }
+
+    fn start_with_database(data_dir: &Path, database_url: Option<&str>) -> Result<Self, String> {
         let stderr_path = data_dir.join("service.stderr");
         let stderr = std::fs::File::create(&stderr_path).map_err(|error| error.to_string())?;
         let mut child = ProcessCommand::new(env!("CARGO_BIN_EXE_deskbound-service"))
@@ -113,6 +119,7 @@ impl ServiceProcess {
             .arg("--port")
             .arg("0")
             .env("DESKBOUND_TOKEN", TOKEN)
+            .env("DATABASE_URL", database_url.unwrap_or_default())
             .stdout(Stdio::piped())
             .stderr(Stdio::from(stderr))
             .spawn()
@@ -563,4 +570,39 @@ async fn rpc_cancels_a_running_verification() -> Result<(), String> {
     assert_eq!(repository.branch()?, "main");
     assert!(repository.is_clean()?);
     Ok(())
+}
+
+#[test]
+fn verification_command_does_not_see_service_secrets() -> Result<(), String> {
+    let database = support::TemporaryDatabase::create()?;
+    let data = TemporaryDirectory::new("verification-secrets-data")?;
+    let repository = Repository::create("verification-secrets-repository")?;
+    let base = repository.head()?;
+    let service = ServiceProcess::start_with_database(
+        &data.path,
+        database.as_ref().map(|database| database.url.as_str()),
+    )?;
+    let runtime = tokio::runtime::Runtime::new().map_err(|error| error.to_string())?;
+    runtime.block_on(async {
+        let client = Client::new();
+        let (task_id, _) = delegate_task(&client, &service.endpoint, &repository, &base).await?;
+        let verification = run_verification(
+            &client,
+            &service.endpoint,
+            &task_id,
+            "sh",
+            vec![
+                "-c",
+                "test -z \"${DATABASE_URL+set}\" && test -z \"${DESKBOUND_TOKEN+set}\"",
+            ],
+        )
+        .await?;
+        let completed =
+            wait_for_terminal(&client, &service.endpoint, &task_id, &verification.id).await?;
+        assert_eq!(
+            completed.state,
+            VerificationState::Completed { exit_code: 0 }
+        );
+        Ok(())
+    })
 }

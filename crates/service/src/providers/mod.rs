@@ -1,3 +1,4 @@
+use crate::WithoutServiceSecrets;
 mod process;
 
 use crate::{Service, new_id};
@@ -90,6 +91,7 @@ pub(crate) async fn launch(
         "read-only"
     };
     let mut command = ProcessCommand::new("codex");
+    command.without_service_secrets();
     #[cfg(unix)]
     command.process_group(0);
     let mut child = command
@@ -202,12 +204,8 @@ fn session_configuration(
     let endpoint = service.mcp_url()?;
     let resolved = crate::configuration::resolve(task)?;
     let mut instructions = task.configuration.instructions.clone();
-    let database = rusqlite::Connection::open(service.data_dir.join("deskbound.sqlite"))
-        .map_err(|error| error.to_string())?;
-    database
-        .busy_timeout(std::time::Duration::from_secs(5))
-        .map_err(|error| error.to_string())?;
-    if let Some(context) = crate::chief::context(&database, &service.snapshot()?, &task.id)? {
+    let mut database = service.open_database()?;
+    if let Some(context) = crate::chief::context(&mut database, &service.snapshot()?, &task.id)? {
         instructions.push_str(&context);
     }
     instructions.push_str(&format!("\nDeskBound task ID: {}. Original project: {}. Use DeskBound MCP tools for delegation; native subagents are disabled. Child TaskSpec parent_task_id must be this task ID and project_path must be the original project. Do not call finish_task before your actual work is complete.",task.id,task.spec.project_path));

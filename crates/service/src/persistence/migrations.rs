@@ -59,61 +59,14 @@ fn migrate_chief_workflow(database: &Connection) -> Result<(), Failure> {
          CREATE INDEX IF NOT EXISTS artifacts_objective ON artifact_records(objective_id,id);
          CREATE VIRTUAL TABLE IF NOT EXISTS evidence_fts USING fts5(artifact_id UNINDEXED,objective_id UNINDEXED,title,source,body);",
     )?;
-    let mut state = super::snapshot(&transaction)?;
-    use deskbound_protocol::{AgentRole, application::*};
-    for (id, role, instructions) in [
-        (
-            "chief",
-            AgentRole::Chief,
-            "You are the Chief of Staff, the user's sole conversation. Own intake, scope, budget, deadline, approvals, job board, delegation, synthesis, and bounded rework. Use DeskBound workflow MCP tools. Ask for clarification before starting workers when the request is not actionable. Create versioned acceptance criteria before building. Delegate only necessary roles. Require independent Breaker evidence before accepting Builder work. Never treat a successful provider turn as job completion. Respect Operator approval boundaries. Return compact summaries with evidence references; retrieve raw evidence only when needed.",
-        ),
-        (
-            "gatekeeper",
-            AgentRole::Gatekeeper,
-            "Define the goal, budget, deadline, and approval boundary. Return unresolved questions to the Chief before launching workers. Use established defaults when sufficient.",
-        ),
-        (
-            "scout",
-            AgentRole::Scout,
-            "Return a small evidence pack with sources, checked dates, and explicit unknowns. Do not make product decisions or write the final user answer. Submit a standardized handoff with retrievable artifacts.",
-        ),
-        (
-            "spec",
-            AgentRole::Spec,
-            "Define versioned acceptance criteria and out-of-scope work. Do not silently change locked criteria. Record a new revision and return affected work for revalidation.",
-        ),
-        (
-            "specialist",
-            AgentRole::Builder,
-            "Create the assigned artifact against the exact governing spec. Work only in assigned paths. Do not change acceptance criteria. Store artifacts and proof and submit the standard handoff.",
-        ),
-        (
-            "breaker",
-            AgentRole::Breaker,
-            "Independently check the artifact against the assigned spec revision. Find missing sources, broken paths, edge cases and unsupported claims. Record real commands, exit codes, exact revisions, and evidence. Never certify your own Builder work.",
-        ),
-        (
-            "operator",
-            AgentRole::Operator,
-            "Record passed criteria, failed criteria, and unresolved human decisions. Publish, send, purchase, or change production only within recorded approval rules. Otherwise request exact scoped approval through the Chief. Never infer approval from a worker handoff.",
-        ),
-    ] {
-        if !state.agents.iter().any(|agent| agent.id == id) {
-            state.agents.push(AgentConfiguration {
-                id: id.into(),
-                name: role.label().into(),
-                role,
-                runtime: RuntimeKind::Codex,
-                model: String::new(),
-                instructions: instructions.into(),
-                skills: Vec::new(),
-                allow_edits: matches!(role, AgentRole::Builder),
-                allow_shell: true,
-                require_approval: true,
-            });
-        }
-    }
-    super::save(&transaction, &state)?;
+    let json: String =
+        transaction.query_row("SELECT json FROM state WHERE id=1", [], |row| row.get(0))?;
+    let mut state: deskbound_protocol::application::Snapshot = serde_json::from_str(&json)?;
+    super::add_chief_agents(&mut state);
+    transaction.execute(
+        "UPDATE state SET json=?1 WHERE id=1",
+        params![serde_json::to_string(&state)?],
+    )?;
     transaction.execute_batch("PRAGMA user_version=5")?;
     transaction.commit()?;
     Ok(())

@@ -27,9 +27,42 @@ use tokio::sync::broadcast;
 pub type Failure = Box<dyn std::error::Error + Send + Sync>;
 pub use transport::serve;
 
+pub const SERVICE_SECRET_VARIABLES: [&str; 2] = ["DATABASE_URL", "DESKBOUND_TOKEN"];
+
+pub(crate) trait WithoutServiceSecrets {
+    fn without_service_secrets(&mut self) -> &mut Self;
+}
+
+impl WithoutServiceSecrets for std::process::Command {
+    fn without_service_secrets(&mut self) -> &mut Self {
+        for name in SERVICE_SECRET_VARIABLES {
+            self.env_remove(name);
+        }
+        self
+    }
+}
+
+impl WithoutServiceSecrets for tokio::process::Command {
+    fn without_service_secrets(&mut self) -> &mut Self {
+        for name in SERVICE_SECRET_VARIABLES {
+            self.env_remove(name);
+        }
+        self
+    }
+}
+
+pub fn database_lock_available(database_url: &str) -> Result<bool, String> {
+    match persistence::acquire_instance_lock(database_url)? {
+        persistence::InstanceLockOutcome::Acquired(_) => Ok(true),
+        persistence::InstanceLockOutcome::HeldElsewhere => Ok(false),
+    }
+}
+
 pub struct Service {
     database: persistence::DatabaseWorker,
+    pub(crate) database_backend: persistence::database::Backend,
     _instance_lock: std::fs::File,
+    _database_lock: Option<persistence::InstanceLock>,
     pub(crate) shutting_down: std::sync::atomic::AtomicBool,
     admin_hash: String,
     admin_token: String,
@@ -67,9 +100,13 @@ impl Service {
         let Some(scope) = self.task_scope(token)? else {
             return Ok(None);
         };
-        let database = rusqlite::Connection::open(self.data_dir.join("deskbound.sqlite"))
-            .map_err(|error| error.to_string())?;
-        let bound: bool = database.query_row("SELECT EXISTS(SELECT 1 FROM jobs WHERE owner_task_id=?1) OR EXISTS(SELECT 1 FROM objectives WHERE chief_task_id=?1)", [&scope], |row| row.get(0)).map_err(|error| error.to_string())?;
+        let bound = self
+            .open_database()?
+            .query_optional(
+                "SELECT 1 FROM jobs WHERE owner_task_id=?1 UNION ALL SELECT 1 FROM objectives WHERE chief_task_id=?1 LIMIT 1",
+                &[scope.as_str().into()],
+            )?
+            .is_some();
         if !bound {
             return Ok(None);
         }
@@ -82,16 +119,21 @@ impl Service {
     }
 
     pub(crate) fn update_preparing(&self) -> Result<bool, String> {
-        let database = rusqlite::Connection::open(self.data_dir.join("deskbound.sqlite"))
-            .map_err(|error| error.to_string())?;
-        database
-            .query_row("SELECT EXISTS(SELECT 1 FROM update_barrier)", [], |row| {
-                row.get(0)
-            })
-            .map_err(|error| error.to_string())
+        Ok(self
+            .open_database()?
+            .query_optional("SELECT 1 FROM update_barrier LIMIT 1", &[])?
+            .is_some())
     }
 
     pub fn open(data_dir: &Path, admin_token: String) -> Result<Arc<Self>, Failure> {
+        Self::open_with(data_dir, admin_token, None)
+    }
+
+    pub fn open_with(
+        data_dir: &Path,
+        admin_token: String,
+        database_url: Option<String>,
+    ) -> Result<Arc<Self>, Failure> {
         if admin_token.len() < 24 {
             return Err("Admin token must be at least 24 characters".into());
         }
@@ -111,12 +153,30 @@ impl Service {
         instance_lock
             .try_lock_exclusive()
             .map_err(|_| "Another service already owns this data directory")?;
-        let database = persistence::DatabaseWorker::open(data_dir.join("deskbound.sqlite"))?;
+        let (database_backend, database_lock) = match database_url {
+            None => (
+                persistence::database::Backend::Sqlite {
+                    path: data_dir.join("deskbound.sqlite"),
+                },
+                None,
+            ),
+            Some(url) => match persistence::acquire_instance_lock(&url)? {
+                persistence::InstanceLockOutcome::Acquired(lock) => {
+                    (persistence::database::Backend::Postgres { url }, Some(lock))
+                }
+                persistence::InstanceLockOutcome::HeldElsewhere => {
+                    return Err("Another service already owns this database".into());
+                }
+            },
+        };
+        let database = persistence::DatabaseWorker::open(database_backend.clone())?;
         let (changes, _) = broadcast::channel(128);
         let service = Arc::new(Self {
             _instance_lock: instance_lock,
+            _database_lock: database_lock,
             shutting_down: std::sync::atomic::AtomicBool::new(false),
             database,
+            database_backend,
             admin_hash: hash(&admin_token),
             admin_token,
             data_dir: data_dir.canonicalize()?,
@@ -190,31 +250,38 @@ impl Service {
             .map_err(|error| error.to_string())?
     }
 
+    pub(crate) fn open_database(&self) -> Result<persistence::database::Database, String> {
+        Ok(persistence::database::Database::open(
+            &self.database_backend,
+        )?)
+    }
+
     pub(crate) fn task_scope(&self, token: &str) -> Result<Option<String>, String> {
         if hash(token) == self.admin_hash {
             return Ok(None);
         }
-        let database = rusqlite::Connection::open(self.data_dir.join("deskbound.sqlite"))
-            .map_err(|error| error.to_string())?;
-        database
-            .busy_timeout(std::time::Duration::from_secs(5))
-            .map_err(|error| error.to_string())?;
-        let task_id: String = database
-            .query_row(
+        self.open_database()?
+            .query_optional(
                 "SELECT task_id FROM principals WHERE hash=?1",
-                [hash(token)],
-                |row| row.get(0),
+                &[hash(token).into()],
             )
-            .map_err(|_| "Unauthorized".to_owned())?;
-        if !self
-            .snapshot()?
-            .tasks
-            .iter()
-            .any(|task| task.id == task_id && !task.state.is_terminal())
-        {
-            return Err("Task credential expired".into());
-        }
-        Ok(Some(task_id))
+            .ok()
+            .flatten()
+            .map(|row| row.text(0))
+            .transpose()?
+            .ok_or_else(|| "Unauthorized".to_owned())
+            .and_then(|task_id| {
+                if self
+                    .snapshot()?
+                    .tasks
+                    .iter()
+                    .any(|task| task.id == task_id && !task.state.is_terminal())
+                {
+                    Ok(Some(task_id))
+                } else {
+                    Err("Task credential expired".into())
+                }
+            })
     }
 
     pub(crate) fn continuation_context(
@@ -223,11 +290,7 @@ impl Service {
         current_request: &str,
         selected_base: Option<String>,
     ) -> Result<ContinuationContext, String> {
-        let database = rusqlite::Connection::open(self.data_dir.join("deskbound.sqlite"))
-            .map_err(|error| error.to_string())?;
-        database
-            .busy_timeout(std::time::Duration::from_secs(5))
-            .map_err(|error| error.to_string())?;
+        let mut database = self.open_database()?;
         let snapshot = self.snapshot()?;
         let conversation = snapshot
             .conversations
@@ -235,7 +298,7 @@ impl Service {
             .find(|conversation| conversation.id == thread_id)
             .ok_or("Continuation conversation is missing")?;
         conversations::build_continuation_context(
-            &database,
+            &mut database,
             conversation,
             current_request,
             selected_base,
@@ -292,14 +355,7 @@ impl Service {
                 .update_effects
                 .read()
                 .map_err(|_| "Update effect lock poisoned")?;
-            let database = rusqlite::Connection::open(self.data_dir.join("deskbound.sqlite"))
-                .map_err(|error| error.to_string())?;
-            let blocked: bool = database
-                .query_row("SELECT EXISTS(SELECT 1 FROM update_barrier)", [], |row| {
-                    row.get(0)
-                })
-                .map_err(|error| error.to_string())?;
-            if blocked {
+            if self.update_preparing()? {
                 return Err("Application update has paused new side effects".into());
             }
             Some(guard)
@@ -316,11 +372,7 @@ impl Service {
             if hash(token) != self.admin_hash {
                 return Err("Delivery application requires desktop authorization".into());
             }
-            let mut database = rusqlite::Connection::open(self.data_dir.join("deskbound.sqlite"))
-                .map_err(|error| error.to_string())?;
-            database
-                .busy_timeout(std::time::Duration::from_secs(5))
-                .map_err(|error| error.to_string())?;
+            let mut database = self.open_database()?;
             let snapshot = self.snapshot()?;
             let application = workspaces::apply_delivery(
                 &mut database,
@@ -366,7 +418,7 @@ impl Service {
     }
 
     fn recover(self: &Arc<Self>) -> Result<(), Failure> {
-        verification::reconcile(&self.data_dir)?;
+        verification::reconcile(&self.database_backend)?;
         delivery::reconcile(self, &self.admin_token)?;
         self.database.recover().map_err(|error| error.to_string())?;
         Ok(())

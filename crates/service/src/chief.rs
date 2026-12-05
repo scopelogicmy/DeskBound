@@ -1,10 +1,10 @@
+use crate::persistence::database::{Database, Dialect, values};
 use crate::{Service, conversations};
 use deskbound_protocol::{AgentRole, application::*, workflow::*};
-use rusqlite::{Connection, OptionalExtension, params};
 use std::sync::Arc;
 
 pub(crate) fn continue_conversation(
-    database: &Connection,
+    database: &mut Database,
     snapshot: &mut Snapshot,
     thread_id: &str,
     title: &str,
@@ -21,7 +21,7 @@ pub(crate) fn continue_conversation(
         database
             .execute(
                 "UPDATE objectives SET chief_task_id=?2,json=?3 WHERE id=?1",
-                params![
+                &values![
                     objective.id,
                     task.id,
                     serde_json::to_string(&objective).map_err(|error| error.to_string())?
@@ -33,7 +33,7 @@ pub(crate) fn continue_conversation(
 }
 
 fn objective_for_thread(
-    database: &Connection,
+    database: &mut Database,
     snapshot: &Snapshot,
     thread_id: &str,
 ) -> Result<Option<ObjectiveRecord>, String> {
@@ -45,12 +45,11 @@ fn objective_for_thread(
         .collect();
     for id in task_ids {
         let raw: Option<String> = database
-            .query_row(
+            .query_row_optional(
                 "SELECT json FROM objectives WHERE chief_task_id=?1",
-                [id],
+                &values![id],
                 |row| row.get(0),
             )
-            .optional()
             .map_err(|error| error.to_string())?;
         if let Some(raw) = raw {
             return serde_json::from_str(&raw)
@@ -62,7 +61,7 @@ fn objective_for_thread(
 }
 
 fn check_run_budget(
-    database: &Connection,
+    database: &mut Database,
     snapshot: &Snapshot,
     objective: &ObjectiveRecord,
     thread_id: &str,
@@ -71,7 +70,7 @@ fn check_run_budget(
     let worker_starts: u64 = database
         .query_row(
             "SELECT count(*) FROM workflow_events WHERE objective_id=?1 AND kind='job_started'",
-            [&objective.id],
+            &values![&objective.id],
             |row| row.get(0),
         )
         .map_err(|error| error.to_string())?;
@@ -87,7 +86,7 @@ fn check_run_budget(
 }
 
 pub(crate) fn resume(
-    database: &Connection,
+    database: &mut Database,
     snapshot: &mut Snapshot,
     objective_id: &str,
     event_sequence: u64,
@@ -95,7 +94,7 @@ pub(crate) fn resume(
     let raw: String = database
         .query_row(
             "SELECT json FROM objectives WHERE id=?1",
-            [objective_id],
+            &values![objective_id],
             |row| row.get(0),
         )
         .map_err(|_| "Unknown objective")?;
@@ -115,12 +114,11 @@ pub(crate) fn resume(
         return Err("Chief notification changed before delivery".into());
     }
     let delivered: u64 = database
-        .query_row(
+        .query_row_optional(
             "SELECT last_event_sequence FROM chief_wakeups WHERE objective_id=?1",
-            [objective_id],
+            &values![objective_id],
             |row| row.get(0),
         )
-        .optional()
         .map_err(|error| error.to_string())?
         .unwrap_or(0);
     if latest <= delivered {
@@ -132,13 +130,13 @@ pub(crate) fn resume(
         database
             .execute(
                 "UPDATE objectives SET json=?2 WHERE id=?1",
-                params![
+                &values![
                     blocked.id,
                     serde_json::to_string(&blocked).map_err(|error| error.to_string())?
                 ],
             )
             .map_err(|error| error.to_string())?;
-        database.execute("INSERT INTO chief_wakeups(objective_id,last_event_sequence) VALUES(?1,?2) ON CONFLICT(objective_id) DO UPDATE SET last_event_sequence=excluded.last_event_sequence", params![objective_id, latest]).map_err(|error| error.to_string())?;
+        database.execute("INSERT INTO chief_wakeups(objective_id,last_event_sequence) VALUES(?1,?2) ON CONFLICT(objective_id) DO UPDATE SET last_event_sequence=excluded.last_event_sequence", &values![objective_id, latest]).map_err(|error| error.to_string())?;
         conversations::record_message(
             database,
             snapshot,
@@ -155,38 +153,34 @@ pub(crate) fn resume(
         objective_id, event_sequence
     );
     let response = continue_conversation(database, snapshot, &task.thread_id, &title, None)?;
-    database.execute("INSERT INTO chief_wakeups(objective_id,last_event_sequence) VALUES(?1,?2) ON CONFLICT(objective_id) DO UPDATE SET last_event_sequence=excluded.last_event_sequence", params![objective_id, latest]).map_err(|error| error.to_string())?;
+    database.execute("INSERT INTO chief_wakeups(objective_id,last_event_sequence) VALUES(?1,?2) ON CONFLICT(objective_id) DO UPDATE SET last_event_sequence=excluded.last_event_sequence", &values![objective_id, latest]).map_err(|error| error.to_string())?;
     Ok(response)
 }
 
-fn pending_sequence(database: &Connection, objective_id: &str) -> Result<u64, String> {
-    database.query_row("SELECT COALESCE(MAX(sequence),0) FROM workflow_events WHERE objective_id=?1 AND kind IN ('worker_execution_ended','job_cancelled_confirmed','worker_failed','worker_interrupted','job_execution_reconciled','worker_run_completed')", [objective_id], |row| row.get(0)).map_err(|error| error.to_string())
+fn pending_sequence(database: &mut Database, objective_id: &str) -> Result<u64, String> {
+    database.query_row("SELECT COALESCE(MAX(sequence),0) FROM workflow_events WHERE objective_id=?1 AND kind IN ('worker_execution_ended','job_cancelled_confirmed','worker_failed','worker_interrupted','job_execution_reconciled','worker_run_completed')", &values![objective_id], |row| row.get(0)).map_err(|error| error.to_string())
 }
 
 pub(crate) fn run_pending(service: &Arc<Service>, token: &str) -> Result<(), String> {
-    let database = Connection::open(service.data_dir.join("deskbound.sqlite"))
-        .map_err(|error| error.to_string())?;
-    database
-        .busy_timeout(std::time::Duration::from_secs(5))
-        .map_err(|error| error.to_string())?;
+    let mut database = service.open_database()?;
     let snapshot = service.snapshot()?;
-    let mut statement = database
-        .prepare("SELECT o.id,o.chief_task_id FROM objectives o
+    let completed_chief = match database.dialect() {
+        Dialect::Sqlite => "EXISTS(SELECT 1 FROM json_each((SELECT json FROM state WHERE id=1),'$.tasks') t
+            WHERE json_extract(t.value,'$.id')=o.chief_task_id AND json_extract(t.value,'$.state.status')='completed')",
+        Dialect::Postgres => "EXISTS(SELECT 1 FROM jsonb_array_elements((SELECT json FROM state WHERE id=1)::jsonb->'tasks') t
+            WHERE t->>'id'=o.chief_task_id AND t#>>'{state,status}'='completed')",
+    };
+    let rows = database.query_map(
+        &format!("SELECT o.id,o.chief_task_id FROM objectives o
             JOIN (SELECT objective_id,MAX(sequence) AS pending FROM workflow_events
                 WHERE kind IN ('worker_execution_ended','job_cancelled_confirmed','worker_failed','worker_interrupted','job_execution_reconciled','worker_run_completed') GROUP BY objective_id) e ON e.objective_id=o.id
             LEFT JOIN chief_wakeups w ON w.objective_id=o.id
-            WHERE e.pending>COALESCE(w.last_event_sequence,0)
-                AND EXISTS(SELECT 1 FROM json_each((SELECT json FROM state WHERE id=1),'$.tasks') t
-                    WHERE json_extract(t.value,'$.id')=o.chief_task_id AND json_extract(t.value,'$.state.status')='completed')
-            ORDER BY e.pending LIMIT 100")
-        .map_err(|error| error.to_string())?;
-    let rows = statement
-        .query_map([], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
-        })
-        .map_err(|error| error.to_string())?;
-    for row in rows {
-        let (id, chief) = row.map_err(|error| error.to_string())?;
+            WHERE e.pending>COALESCE(w.last_event_sequence,0) AND {completed_chief}
+            ORDER BY e.pending LIMIT 100"),
+        &[],
+        |row| Ok((row.get::<String>(0)?, row.get::<Option<String>>(1)?)),
+    )?;
+    for (id, chief) in rows {
         if !snapshot
             .tasks
             .iter()
@@ -194,14 +188,13 @@ pub(crate) fn run_pending(service: &Arc<Service>, token: &str) -> Result<(), Str
         {
             continue;
         }
-        let sequence = pending_sequence(&database, &id)?;
+        let sequence = pending_sequence(&mut database, &id)?;
         let delivered: u64 = database
-            .query_row(
+            .query_row_optional(
                 "SELECT last_event_sequence FROM chief_wakeups WHERE objective_id=?1",
-                [&id],
+                &values![&id],
                 |row| row.get(0),
             )
-            .optional()
             .map_err(|error| error.to_string())?
             .unwrap_or(0);
         if sequence > delivered {
@@ -221,14 +214,14 @@ pub(crate) fn run_pending(service: &Arc<Service>, token: &str) -> Result<(), Str
 }
 
 pub(crate) fn context(
-    database: &Connection,
+    database: &mut Database,
     snapshot: &Snapshot,
     task_id: &str,
 ) -> Result<Option<String>, String> {
-    let objective_raw: Option<String> = database.query_row(
+    let objective_raw: Option<String> = database.query_row_optional(
         "SELECT o.json FROM objectives o LEFT JOIN jobs j ON j.objective_id=o.id WHERE o.chief_task_id=?1 OR j.owner_task_id=?1 LIMIT 1",
-        [task_id], |row| row.get(0),
-    ).optional().map_err(|error| error.to_string())?;
+        &values![task_id], |row| row.get(0),
+    ).map_err(|error| error.to_string())?;
     let Some(raw) = objective_raw else {
         return Ok(None);
     };
@@ -254,17 +247,24 @@ pub(crate) fn context(
         let job_raw: String = database
             .query_row(
                 "SELECT json FROM jobs WHERE owner_task_id=?1",
-                [task_id],
+                &values![task_id],
                 |row| row.get(0),
             )
             .map_err(|_| "Worker job is missing")?;
         text.push_str(&format!("Assigned job: {job_raw}\nReturn a standard HandoffPackage to the current Chief. Obtain current Chief task identity via read_board. Producer task_id is your DeskBound task ID, run_id is the exact recorded run from read_task, and attempt is the job attempt. Recipient is role chief and its current task_id. Store raw evidence with store_artifact, cite exact reference and revision, and submit_handoff before ending the turn. For Builder work the Chief will arrange independent Breaker verification; your own checks do not constitute independent acceptance. Do not change scope or criteria; return blockers and requests to the Chief.\n"));
-        let revision: Option<String> = database.query_row("SELECT json_extract(json,'$.draft.spec_revision') FROM jobs WHERE owner_task_id=?1", [task_id], |row| row.get(0)).map_err(|error| error.to_string())?;
+        let spec_revision = database.json_text("json", &["draft", "spec_revision"]);
+        let revision: Option<String> = database
+            .query_row(
+                &format!("SELECT {spec_revision} FROM jobs WHERE owner_task_id=?1"),
+                &values![task_id],
+                |row| row.get(0),
+            )
+            .map_err(|error| error.to_string())?;
         if let Some(revision) = revision {
             let spec: String = database
                 .query_row(
                     "SELECT json FROM job_specs WHERE id=?1",
-                    [&revision],
+                    &values![&revision],
                     |row| row.get(0),
                 )
                 .map_err(|_| "Assigned spec is missing")?;
@@ -281,7 +281,7 @@ pub(crate) fn context(
 }
 
 pub(crate) fn record_worker_completion(
-    database: &Connection,
+    database: &mut Database,
     snapshot: &Snapshot,
     task_id: &str,
 ) -> Result<(), String> {
@@ -294,15 +294,14 @@ pub(crate) fn record_worker_completion(
         return Ok(());
     }
     let owner: Option<(String, String)> = database
-        .query_row(
+        .query_row_optional(
             "SELECT objective_id,id FROM jobs WHERE owner_task_id=?1",
-            [task_id],
+            &values![task_id],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
-        .optional()
         .map_err(|error| error.to_string())?;
     if let Some((objective_id, job_id)) = owner {
-        database.execute("INSERT INTO workflow_events(objective_id,job_id,kind,payload) VALUES(?1,?2,'worker_execution_ended',?3)", params![objective_id, job_id, serde_json::to_string(&(task_id, &task.state)).map_err(|error| error.to_string())?]).map_err(|error| error.to_string())?;
+        database.execute("INSERT INTO workflow_events(objective_id,job_id,kind,payload) VALUES(?1,?2,'worker_execution_ended',?3)", &values![objective_id, job_id, serde_json::to_string(&(task_id, &task.state)).map_err(|error| error.to_string())?]).map_err(|error| error.to_string())?;
     }
     Ok(())
 }

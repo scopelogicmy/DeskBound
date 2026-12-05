@@ -1,8 +1,8 @@
+use crate::persistence::database::Database;
 use deskbound_protocol::{application::Snapshot, workflow::ProviderUsage};
-use rusqlite::{Connection, params};
 
 pub(crate) fn record(
-    database: &Connection,
+    database: &mut Database,
     snapshot: &Snapshot,
     task_id: &str,
     usage: ProviderUsage,
@@ -19,25 +19,32 @@ pub(crate) fn record(
     {
         return Err("Cached usage exceeds total input usage".into());
     }
-    database.execute("INSERT INTO provider_usage(task_id,run_id,json) VALUES(?1,?2,?3) ON CONFLICT(task_id) DO UPDATE SET json=excluded.json", params![task_id, usage.run_id, serde_json::to_string(&usage).map_err(|error| error.to_string())?]).map_err(|error| error.to_string())?;
+    database.execute(
+        "INSERT INTO provider_usage(task_id,run_id,json) VALUES(?1,?2,?3) ON CONFLICT(task_id) DO UPDATE SET json=excluded.json",
+        &[
+            task_id.into(),
+            usage.run_id.as_str().into(),
+            serde_json::to_string(&usage)
+                .map_err(|error| error.to_string())?
+                .into(),
+        ],
+    )?;
     Ok(())
 }
 
 pub(crate) fn read(
-    database: &Connection,
+    database: &mut Database,
     snapshot: &Snapshot,
     scope: Option<&str>,
     task_id: Option<&str>,
 ) -> Result<Vec<ProviderUsage>, String> {
-    let mut statement = database.prepare("SELECT task_id,json FROM provider_usage WHERE (?1 IS NULL OR task_id=?1) ORDER BY rowid DESC LIMIT 100").map_err(|error| error.to_string())?;
-    let rows = statement
-        .query_map([task_id], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-        })
-        .map_err(|error| error.to_string())?;
+    let rows = database.query(
+        "SELECT task_id,json FROM provider_usage WHERE (CAST(?1 AS TEXT) IS NULL OR task_id=?1) ORDER BY rowid DESC LIMIT 100",
+        &[task_id.into()],
+    )?;
     let mut records = Vec::new();
     for row in rows {
-        let (owner, raw) = row.map_err(|error| error.to_string())?;
+        let (owner, raw) = (row.text(0)?, row.text(1)?);
         if scope.is_some_and(|scope| scope != owner) {
             continue;
         }

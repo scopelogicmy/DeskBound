@@ -1,9 +1,9 @@
+use crate::persistence::database::Database;
 use deskbound_protocol::{application::Snapshot, workflow::*};
-use rusqlite::Connection;
 use std::time::{Duration, Instant};
 
 pub(crate) fn execute(
-    database: &Connection,
+    database: &mut Database,
     snapshot: &Snapshot,
     scope: Option<&str>,
     steps: &[EvidenceReadStep],
@@ -60,7 +60,7 @@ pub(crate) fn execute(
 }
 
 fn execute_step(
-    database: &Connection,
+    database: &mut Database,
     snapshot: &Snapshot,
     scope: Option<&str>,
     step: &EvidenceReadStep,

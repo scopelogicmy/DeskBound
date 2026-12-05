@@ -596,19 +596,28 @@ pub async fn serve(
             }
             let work = effects.clone();
             let token = effects.admin_token.clone();
-            if let Err(error) = tokio::task::spawn_blocking(move || {
+            let pass = tokio::task::spawn_blocking(move || -> Result<bool, String> {
                 if work.update_preparing()? {
-                    return Ok(());
+                    return Ok(true);
                 }
                 work.run_pending(&token)?;
                 work.run_delivery_pending(&token)?;
-                crate::chief::run_pending(&work, &token)
+                crate::chief::run_pending(&work, &token)?;
+                work.update_preparing()
             })
-            .await
-            {
-                eprintln!("Effect worker failed: {error}");
-            }
-            if effects.update_preparing().unwrap_or(true) {
+            .await;
+            let updating = match pass {
+                Ok(Ok(updating)) => updating,
+                Ok(Err(error)) => {
+                    eprintln!("Effect worker failed: {error}");
+                    false
+                }
+                Err(error) => {
+                    eprintln!("Effect worker failed: {error}");
+                    true
+                }
+            };
+            if updating {
                 if changes.recv().await.is_err() {
                     break;
                 }
