@@ -85,12 +85,16 @@ pub(crate) fn insert_user_message(
 
 pub(crate) fn register_scoped_credential(
     database: &mut Database,
-    credential_hash: &str,
+    token: &str,
     task_id: &str,
 ) -> Result<(), String> {
     database.execute(
         "INSERT INTO principals(hash,task_id) VALUES(?1,?2)",
-        &[credential_hash.into(), task_id.into()],
+        &[crate::hash(token).into(), task_id.into()],
+    )?;
+    database.execute(
+        "INSERT INTO session_credentials(task_id,token) VALUES(?1,?2)",
+        &[task_id.into(), token.into()],
     )?;
     Ok(())
 }

@@ -1,4 +1,5 @@
 mod output;
+pub(crate) mod workflow;
 
 pub(crate) use output::{OutputPage, OutputViewer};
 
@@ -6,6 +7,7 @@ use crate::connection::Connection;
 use bevy::prelude::Resource;
 use deskbound_desktop::lifecycle::ServiceController;
 use deskbound_protocol::application::*;
+use deskbound_protocol::settings::{SettingsDocument, SettingsScope};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -16,6 +18,13 @@ pub(crate) enum WorkspaceView {
     #[default]
     Office,
     Work,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum AppRoute {
+    #[default]
+    Chief,
+    Settings,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -61,33 +70,48 @@ pub(crate) struct Office {
     pub(crate) error: String,
     pub(crate) connected: bool,
     pub(crate) configuration: Option<AgentConfiguration>,
+    pub(crate) configuration_original: Option<AgentConfiguration>,
+    pub(crate) configuration_dirty: bool,
+    pub(crate) configuration_save_pending: bool,
+    pub(crate) document_original: Option<Document>,
+    pub(crate) document_dirty: bool,
+    pub(crate) document_save_pending: bool,
     pub(crate) tab: usize,
     pub(crate) configuration_tab: usize,
     pub(crate) documents: Vec<String>,
     pub(crate) document: Option<Document>,
     pub(crate) document_path: String,
     pub(crate) service_url: String,
-    pub(crate) last_refresh: Instant,
     pub(crate) status: String,
     pub(crate) follow_live: bool,
     pub(crate) output_viewer: OutputViewer,
     pub(crate) candidate_changes: Option<CandidateChanges>,
-    pub(crate) candidate_path_offset: usize,
     pub(crate) candidate_diff: Option<CandidateDiff>,
     pub(crate) candidate_diff_request: Option<String>,
     pub(crate) application: Option<CandidateApplication>,
-    pub(crate) apply_confirmed: bool,
     pub(crate) verification_runs: Vec<VerificationRun>,
     pub(crate) verification_output: Option<VerificationPage>,
     pub(crate) verification_output_request: Option<String>,
-    pub(crate) verification_program: String,
-    pub(crate) verification_arguments: String,
     pub(crate) continuation_pending: Option<String>,
     pub(crate) continuation_title: String,
     pub(crate) continuation_base: String,
     pub(crate) selected_delivery: Option<String>,
-    pub(crate) delivery_apply_confirmed: bool,
-    pub(crate) delivery_branch: String,
+    pub(crate) route: AppRoute,
+    pub(crate) workflow: workflow::WorkspaceState,
+    pub(crate) settings_document: Option<SettingsDocument>,
+    pub(crate) project_settings_document: Option<SettingsDocument>,
+    pub(crate) settings_group: usize,
+    pub(crate) settings_dirty: bool,
+    pub(crate) settings_global_dirty: bool,
+    pub(crate) settings_project_dirty: bool,
+    pub(crate) settings_request_pending: bool,
+    pub(crate) settings_pending_scope: Option<SettingsScope>,
+    pub(crate) provider_capabilities: Option<String>,
+    pub(crate) provider_usage: Vec<deskbound_protocol::workflow::ProviderUsage>,
+    pub(crate) provider_capabilities_requested: bool,
+    pub(crate) update_restart_requested: bool,
+    pub(crate) update_deferred: bool,
+    pub(crate) update_installing: bool,
 }
 
 impl Office {
@@ -102,7 +126,7 @@ impl Office {
             thread_drafts: BTreeMap::new(),
             draft_thread: None,
             recent_projects: Vec::new(),
-            workspace_view: WorkspaceView::Office,
+            workspace_view: WorkspaceView::Work,
             task_details_open: true,
             task_composer_open: false,
             task_submission_pending: false,
@@ -125,33 +149,48 @@ impl Office {
             error: String::new(),
             connected: false,
             configuration: None,
+            configuration_original: None,
+            configuration_dirty: false,
+            configuration_save_pending: false,
+            document_original: None,
+            document_dirty: false,
+            document_save_pending: false,
             tab: 0,
             configuration_tab: 1,
             documents: Vec::new(),
             document: None,
             document_path: "AGENTS.md".into(),
             service_url,
-            last_refresh: Instant::now(),
             status: String::new(),
             follow_live: true,
             output_viewer: OutputViewer::default(),
             candidate_changes: None,
-            candidate_path_offset: 0,
             candidate_diff: None,
             candidate_diff_request: None,
             application: None,
-            apply_confirmed: false,
             verification_runs: Vec::new(),
             verification_output: None,
             verification_output_request: None,
-            verification_program: "cargo".into(),
-            verification_arguments: "test".into(),
             continuation_pending: None,
             continuation_title: String::new(),
             continuation_base: String::new(),
             selected_delivery: None,
-            delivery_apply_confirmed: false,
-            delivery_branch: "main".into(),
+            route: AppRoute::Chief,
+            workflow: workflow::WorkspaceState::default(),
+            settings_document: None,
+            project_settings_document: None,
+            settings_group: 0,
+            settings_dirty: false,
+            settings_global_dirty: false,
+            settings_project_dirty: false,
+            settings_request_pending: false,
+            settings_pending_scope: None,
+            provider_capabilities: None,
+            provider_usage: Vec::new(),
+            provider_capabilities_requested: false,
+            update_restart_requested: false,
+            update_deferred: false,
+            update_installing: false,
         }
     }
 
@@ -252,11 +291,20 @@ pub(crate) struct VerificationPage {
 }
 
 #[derive(Resource)]
-pub(crate) struct Lifecycle(pub(crate) Mutex<ServiceController>);
+pub(crate) struct Lifecycle(pub(crate) std::sync::Arc<Mutex<ServiceController>>);
+
+#[derive(Resource, Clone)]
+pub(crate) struct UpdateService(pub(crate) deskbound_desktop::updater::Updater);
+
+impl UpdateService {
+    pub(crate) fn new(data_directory: std::path::PathBuf) -> Self {
+        Self(deskbound_desktop::updater::Updater::new(data_directory))
+    }
+}
 
 impl Lifecycle {
     pub(crate) fn new(controller: ServiceController) -> Self {
-        Self(Mutex::new(controller))
+        Self(std::sync::Arc::new(Mutex::new(controller)))
     }
 }
 

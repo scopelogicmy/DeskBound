@@ -137,7 +137,7 @@ pub(crate) fn continue_conversation(
         created_sequence: snapshot.sequence,
     };
     let token = new_id() + &new_id();
-    register_scoped_credential(database, &hash(&token), &task.id)?;
+    register_scoped_credential(database, &token, &task.id)?;
     insert_user_message(
         database,
         &task.thread_id,

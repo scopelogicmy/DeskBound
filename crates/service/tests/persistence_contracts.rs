@@ -56,7 +56,7 @@ fn fresh_state_carries_conversations_and_application_intents() -> Result<(), Fai
     drop(service);
     let database = Connection::open(directory.0.join("deskbound.sqlite"))?;
     let version: u32 = database.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-    assert_eq!(version, 5);
+    assert_eq!(version, deskbound_protocol::DATABASE_SCHEMA_VERSION);
     let intents: u64 = database.query_row(
         "SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN ('application_intents','verification_runs','delivery_effects','secrets')",
         [],

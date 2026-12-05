@@ -15,8 +15,10 @@ BUNDLE_IDENTIFIER = "com.deskbound.desktop"
 BUNDLE_VERSION = "1"
 DESKTOP_EXECUTABLE = "deskbound-desktop"
 SERVICE_EXECUTABLE = "deskbound-service"
+UPDATER_EXECUTABLE = "deskbound-updater"
 MINIMUM_SYSTEM_VERSION = "11.0"
 BUILD_PACKAGES = (DESKTOP_EXECUTABLE, SERVICE_EXECUTABLE)
+BUNDLED_EXECUTABLES = (*BUILD_PACKAGES, UPDATER_EXECUTABLE)
 DEFAULT_TARGET_DIR = ROOT / "target"
 DEFAULT_OUTPUT = ROOT / "artifacts" / f"{APP_NAME}.app"
 
@@ -50,7 +52,7 @@ def build_release(target_dir, offline):
 
 
 def require_binaries(target_dir):
-    binaries = {name: binary_path(target_dir, name) for name in BUILD_PACKAGES}
+    binaries = {name: binary_path(target_dir, name) for name in BUNDLED_EXECUTABLES}
     for name, path in binaries.items():
         if not path.is_file():
             raise PackagingError(f"{name} is missing at {path}; build the release workspace first")
@@ -82,7 +84,7 @@ def notice_text(version):
         f"{APP_NAME} {version}\n"
         "\n"
         f"This bundle contains the {APP_NAME} desktop executable and its sibling\n"
-        f"{SERVICE_EXECUTABLE} executable. The desktop launches the service from\n"
+        f"{SERVICE_EXECUTABLE} and {UPDATER_EXECUTABLE} executables. The desktop launches the service from\n"
         "Contents/MacOS; application data, credentials, and logs live outside the\n"
         "bundle in the user's application-support directory.\n"
         "\n"
@@ -108,7 +110,7 @@ def assemble(output, binaries, version, force):
     resources = contents / "Resources"
     macos.mkdir(parents=True)
     resources.mkdir(parents=True)
-    for executable in BUILD_PACKAGES:
+    for executable in BUNDLED_EXECUTABLES:
         shutil.copy2(binaries[executable], macos / executable)
         os.chmod(macos / executable, 0o755)
     write_file(
@@ -126,7 +128,7 @@ def verify_bundle(bundle, version):
     contents = bundle / "Contents"
     problems = []
     executables = {}
-    for executable in BUILD_PACKAGES:
+    for executable in BUNDLED_EXECUTABLES:
         path = contents / "MacOS" / executable
         if not path.is_file():
             problems.append(f"{path} is missing")
@@ -199,7 +201,7 @@ def signing_state(bundle):
         "bundle_verification_detail": detail or "verified",
         "binaries": {
             executable: signature_details(bundle / "Contents" / "MacOS" / executable)
-            for executable in BUILD_PACKAGES
+            for executable in BUNDLED_EXECUTABLES
         },
         "packaged_signing": "not performed",
         "notarization": "not performed",
@@ -216,7 +218,7 @@ def binary_hashes(bundle):
         executable: hashlib.sha256(
             (Path(bundle) / "Contents" / "MacOS" / executable).read_bytes()
         ).hexdigest()
-        for executable in BUILD_PACKAGES
+        for executable in BUNDLED_EXECUTABLES
     }
 
 

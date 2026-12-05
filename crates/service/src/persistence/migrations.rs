@@ -18,8 +18,60 @@ pub(super) fn apply(database: &Connection) -> Result<(), Failure> {
         migrate_delivery_effects(database)?;
     }
     if version < 5 {
+        migrate_chief_workflow(database)?;
+    }
+    if version < 6 {
+        let transaction = database.unchecked_transaction()?;
+        transaction.execute_batch(
+            "CREATE TABLE IF NOT EXISTS application_settings(scope TEXT PRIMARY KEY,json TEXT NOT NULL,revision TEXT NOT NULL);
+             CREATE TABLE IF NOT EXISTS application_settings_audit(id INTEGER PRIMARY KEY AUTOINCREMENT,scope TEXT NOT NULL,revision TEXT NOT NULL,json TEXT NOT NULL);
+             CREATE TABLE IF NOT EXISTS chief_wakeups(objective_id TEXT PRIMARY KEY,last_event_sequence INTEGER NOT NULL);
+             CREATE TABLE IF NOT EXISTS update_barrier(id INTEGER PRIMARY KEY CHECK(id=1));
+             CREATE TABLE IF NOT EXISTS provider_usage(task_id TEXT PRIMARY KEY,run_id TEXT NOT NULL,json TEXT NOT NULL);
+             CREATE TABLE IF NOT EXISTS session_credentials(task_id TEXT PRIMARY KEY,token TEXT NOT NULL);
+             INSERT OR IGNORE INTO session_credentials(task_id,token)
+                SELECT json_extract(response,'$.task.id'),json_extract(response,'$.token') FROM receipts
+                WHERE json_type(response,'$.task.id')='text' AND json_type(response,'$.token')='text';
+             PRAGMA user_version=6;
+             ",
+        )?;
+        let has_size: bool = transaction.query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('mcp_calls') WHERE name='response_bytes')", [], |row| row.get(0))?;
+        if !has_size {
+            transaction.execute_batch("ALTER TABLE mcp_calls ADD COLUMN response_bytes INTEGER")?;
+        }
+        transaction.commit()?;
+    }
+    if version < 7 {
         migrate_secrets(database)?;
     }
+    Ok(())
+}
+
+fn migrate_chief_workflow(database: &Connection) -> Result<(), Failure> {
+    let transaction = database.unchecked_transaction()?;
+    transaction.execute_batch(
+        "CREATE TABLE IF NOT EXISTS objectives(id TEXT PRIMARY KEY,chief_task_id TEXT,json TEXT NOT NULL);
+         CREATE TABLE IF NOT EXISTS job_specs(id TEXT PRIMARY KEY,objective_id TEXT NOT NULL,json TEXT NOT NULL);
+         CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,objective_id TEXT NOT NULL,owner_task_id TEXT,json TEXT NOT NULL);
+         CREATE INDEX IF NOT EXISTS jobs_objective ON jobs(objective_id,id);
+         CREATE INDEX IF NOT EXISTS jobs_owner ON jobs(owner_task_id);
+         CREATE TABLE IF NOT EXISTS handoffs(id TEXT PRIMARY KEY,objective_id TEXT NOT NULL,job_id TEXT NOT NULL,json TEXT NOT NULL,accepted INTEGER NOT NULL DEFAULT 0);
+         CREATE INDEX IF NOT EXISTS handoffs_job ON handoffs(job_id);
+         CREATE TABLE IF NOT EXISTS workflow_events(sequence INTEGER PRIMARY KEY AUTOINCREMENT,objective_id TEXT NOT NULL,job_id TEXT,kind TEXT NOT NULL,payload TEXT NOT NULL);
+         CREATE TABLE IF NOT EXISTS artifact_records(id TEXT PRIMARY KEY,objective_id TEXT NOT NULL,job_id TEXT NOT NULL,title TEXT NOT NULL,revision TEXT NOT NULL,source TEXT NOT NULL,sha256 TEXT NOT NULL,relative_path TEXT NOT NULL,total_bytes INTEGER NOT NULL);
+         CREATE INDEX IF NOT EXISTS artifacts_objective ON artifact_records(objective_id,id);
+         CREATE VIRTUAL TABLE IF NOT EXISTS evidence_fts USING fts5(artifact_id UNINDEXED,objective_id UNINDEXED,title,source,body);",
+    )?;
+    let json: String =
+        transaction.query_row("SELECT json FROM state WHERE id=1", [], |row| row.get(0))?;
+    let mut state: deskbound_protocol::application::Snapshot = serde_json::from_str(&json)?;
+    super::add_chief_agents(&mut state);
+    transaction.execute(
+        "UPDATE state SET json=?1 WHERE id=1",
+        params![serde_json::to_string(&state)?],
+    )?;
+    transaction.execute_batch("PRAGMA user_version=5")?;
+    transaction.commit()?;
     Ok(())
 }
 
@@ -221,7 +273,7 @@ fn migrate_secrets(database: &Connection) -> Result<(), Failure> {
             hint TEXT,
             updated_at INTEGER NOT NULL
         );
-        PRAGMA user_version=5;",
+        PRAGMA user_version=7;",
     )?;
     transaction.commit()?;
     Ok(())

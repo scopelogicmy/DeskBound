@@ -613,6 +613,7 @@ fn role_priority(role: AgentRole) -> u8 {
         AgentRole::Tester => 1,
         AgentRole::Builder => 2,
         AgentRole::Planner => 3,
+        _ => 4,
     }
 }
 
@@ -720,12 +721,7 @@ fn state_color_for_task(state: &TaskState) -> egui::Color32 {
 }
 
 fn role_label(role: AgentRole) -> &'static str {
-    match role {
-        AgentRole::Planner => "Planner",
-        AgentRole::Builder => "Builder",
-        AgentRole::Reviewer => "Reviewer",
-        AgentRole::Tester => "Tester",
-    }
+    role.label()
 }
 
 fn send(network: &Network, office: &mut Office, command: Command) {
@@ -849,6 +845,7 @@ mod tests {
             AgentRole::Builder => "builder",
             AgentRole::Reviewer => "reviewer",
             AgentRole::Tester => "tester",
+            _ => "workflow",
         }
     }
 
