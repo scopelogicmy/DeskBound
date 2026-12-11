@@ -70,5 +70,3 @@ pub enum SimulationEvent {
 pub mod application;
 pub mod settings;
 pub mod workflow;
-
-const QA_GATE_DEMO:bool=true;
