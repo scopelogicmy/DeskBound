@@ -1,11 +1,11 @@
+use crate::persistence::database::Database;
 use deskbound_protocol::settings::{
     SettingsCommand, SettingsDocument, SettingsOverrides, SettingsScope, SettingsValues,
 };
-use rusqlite::{Connection, OptionalExtension, params};
 use sha2::{Digest, Sha256};
 
 pub(crate) fn execute(
-    database: &Connection,
+    database: &mut Database,
     caller_scope: Option<&str>,
     command: &SettingsCommand,
 ) -> Result<SettingsDocument, String> {
@@ -27,19 +27,15 @@ pub(crate) fn execute(
             let scope_key = scope_key(scope)?;
             let revision = uuid::Uuid::new_v4().to_string();
             let json = serde_json::to_string(overrides).map_err(|error| error.to_string())?;
-            database
-                .execute(
-                    "INSERT INTO application_settings(scope,json,revision) VALUES(?1,?2,?3) ON CONFLICT(scope) DO UPDATE SET json=excluded.json,revision=excluded.revision",
-                    params![scope_key, json, revision],
-                )
-                .map_err(|error| error.to_string())?;
+            database.execute(
+                "INSERT INTO application_settings(scope,json,revision) VALUES(?1,?2,?3) ON CONFLICT(scope) DO UPDATE SET json=excluded.json,revision=excluded.revision",
+                &[scope_key.as_str().into(), json.into(), revision.as_str().into()],
+            )?;
             let saved_json = serde_json::to_string(overrides).map_err(|error| error.to_string())?;
-            database
-                .execute(
-                    "INSERT INTO application_settings_audit(scope,revision,json) VALUES(?1,?2,?3)",
-                    params![scope_key, revision, saved_json],
-                )
-                .map_err(|error| error.to_string())?;
+            database.execute(
+                "INSERT INTO application_settings_audit(scope,revision,json) VALUES(?1,?2,?3)",
+                &[scope_key.into(), revision.into(), saved_json.into()],
+            )?;
             document(database, scope)
         }
         SettingsCommand::Reset {
@@ -51,28 +47,24 @@ pub(crate) fn execute(
                 return Err("Settings changed since they were read".into());
             }
             let scope_key = scope_key(scope)?;
-            database
-                .execute(
-                    "DELETE FROM application_settings WHERE scope=?1",
-                    [&scope_key],
-                )
-                .map_err(|error| error.to_string())?;
+            database.execute(
+                "DELETE FROM application_settings WHERE scope=?1",
+                &[scope_key.as_str().into()],
+            )?;
             let reset = serde_json::to_string(&SettingsOverrides::default())
                 .map_err(|error| error.to_string())?;
             let revision = document(database, scope)?.revision;
-            database
-                .execute(
-                    "INSERT INTO application_settings_audit(scope,revision,json) VALUES(?1,?2,?3)",
-                    params![scope_key, revision, reset],
-                )
-                .map_err(|error| error.to_string())?;
+            database.execute(
+                "INSERT INTO application_settings_audit(scope,revision,json) VALUES(?1,?2,?3)",
+                &[scope_key.into(), revision.into(), reset.into()],
+            )?;
             document(database, scope)
         }
     }
 }
 
 pub(crate) fn values(
-    database: &Connection,
+    database: &mut Database,
     project_path: Option<&str>,
 ) -> Result<SettingsValues, String> {
     let scope = match project_path {
@@ -84,7 +76,7 @@ pub(crate) fn values(
     Ok(document(database, &scope)?.effective)
 }
 
-fn document(database: &Connection, scope: &SettingsScope) -> Result<SettingsDocument, String> {
+fn document(database: &mut Database, scope: &SettingsScope) -> Result<SettingsDocument, String> {
     let global = stored(database, "global")?;
     let (global_overrides, global_revision) = match global {
         Some((json, revision)) => (decode_overrides(&json)?, revision),
@@ -122,15 +114,14 @@ fn document(database: &Connection, scope: &SettingsScope) -> Result<SettingsDocu
     })
 }
 
-fn stored(database: &Connection, scope: &str) -> Result<Option<(String, String)>, String> {
+fn stored(database: &mut Database, scope: &str) -> Result<Option<(String, String)>, String> {
     database
-        .query_row(
+        .query_optional(
             "SELECT json,revision FROM application_settings WHERE scope=?1",
-            [scope],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()
-        .map_err(|error| error.to_string())
+            &[scope.into()],
+        )?
+        .map(|row| Ok((row.text(0)?, row.text(1)?)))
+        .transpose()
 }
 
 fn decode_overrides(json: &str) -> Result<SettingsOverrides, String> {

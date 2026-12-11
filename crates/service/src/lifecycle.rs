@@ -209,11 +209,24 @@ pub fn probe_instance_lock(data_dir: &Path) -> Result<(), StartupError> {
     outcome
 }
 
+pub fn probe_database_lock(database_url: &str) -> Result<(), StartupError> {
+    match deskbound_service::database_lock_available(database_url) {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(StartupError::new(
+            StartupSignal::InstanceLocked,
+            "another service already owns this database",
+        )),
+        Err(error) => Err(StartupError::new(StartupSignal::Configuration, error)),
+    }
+}
+
 pub fn process_is_running(pid: u32) -> bool {
     if pid == 0 {
         return false;
     }
     Command::new("kill")
+        .env_remove(deskbound_service::SERVICE_SECRET_VARIABLES[0])
+        .env_remove(deskbound_service::SERVICE_SECRET_VARIABLES[1])
         .args(["-0", &pid.to_string()])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -223,6 +236,8 @@ pub fn process_is_running(pid: u32) -> bool {
 
 pub fn process_command(pid: u32) -> Option<String> {
     let output = Command::new("ps")
+        .env_remove(deskbound_service::SERVICE_SECRET_VARIABLES[0])
+        .env_remove(deskbound_service::SERVICE_SECRET_VARIABLES[1])
         .args(["-p", &pid.to_string(), "-o", "command="])
         .output()
         .ok()?;

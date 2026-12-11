@@ -1,5 +1,5 @@
+use super::database::{Database, Dialect, Value};
 use deskbound_protocol::application::{MessageKind, MessageOutputReference, RunId, ThreadMessage};
-use rusqlite::{Connection, params};
 
 const MESSAGE_PREVIEW_BYTES: usize = 8192;
 
@@ -9,52 +9,42 @@ pub(crate) struct RecentHistory {
 }
 
 pub(crate) fn recent_history(
-    database: &Connection,
+    database: &mut Database,
     thread_id: &str,
     maximum_messages: usize,
 ) -> Result<RecentHistory, String> {
-    let mut statement = database
-        .prepare(
-            "SELECT id,thread_id,task_id,sequence,kind,substr(CAST(text AS BLOB),1,?2),run_id,length(CAST(text AS BLOB)) FROM messages WHERE thread_id=?1 ORDER BY sequence DESC, rowid DESC LIMIT ?3",
-        )
-        .map_err(|error| error.to_string())?;
-    let rows = statement
-        .query_map(
-            params![
-                thread_id,
-                MESSAGE_PREVIEW_BYTES,
-                maximum_messages.saturating_add(1)
-            ],
-            |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, String>(2)?,
-                    row.get::<_, u64>(3)?,
-                    row.get::<_, String>(4)?,
-                    row.get::<_, Vec<u8>>(5)?,
-                    row.get::<_, String>(6)?,
-                    row.get::<_, u64>(7)?,
-                ))
-            },
-        )
-        .map_err(|error| error.to_string())?;
+    let sql = match database.dialect() {
+        Dialect::Sqlite => {
+            "SELECT id,thread_id,task_id,sequence,kind,substr(CAST(text AS BLOB),1,?2),run_id,length(CAST(text AS BLOB)) FROM messages WHERE thread_id=?1 ORDER BY sequence DESC, rowid DESC LIMIT ?3"
+        }
+        Dialect::Postgres => {
+            "SELECT id,thread_id,task_id,sequence,kind,substring(convert_to(text,'UTF8') from 1 for ?2::bigint::integer),run_id,octet_length(text) FROM messages WHERE thread_id=?1 ORDER BY sequence DESC, rowid DESC LIMIT ?3"
+        }
+    };
+    let rows = database.query(
+        sql,
+        &[
+            thread_id.into(),
+            Value::try_from(MESSAGE_PREVIEW_BYTES as u64)?,
+            Value::try_from(maximum_messages.saturating_add(1) as u64)?,
+        ],
+    )?;
     let mut messages = Vec::new();
     for row in rows {
-        let (id, thread_id, task_id, sequence, kind, preview, run_id, total_bytes) =
-            row.map_err(|error| error.to_string())?;
-        let text = readable_preview(preview)?;
+        let total_bytes = row.unsigned(7)?;
+        let text = readable_preview(row.bytes(5)?)?;
         let output = (total_bytes > text.len() as u64).then_some(MessageOutputReference {
             total_bytes,
             next_offset: text.len() as u64,
         });
         messages.push(ThreadMessage {
-            id,
-            run_id: RunId::parse(run_id)?,
-            thread_id,
-            task_id,
-            sequence,
-            kind: serde_json::from_str::<MessageKind>(&kind).map_err(|error| error.to_string())?,
+            id: row.text(0)?,
+            run_id: RunId::parse(row.text(6)?)?,
+            thread_id: row.text(1)?,
+            task_id: row.text(2)?,
+            sequence: row.unsigned(3)?,
+            kind: serde_json::from_str::<MessageKind>(&row.text(4)?)
+                .map_err(|error| error.to_string())?,
             text,
             output,
         });
@@ -69,47 +59,43 @@ pub(crate) fn recent_history(
 }
 
 pub(crate) fn insert_user_message(
-    database: &Connection,
+    database: &mut Database,
     thread_id: &str,
     task_id: &str,
     run_id: &RunId,
     sequence: u64,
     text: &str,
 ) -> Result<(), String> {
-    database
-        .execute(
-            "INSERT INTO messages(id,thread_id,task_id,sequence,kind,text,run_id) VALUES(?1,?2,?3,?4,?5,?6,?7)",
-            params![
-                crate::new_id(),
-                thread_id,
-                task_id,
-                sequence,
-                serde_json::to_string(&MessageKind::User).map_err(|error| error.to_string())?,
-                text,
-                run_id.as_str(),
-            ],
-        )
-        .map(|_| ())
-        .map_err(|error| error.to_string())
+    database.execute(
+        "INSERT INTO messages(id,thread_id,task_id,sequence,kind,text,run_id) VALUES(?1,?2,?3,?4,?5,?6,?7)",
+        &[
+            crate::new_id().into(),
+            thread_id.into(),
+            task_id.into(),
+            Value::try_from(sequence)?,
+            serde_json::to_string(&MessageKind::User)
+                .map_err(|error| error.to_string())?
+                .into(),
+            text.into(),
+            run_id.as_str().into(),
+        ],
+    )?;
+    Ok(())
 }
 
 pub(crate) fn register_scoped_credential(
-    database: &Connection,
+    database: &mut Database,
     token: &str,
     task_id: &str,
 ) -> Result<(), String> {
-    database
-        .execute(
-            "INSERT INTO principals(hash,task_id) VALUES(?1,?2)",
-            params![crate::hash(token), task_id],
-        )
-        .map_err(|error| error.to_string())?;
-    database
-        .execute(
-            "INSERT INTO session_credentials(task_id,token) VALUES(?1,?2)",
-            params![task_id, token],
-        )
-        .map_err(|error| error.to_string())?;
+    database.execute(
+        "INSERT INTO principals(hash,task_id) VALUES(?1,?2)",
+        &[crate::hash(token).into(), task_id.into()],
+    )?;
+    database.execute(
+        "INSERT INTO session_credentials(task_id,token) VALUES(?1,?2)",
+        &[task_id.into(), token.into()],
+    )?;
     Ok(())
 }
 
@@ -137,22 +123,26 @@ mod tests {
     fn recent_history_orders_ascending_and_reports_older_messages()
     -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         use deskbound_protocol::application::{MessageKind, RunId};
-        let database = rusqlite::Connection::open_in_memory()?;
-        crate::persistence::initialize(&database)?;
+        let mut database = crate::persistence::database::Database::open(
+            &crate::persistence::database::Backend::Sqlite {
+                path: ":memory:".into(),
+            },
+        )?;
+        crate::persistence::initialize(&mut database)?;
         let run_id = RunId::parse("run-database-helper".into())?;
         for index in 0..5 {
             database.execute(
                 "INSERT INTO messages(id,thread_id,task_id,sequence,kind,text,run_id) VALUES(?1,'thread','task',?2,?3,?4,?5)",
-                rusqlite::params![
-                    format!("message-{index}"),
-                    index,
-                    serde_json::to_string(&MessageKind::User)?,
-                    format!("body {index}"),
-                    run_id.as_str(),
+                &[
+                    format!("message-{index}").into(),
+                    index.into(),
+                    serde_json::to_string(&MessageKind::User)?.into(),
+                    format!("body {index}").into(),
+                    run_id.as_str().into(),
                 ],
             )?;
         }
-        let history = recent_history(&database, "thread", 3)?;
+        let history = recent_history(&mut database, "thread", 3)?;
         assert!(history.has_older);
         assert_eq!(
             history

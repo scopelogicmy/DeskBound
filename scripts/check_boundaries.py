@@ -4,8 +4,8 @@ import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
 FORBIDDEN = {
-    "protocol": {"bevy", "bevy_egui", "tokio", "rusqlite", "deskbound-desktop", "deskbound-service"},
-    "desktop": {"deskbound-service", "rusqlite"},
+    "protocol": {"bevy", "bevy_egui", "tokio", "rusqlite", "postgres", "deskbound-desktop", "deskbound-service"},
+    "desktop": {"deskbound-service", "rusqlite", "postgres"},
     "service": {"bevy", "bevy_egui", "deskbound-desktop"},
 }
 violations = []

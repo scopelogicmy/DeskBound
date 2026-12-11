@@ -1,3 +1,4 @@
+use crate::persistence::database::{Database, DatabaseFailure, Dialect, Row, values};
 use deskbound_protocol::{
     application::Snapshot,
     workflow::{
@@ -5,7 +6,6 @@ use deskbound_protocol::{
         MAXIMUM_EVIDENCE_PAGE_BYTES, WorkflowCommand, WorkflowResponse,
     },
 };
-use rusqlite::{Connection, OptionalExtension, params};
 use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File, OpenOptions},
@@ -17,7 +17,7 @@ const MAXIMUM_SEARCH_RESULTS: usize = 100;
 const MAXIMUM_SNIPPET_CHARACTERS: usize = 512;
 
 pub(crate) fn execute(
-    database: &Connection,
+    database: &mut Database,
     snapshot: &Snapshot,
     scope: Option<&str>,
     command: &WorkflowCommand,
@@ -51,7 +51,7 @@ pub(crate) fn execute(
 }
 
 pub(crate) fn verify_reference(
-    database: &Connection,
+    database: &mut Database,
     reference: &ArtifactReference,
 ) -> Result<(), String> {
     let record = artifact_record(database, &reference.id)?;
@@ -79,7 +79,7 @@ struct ArtifactRecord {
 }
 
 fn store_artifact(
-    database: &Connection,
+    database: &mut Database,
     snapshot: &Snapshot,
     scope: Option<&str>,
     upload: &ArtifactUpload,
@@ -117,10 +117,9 @@ fn store_artifact(
     .map_err(|error| error.to_string())?;
     let id = hex_digest(&Sha256::digest(&provenance));
     let relative_path = format!("sha256/{}/{}.txt", &digest[..2], digest);
-    let existing = database.query_row(
+    let existing = database.query_row_optional(
         "SELECT id,objective_id,job_id,title,revision,source,sha256,relative_path,total_bytes FROM artifact_records WHERE id=?1",
-        [&id], artifact_from_row,
-    ).optional().map_err(|error| error.to_string())?;
+        &values![&id], artifact_from_row).map_err(|error| error.to_string())?;
     if let Some(existing) = existing {
         if existing.objective_id != upload.objective_id
             || existing.job_id != upload.job_id
@@ -158,19 +157,17 @@ fn store_artifact(
     };
     database.execute(
         "INSERT INTO artifact_records(id,objective_id,job_id,title,revision,source,sha256,relative_path,total_bytes) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",
-        params![id, upload.objective_id, upload.job_id, upload.title, upload.revision, upload.source, digest, relative_path, bytes.len() as u64],
-    ).map_err(|error| error.to_string())?;
+        &values![id, upload.objective_id, upload.job_id, upload.title, upload.revision, upload.source, digest, relative_path, bytes.len() as u64]).map_err(|error| error.to_string())?;
     database.execute(
         "INSERT INTO evidence_fts(artifact_id,objective_id,title,source,body) VALUES(?1,?2,?3,?4,?5)",
-        params![reference.id, upload.objective_id, upload.title, upload.source, upload.text],
-    ).map_err(|error| error.to_string())?;
+        &values![reference.id, upload.objective_id, upload.title, upload.source, upload.text]).map_err(|error| error.to_string())?;
     Ok(WorkflowResponse::Artifact {
         artifact: reference,
     })
 }
 
 fn authorize_objective(
-    database: &Connection,
+    database: &mut Database,
     snapshot: &Snapshot,
     scope: Option<&str>,
     objective_id: &str,
@@ -179,19 +176,18 @@ fn authorize_objective(
 }
 
 fn authorize_upload_job(
-    database: &Connection,
+    database: &mut Database,
     snapshot: &Snapshot,
     scope: Option<&str>,
     objective_id: &str,
     job_id: &str,
 ) -> Result<(), String> {
     let row: Option<(String, Option<String>, String)> = database
-        .query_row(
+        .query_row_optional(
             "SELECT objective_id,owner_task_id,json FROM jobs WHERE id=?1",
-            [job_id],
+            &values![job_id],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
-        .optional()
         .map_err(|error| error.to_string())?;
     let (job_objective, owner_task_id, raw_job) = row.ok_or("Artifact job does not exist")?;
     if job_objective != objective_id {
@@ -219,7 +215,7 @@ fn authorize_upload_job(
 }
 
 fn search_evidence(
-    database: &Connection,
+    database: &mut Database,
     snapshot: &Snapshot,
     scope: Option<&str>,
     objective_id: &str,
@@ -236,40 +232,44 @@ fn search_evidence(
         .map(|ids| serde_json::to_string(&ids))
         .transpose()
         .map_err(|error| error.to_string())?;
-    let query = literal_match_query(query)?;
-    let mut statement = database.prepare(
-        "SELECT a.id,a.sha256,a.revision,a.job_id,a.title,a.source,substr(snippet(evidence_fts,4,'[',']',' … ',32),1,?4) FROM evidence_fts JOIN artifact_records a ON a.id=evidence_fts.artifact_id WHERE evidence_fts MATCH ?1 AND evidence_fts.objective_id=?2 AND (?6 IS NULL OR a.job_id IN (SELECT value FROM json_each(?6))) ORDER BY bm25(evidence_fts),a.id LIMIT ?3 OFFSET ?5"
-    ).map_err(|error| error.to_string())?;
-    let mut hits = statement
-        .query_map(
-            params![
-                query,
-                objective_id,
-                limit as i64,
-                MAXIMUM_SNIPPET_CHARACTERS as i64,
-                offset as i64,
-                allowed_json
-            ],
-            |row| {
-                let id: String = row.get(0)?;
-                let sha256: String = row.get(1)?;
-                let revision: String = row.get(2)?;
-                Ok(EvidenceHit {
-                    artifact: ArtifactReference {
-                        id,
-                        sha256,
-                        revision,
-                    },
-                    job_id: row.get(3)?,
-                    title: row.get(4)?,
-                    source: row.get(5)?,
-                    snippet: row.get(6)?,
-                })
-            },
-        )
-        .map_err(|error| error.to_string())?
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|error| error.to_string())?;
+    let phrase = searchable_phrase(query)?;
+    let (sql, query) = match database.dialect() {
+        Dialect::Sqlite => (
+            "SELECT a.id,a.sha256,a.revision,a.job_id,a.title,a.source,substr(snippet(evidence_fts,4,'[',']',' … ',32),1,?4) FROM evidence_fts JOIN artifact_records a ON a.id=evidence_fts.artifact_id WHERE evidence_fts MATCH ?1 AND evidence_fts.objective_id=?2 AND (?6 IS NULL OR a.job_id IN (SELECT value FROM json_each(?6))) ORDER BY bm25(evidence_fts),a.id LIMIT ?3 OFFSET ?5",
+            format!("\"{}\"", phrase.replace('"', "\"\"")),
+        ),
+        Dialect::Postgres => (
+            "SELECT a.id,a.sha256,a.revision,a.job_id,a.title,a.source,substr(ts_headline('simple',e.body,phraseto_tsquery('simple',?1),'StartSel=[,StopSel=],MaxWords=32,MinWords=8'),1,CAST(?4 AS BIGINT)::INT) FROM evidence_fts e JOIN artifact_records a ON a.id=e.artifact_id WHERE e.document @@ phraseto_tsquery('simple',?1) AND e.objective_id=?2 AND (CAST(?6 AS TEXT) IS NULL OR a.job_id IN (SELECT jsonb_array_elements_text(CAST(?6 AS TEXT)::jsonb))) ORDER BY ts_rank(e.document,phraseto_tsquery('simple',?1)) DESC,a.id LIMIT ?3 OFFSET ?5",
+            phrase.to_owned(),
+        ),
+    };
+    let mut hits = database.query_map(
+        sql,
+        &values![
+            query,
+            objective_id,
+            limit as i64,
+            MAXIMUM_SNIPPET_CHARACTERS as i64,
+            offset as i64,
+            allowed_json
+        ],
+        |row| {
+            let id: String = row.get(0)?;
+            let sha256: String = row.get(1)?;
+            let revision: String = row.get(2)?;
+            Ok(EvidenceHit {
+                artifact: ArtifactReference {
+                    id,
+                    sha256,
+                    revision,
+                },
+                job_id: row.get(3)?,
+                title: row.get(4)?,
+                source: row.get(5)?,
+                snippet: row.get(6)?,
+            })
+        },
+    )?;
     let fetched = hits.len();
     while serde_json::to_vec(&hits)
         .map_err(|error| error.to_string())?
@@ -283,16 +283,16 @@ fn search_evidence(
     Ok(WorkflowResponse::Evidence { hits, next_offset })
 }
 
-fn literal_match_query(query: &str) -> Result<String, String> {
+fn searchable_phrase(query: &str) -> Result<&str, String> {
     let phrase = query.trim();
     if phrase.len() > 1024 || phrase.is_empty() || phrase.contains('\0') {
         return Err("Evidence query must contain searchable text".into());
     }
-    Ok(format!("\"{}\"", phrase.replace('"', "\"\"")))
+    Ok(phrase)
 }
 
 fn read_artifact(
-    database: &Connection,
+    database: &mut Database,
     snapshot: &Snapshot,
     scope: Option<&str>,
     reference: &ArtifactReference,
@@ -348,13 +348,12 @@ fn read_artifact(
     })
 }
 
-fn artifact_record(database: &Connection, id: &str) -> Result<ArtifactRecord, String> {
-    database.query_row(
-        "SELECT id,objective_id,job_id,title,revision,source,sha256,relative_path,total_bytes FROM artifact_records WHERE id=?1", [id], artifact_from_row,
-    ).optional().map_err(|error| error.to_string())?.ok_or("Artifact does not exist".into())
+fn artifact_record(database: &mut Database, id: &str) -> Result<ArtifactRecord, String> {
+    database.query_row_optional(
+        "SELECT id,objective_id,job_id,title,revision,source,sha256,relative_path,total_bytes FROM artifact_records WHERE id=?1", &values![id], artifact_from_row).map_err(|error| error.to_string())?.ok_or("Artifact does not exist".into())
 }
 
-fn artifact_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ArtifactRecord> {
+fn artifact_from_row(row: &Row) -> Result<ArtifactRecord, DatabaseFailure> {
     Ok(ArtifactRecord {
         id: row.get(0)?,
         objective_id: row.get(1)?,
@@ -369,7 +368,7 @@ fn artifact_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ArtifactRecord
 }
 
 fn create_artifact_file(
-    database: &Connection,
+    database: &mut Database,
     relative_path: &str,
     bytes: &[u8],
 ) -> Result<PathBuf, String> {
@@ -408,11 +407,14 @@ fn create_private_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     installed
 }
 
-fn artifact_path(database: &Connection, relative_path: &str) -> Result<PathBuf, String> {
+fn artifact_path(database: &mut Database, relative_path: &str) -> Result<PathBuf, String> {
+    // shortcut: evidence files live beside the SQLite file, so a PostgreSQL service cannot store them; move them to the object storage of web phase 6.
     let database_path = database
-        .path()
-        .ok_or("Evidence storage requires a file-backed database")?;
-    let parent = Path::new(database_path)
+        .sqlite_connection()
+        .and_then(|connection| connection.path())
+        .ok_or("Evidence storage requires a file-backed database")?
+        .to_owned();
+    let parent = Path::new(&database_path)
         .parent()
         .ok_or("Database directory is missing")?;
     let relative = Path::new(relative_path);

@@ -211,6 +211,7 @@ impl Fixture {
             .arg(self.paths.data_directory())
             .arg(self.paths.service_log())
             .env("DESKBOUND_TOKEN", TEST_TOKEN)
+            .env_remove("DATABASE_URL")
             .output()
             .map_err(|error| format!("detached service launch failed: {error}"))?;
         if !output.status.success() {

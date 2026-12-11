@@ -1,14 +1,12 @@
+use crate::WithoutServiceSecrets;
+use crate::persistence::database::Database;
 use crate::{Service, hash, new_id};
 use deskbound_protocol::AgentRole;
 use deskbound_protocol::application::*;
-use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::process::Command as ProcessCommand;
 use std::sync::Arc;
-use std::time::Duration;
-
-const DATABASE_BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone)]
 struct ClaimedEffect {
@@ -28,7 +26,7 @@ struct FinalEvidence {
 }
 
 pub(crate) fn task_finished(
-    database: &Connection,
+    database: &mut Database,
     snapshot: &mut Snapshot,
     task_id: &str,
 ) -> Result<(), String> {
@@ -61,7 +59,7 @@ pub(crate) fn task_finished(
 }
 
 pub(crate) fn task_cancelled(
-    _database: &Connection,
+    _database: &mut Database,
     snapshot: &mut Snapshot,
     task_id: &str,
 ) -> Result<(), String> {
@@ -135,7 +133,7 @@ fn cancel_sibling_builders(snapshot: &mut Snapshot, link: &DeliveryTaskLink, kee
 }
 
 pub(crate) fn mutate(
-    database: &Connection,
+    database: &mut Database,
     snapshot: &mut Snapshot,
     command: Command,
 ) -> Result<Response, String> {
@@ -180,24 +178,20 @@ pub(crate) fn mutate(
 }
 
 pub(crate) fn reconcile(service: &Arc<Service>, admin: &str) -> Result<(), String> {
-    let database = open_database(&service.data_dir)?;
-    let claimed: Vec<(String, String)> = {
-        let mut statement = database
-            .prepare("SELECT id,planner_task_id FROM delivery_effects WHERE state='running'")
-            .map_err(|error| error.to_string())?;
-        statement
-            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
-            .map_err(|error| error.to_string())?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|error| error.to_string())?
-    };
+    let mut database = service.open_database()?;
+    let claimed = database
+        .query(
+            "SELECT id,planner_task_id FROM delivery_effects WHERE state='running'",
+            &[],
+        )?
+        .into_iter()
+        .map(|row| Ok((row.text(0)?, row.text(1)?)))
+        .collect::<Result<Vec<_>, String>>()?;
     for (id, _) in &claimed {
-        database
-            .execute(
-                "UPDATE delivery_effects SET state='interrupted' WHERE id=?1 AND state='running'",
-                [id],
-            )
-            .map_err(|error| error.to_string())?;
+        database.execute(
+            "UPDATE delivery_effects SET state='interrupted' WHERE id=?1 AND state='running'",
+            &[id.into()],
+        )?;
     }
     for (_, planner_task_id) in claimed {
         let snapshot = service.snapshot()?;
@@ -222,16 +216,16 @@ pub(crate) fn reconcile(service: &Arc<Service>, admin: &str) -> Result<(), Strin
 }
 
 pub(crate) fn run_pending(service: &Arc<Service>, admin: &str) -> Result<(), String> {
-    let Some(effect) = claim_delivery_effect(&service.data_dir)? else {
+    let Some(effect) = claim_delivery_effect(service)? else {
         return Ok(());
     };
     match execute_effect(service, admin, &effect) {
         Ok(()) => {
-            set_effect_state(&service.data_dir, &effect.id, "completed")?;
+            set_effect_state(service, &effect.id, "completed")?;
             Ok(())
         }
         Err(reason) => {
-            let _ = set_effect_state(&service.data_dir, &effect.id, "failed");
+            let _ = set_effect_state(service, &effect.id, "failed");
             let _ = service.dispatch(
                 admin,
                 Request {
@@ -311,61 +305,39 @@ fn builder_base(snapshot: &Snapshot, planner_task_id: &str, attempt: u8) -> Opti
         .and_then(|task| task.base_revision.clone())
 }
 
-fn claim_delivery_effect(data_dir: &Path) -> Result<Option<ClaimedEffect>, String> {
-    let mut database = open_database(data_dir)?;
-    let transaction = database.transaction().map_err(|error| error.to_string())?;
-    let effect = transaction
-        .query_row(
+fn claim_delivery_effect(service: &Service) -> Result<Option<ClaimedEffect>, String> {
+    let mut database = service.open_database()?;
+    database.transaction(|database| {
+        let Some(row) = database.query_optional(
             "SELECT id,planner_task_id,attempt FROM delivery_effects WHERE state='pending' ORDER BY created_sequence,rowid LIMIT 1",
-            [],
-            |row| {
-                Ok(ClaimedEffect {
-                    id: row.get(0)?,
-                    planner_task_id: row.get(1)?,
-                    attempt: row.get(2)?,
-                })
-            },
-        )
-        .optional()
-        .map_err(|error| error.to_string())?;
-    if let Some(effect) = &effect {
-        let changed = transaction
-            .execute(
-                "UPDATE delivery_effects SET state='running' WHERE id=?1 AND state='pending'",
-                [&effect.id],
-            )
-            .map_err(|error| error.to_string())?;
-        if changed == 0 {
-            transaction.commit().map_err(|error| error.to_string())?;
+            &[],
+        )?
+        else {
             return Ok(None);
-        }
-    }
-    transaction.commit().map_err(|error| error.to_string())?;
-    Ok(effect)
+        };
+        let effect = ClaimedEffect {
+            id: row.text(0)?,
+            planner_task_id: row.text(1)?,
+            attempt: u8::try_from(row.integer(2)?).map_err(|_| "Delivery attempt is out of range")?,
+        };
+        let changed = database.execute(
+            "UPDATE delivery_effects SET state='running' WHERE id=?1 AND state='pending'",
+            &[effect.id.as_str().into()],
+        )?;
+        Ok((changed != 0).then_some(effect))
+    })
 }
 
-fn set_effect_state(data_dir: &Path, id: &str, state: &str) -> Result<(), String> {
-    let database = open_database(data_dir)?;
-    database
-        .execute(
-            "UPDATE delivery_effects SET state=?2 WHERE id=?1",
-            params![id, state],
-        )
-        .map(|_| ())
-        .map_err(|error| error.to_string())
-}
-
-fn open_database(data_dir: &Path) -> Result<Connection, String> {
-    let database =
-        Connection::open(data_dir.join("deskbound.sqlite")).map_err(|error| error.to_string())?;
-    database
-        .busy_timeout(DATABASE_BUSY_TIMEOUT)
-        .map_err(|error| error.to_string())?;
-    Ok(database)
+fn set_effect_state(service: &Service, id: &str, state: &str) -> Result<(), String> {
+    service.open_database()?.execute(
+        "UPDATE delivery_effects SET state=?2 WHERE id=?1",
+        &[id.into(), state.into()],
+    )?;
+    Ok(())
 }
 
 fn start_delivery(
-    database: &Connection,
+    database: &mut Database,
     snapshot: &mut Snapshot,
     mut spec: TaskSpec,
 ) -> Result<Response, String> {
@@ -447,7 +419,7 @@ fn start_delivery(
 }
 
 fn submit_delivery_plan(
-    database: &Connection,
+    database: &mut Database,
     snapshot: &mut Snapshot,
     planner_task_id: &str,
     plan: DeliveryPlan,
@@ -604,7 +576,7 @@ fn plan_hash(
 }
 
 fn approve_plan(
-    database: &Connection,
+    database: &mut Database,
     snapshot: &mut Snapshot,
     planner_task_id: &str,
     expected_plan_hash: &str,
@@ -681,7 +653,7 @@ fn approve_plan(
 }
 
 fn submit_evidence(
-    database: &Connection,
+    database: &mut Database,
     snapshot: &mut Snapshot,
     task_id: &str,
     candidate_revision: CandidateRevision,
@@ -801,7 +773,7 @@ fn accept_delivery(
 }
 
 fn complete_integration(
-    database: &Connection,
+    database: &mut Database,
     snapshot: &mut Snapshot,
     planner_task_id: &str,
     attempt: u8,
@@ -885,7 +857,7 @@ fn fail_delivery(
 }
 
 fn planner_finished(
-    database: &Connection,
+    database: &mut Database,
     snapshot: &mut Snapshot,
     planner_task_id: &str,
 ) -> Result<(), String> {
@@ -938,7 +910,7 @@ fn planner_finished(
 }
 
 fn builder_finished(
-    database: &Connection,
+    database: &mut Database,
     snapshot: &mut Snapshot,
     link: &DeliveryTaskLink,
     task: &TaskRecord,
@@ -1019,7 +991,7 @@ fn builder_finished(
 }
 
 fn evidence_task_finished(
-    database: &Connection,
+    database: &mut Database,
     snapshot: &mut Snapshot,
     link: &DeliveryTaskLink,
     task: &TaskRecord,
@@ -1095,7 +1067,7 @@ fn evidence_task_finished(
 }
 
 fn create_correction_builders(
-    database: &Connection,
+    database: &mut Database,
     snapshot: &mut Snapshot,
     index: usize,
     plan: &ValidatedDeliveryPlan,
@@ -1152,7 +1124,10 @@ fn create_correction_builders(
     Ok(())
 }
 
-fn correction_addendum(database: &Connection, evidence: &FinalEvidence) -> Result<String, String> {
+fn correction_addendum(
+    database: &mut Database,
+    evidence: &FinalEvidence,
+) -> Result<String, String> {
     let mut addendum =
         String::from("Correction addendum. Address these findings and failing checks.");
     for finding in &evidence.findings {
@@ -1167,14 +1142,14 @@ fn correction_addendum(database: &Connection, evidence: &FinalEvidence) -> Resul
         addendum.push_str(&finding.detail);
     }
     for verification_id in &evidence.failing_verification_ids {
-        let exit_code: Option<i32> = database
-            .query_row(
+        let exit_code = database
+            .query_optional(
                 "SELECT exit_code FROM verification_runs WHERE id=?1",
-                [verification_id],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(|error| error.to_string())?;
+                &[verification_id.into()],
+            )?
+            .map(|row| row.optional_integer(0))
+            .transpose()?
+            .flatten();
         addendum.push_str(&format!(
             "\n- verification {verification_id} exited {}",
             exit_code.map_or_else(|| "unknown".into(), |code| code.to_string())
@@ -1185,7 +1160,7 @@ fn correction_addendum(database: &Connection, evidence: &FinalEvidence) -> Resul
 
 #[allow(clippy::too_many_arguments)]
 fn create_delivery_task(
-    database: &Connection,
+    database: &mut Database,
     snapshot: &mut Snapshot,
     binding: &ValidatedDeliveryRoleBinding,
     planner_task_id: &str,
@@ -1259,7 +1234,7 @@ fn create_delivery_task(
 }
 
 fn insert_task_receipt(
-    database: &Connection,
+    database: &mut Database,
     task: &TaskRecord,
     token: &str,
 ) -> Result<(), String> {
@@ -1267,27 +1242,25 @@ fn insert_task_receipt(
         task: Box::new(task.clone()),
         token: token.into(),
     };
-    let rowid: i64 = database
-        .query_row("SELECT COALESCE(MIN(rowid),0)-1 FROM receipts", [], |row| {
-            row.get(0)
-        })
-        .map_err(|error| error.to_string())?;
-    database
-        .execute(
-            "INSERT INTO receipts(rowid,id,fingerprint,response) VALUES(?1,?2,?3,?4)",
-            params![
-                rowid,
-                format!("delivery-task:{}", task.id),
-                "delivery-task",
-                serde_json::to_string(&response).map_err(|error| error.to_string())?
-            ],
-        )
-        .map(|_| ())
-        .map_err(|error| error.to_string())
+    let rowid = database
+        .query_one("SELECT COALESCE(MIN(rowid),0)-1 FROM receipts", &[])?
+        .integer(0)?;
+    database.execute(
+        "INSERT INTO receipts(rowid,id,fingerprint,response) VALUES(?1,?2,?3,?4)",
+        &[
+            rowid.into(),
+            format!("delivery-task:{}", task.id).into(),
+            "delivery-task".into(),
+            serde_json::to_string(&response)
+                .map_err(|error| error.to_string())?
+                .into(),
+        ],
+    )?;
+    Ok(())
 }
 
 fn validate_evidence(
-    database: &Connection,
+    database: &mut Database,
     submission: &DeliveryEvidenceSubmission,
     candidate: &CandidateRevision,
 ) -> Result<(), String> {
@@ -1320,17 +1293,21 @@ fn validate_evidence(
                 if !seen.insert(verification_id) {
                     return Err("Test evidence contains duplicate verification IDs".into());
                 }
-                let row: Option<(String, Option<i32>, String)> = database
-                    .query_row(
-                        "SELECT state,exit_code,candidate_revision FROM verification_runs WHERE id=?1",
-                        [verification_id],
-                        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-                    )
-                    .optional()
-                    .map_err(|error| error.to_string())?;
-                let Some((state, exit_code, recorded_candidate)) = row else {
+                let Some(row) = database.query_optional(
+                    "SELECT state,exit_code,candidate_revision FROM verification_runs WHERE id=?1",
+                    &[verification_id.into()],
+                )?
+                else {
                     return Err("Test evidence references an unknown verification".into());
                 };
+                let (state, exit_code, recorded_candidate) = (
+                    row.text(0)?,
+                    row.optional_integer(1)?
+                        .map(i32::try_from)
+                        .transpose()
+                        .map_err(|_| "Recorded exit code is out of range")?,
+                    row.text(2)?,
+                );
                 if state != "completed" {
                     return Err("Test evidence requires completed verifications".into());
                 }
@@ -1455,6 +1432,7 @@ fn configuration_revision(configuration: &AgentConfiguration) -> Result<String, 
 
 fn verify_base_commit(project: &Path, base: &str) -> Result<(), String> {
     let output = ProcessCommand::new("git")
+        .without_service_secrets()
         .args(["rev-parse", "--verify", &format!("{base}^{{commit}}")])
         .current_dir(project)
         .output()
@@ -1509,29 +1487,27 @@ fn delivery_is_terminal(state: &DeliveryState) -> bool {
 }
 
 fn insert_effect(
-    database: &Connection,
+    database: &mut Database,
     planner_task_id: &str,
     attempt: u8,
     sequence: u64,
 ) -> Result<(), String> {
-    let exists: bool = database
-        .query_row(
+    let exists = database
+        .query_one(
             "SELECT EXISTS(SELECT 1 FROM delivery_effects WHERE planner_task_id=?1 AND kind='integrate' AND attempt=?2)",
-            params![planner_task_id, attempt],
-            |row| row.get(0),
-        )
-        .map_err(|error| error.to_string())?;
+            &[planner_task_id.into(), attempt.into()],
+        )?
+        .integer(0)?
+        != 0;
     if exists {
         return Ok(());
     }
     let sequence = i64::try_from(sequence).map_err(|_| "Delivery sequence is too large")?;
-    database
-        .execute(
-            "INSERT INTO delivery_effects(id,planner_task_id,kind,state,attempt,created_sequence) VALUES(?1,?2,'integrate','pending',?3,?4)",
-            params![new_id(), planner_task_id, attempt, sequence],
-        )
-        .map(|_| ())
-        .map_err(|error| error.to_string())
+    database.execute(
+        "INSERT INTO delivery_effects(id,planner_task_id,kind,state,attempt,created_sequence) VALUES(?1,?2,'integrate','pending',?3,?4)",
+        &[new_id().into(), planner_task_id.into(), attempt.into(), sequence.into()],
+    )?;
+    Ok(())
 }
 
 #[cfg(test)]

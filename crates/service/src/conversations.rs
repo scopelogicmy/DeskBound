@@ -1,3 +1,4 @@
+use crate::persistence::database::{Database, Value};
 use crate::{
     hash, new_id,
     persistence::conversations::{
@@ -9,7 +10,6 @@ use deskbound_protocol::application::{
     MAXIMUM_CONTINUATION_BYTES, MAXIMUM_CONTINUATION_MESSAGES, MessageKind, Response, RunId,
     Snapshot, TaskRecord, TaskSpec, TaskState, ThreadMessage,
 };
-use rusqlite::{Connection, params};
 
 const MAXIMUM_TITLE_BYTES: usize = 8192;
 
@@ -31,7 +31,7 @@ pub(crate) fn record_conversation(snapshot: &mut Snapshot, task: &TaskRecord) {
 }
 
 pub(crate) fn record_message(
-    database: &Connection,
+    database: &mut Database,
     snapshot: &Snapshot,
     task_id: &str,
     id: &str,
@@ -62,11 +62,11 @@ pub(crate) fn record_message(
     if text.len() > 64 * 1024 {
         return Err("Text chunk exceeds 64 KiB".into());
     }
-    if let Ok((owner, existing)) = database.query_row(
+    if let Some(row) = database.query_optional(
         "SELECT task_id,text FROM messages WHERE id=?1",
-        [id],
-        |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
-    ) {
+        &[id.into()],
+    )? {
+        let (owner, existing) = (row.text(0)?, row.text(1)?);
         if owner != task_id {
             return Err("Message ID belongs to another task".into());
         }
@@ -78,18 +78,18 @@ pub(crate) fn record_message(
         if next.len() > 1024 * 1024 {
             return Err("Message exceeds 1 MiB; use separate tool output chunks".into());
         }
-        database
-            .execute(
-                "UPDATE messages SET text=?2,kind=?3 WHERE id=?1",
-                params![
-                    id,
-                    next,
-                    serde_json::to_string(&kind).map_err(|error| error.to_string())?
-                ],
-            )
-            .map_err(|error| error.to_string())?;
+        database.execute(
+            "UPDATE messages SET text=?2,kind=?3 WHERE id=?1",
+            &[
+                id.into(),
+                next.into(),
+                serde_json::to_string(&kind)
+                    .map_err(|error| error.to_string())?
+                    .into(),
+            ],
+        )?;
     } else {
-        database.execute("INSERT INTO messages(id,thread_id,task_id,sequence,kind,text,run_id) VALUES(?1,?2,?3,?4,?5,?6,?7)",params![id,task.thread_id,task_id,snapshot.sequence,serde_json::to_string(&kind).map_err(|error|error.to_string())?,text,task.run_id.as_str()]).map_err(|error|error.to_string())?;
+        database.execute("INSERT INTO messages(id,thread_id,task_id,sequence,kind,text,run_id) VALUES(?1,?2,?3,?4,?5,?6,?7)",&[id.into(),task.thread_id.as_str().into(),task_id.into(),Value::try_from(snapshot.sequence)?,serde_json::to_string(&kind).map_err(|error|error.to_string())?.into(),text.into(),task.run_id.as_str().into()])?;
     }
     Ok(())
 }
@@ -102,7 +102,7 @@ struct ContinuationPlan {
 }
 
 pub(crate) fn continue_conversation(
-    database: &Connection,
+    database: &mut Database,
     snapshot: &mut Snapshot,
     thread_id: &str,
     title: &str,
@@ -160,7 +160,7 @@ pub(crate) fn continue_conversation(
 }
 
 pub(crate) fn build_continuation_context(
-    database: &Connection,
+    database: &mut Database,
     conversation: &ConversationRecord,
     current_request: &str,
     selected_base: Option<String>,
@@ -301,12 +301,12 @@ mod tests {
         bounded_tail, build_continuation_context, configuration_revision, resolve_base, summarize,
         validate_commit_sha, validate_title,
     };
+    use crate::persistence::database::{Database, Value};
     use deskbound_protocol::application::{
         AgentConfiguration, ConversationRecord, MAXIMUM_CONTINUATION_BYTES,
         MAXIMUM_CONTINUATION_MESSAGES, MessageKind, MessageOutputReference, RunId, TaskRecord,
         TaskSpec, TaskState, ThreadMessage,
     };
-    use rusqlite::Connection;
 
     type TestResult = Result<(), Box<dyn std::error::Error + Send + Sync>>;
 
@@ -314,14 +314,16 @@ mod tests {
         Ok(RunId::parse(value.into())?)
     }
 
-    fn database() -> Result<Connection, Box<dyn std::error::Error + Send + Sync>> {
-        let database = Connection::open_in_memory()?;
-        crate::persistence::initialize(&database)?;
+    fn database() -> Result<Database, Box<dyn std::error::Error + Send + Sync>> {
+        let mut database = Database::open(&crate::persistence::database::Backend::Sqlite {
+            path: ":memory:".into(),
+        })?;
+        crate::persistence::initialize(&mut database)?;
         Ok(database)
     }
 
     fn insert_history(
-        database: &Connection,
+        database: &mut Database,
         thread_id: &str,
         run: &RunId,
         texts: &[String],
@@ -329,13 +331,13 @@ mod tests {
         for (index, text) in texts.iter().enumerate() {
             database.execute(
                 "INSERT INTO messages(id,thread_id,task_id,sequence,kind,text,run_id) VALUES(?1,?2,'task',?3,?4,?5,?6)",
-                rusqlite::params![
-                    format!("{thread_id}-{index}"),
-                    thread_id,
-                    index as u64,
-                    serde_json::to_string(&MessageKind::User)?,
-                    text,
-                    run.as_str(),
+                &[
+                    format!("{thread_id}-{index}").into(),
+                    thread_id.into(),
+                    Value::try_from(index as u64)?,
+                    serde_json::to_string(&MessageKind::User)?.into(),
+                    text.into(),
+                    run.as_str().into(),
                 ],
             )?;
         }
@@ -390,16 +392,16 @@ mod tests {
 
     #[test]
     fn context_keeps_the_most_recent_eighty_messages() -> TestResult {
-        let database = database()?;
+        let mut database = database()?;
         let texts: Vec<String> = (0..90).map(|index| format!("entry {index}")).collect();
         insert_history(
-            &database,
+            &mut database,
             "thread-count",
             &run_id("run-count-bound")?,
             &texts,
         )?;
         let context =
-            build_continuation_context(&database, &conversation("thread-count"), "Next", None)?;
+            build_continuation_context(&mut database, &conversation("thread-count"), "Next", None)?;
         assert_eq!(context.messages.len(), MAXIMUM_CONTINUATION_MESSAGES);
         assert_eq!(context.messages[0].sequence, 10);
         assert_eq!(context.messages[79].sequence, 89);
@@ -415,16 +417,16 @@ mod tests {
 
     #[test]
     fn context_never_exceeds_the_text_budget() -> TestResult {
-        let database = database()?;
+        let mut database = database()?;
         let texts: Vec<String> = (0..12).map(|_| "x".repeat(8192)).collect();
         insert_history(
-            &database,
+            &mut database,
             "thread-bytes",
             &run_id("run-byte-bound")?,
             &texts,
         )?;
         let context =
-            build_continuation_context(&database, &conversation("thread-bytes"), "Next", None)?;
+            build_continuation_context(&mut database, &conversation("thread-bytes"), "Next", None)?;
         let included: usize = context
             .messages
             .iter()
@@ -440,16 +442,20 @@ mod tests {
 
     #[test]
     fn context_keeps_large_bodies_paged_and_unicode_whole() -> TestResult {
-        let database = database()?;
+        let mut database = database()?;
         let long = "€".repeat(3000);
         insert_history(
-            &database,
+            &mut database,
             "thread-preview",
             &run_id("run-preview-bound")?,
             &["short".to_owned(), long.clone()],
         )?;
-        let context =
-            build_continuation_context(&database, &conversation("thread-preview"), "Next", None)?;
+        let context = build_continuation_context(
+            &mut database,
+            &conversation("thread-preview"),
+            "Next",
+            None,
+        )?;
         let preview = context
             .messages
             .iter()
@@ -470,15 +476,15 @@ mod tests {
 
     #[test]
     fn context_without_drops_is_complete() -> TestResult {
-        let database = database()?;
+        let mut database = database()?;
         insert_history(
-            &database,
+            &mut database,
             "thread-complete",
             &run_id("run-complete")?,
             &["first".to_owned(), "second".to_owned()],
         )?;
         let context = build_continuation_context(
-            &database,
+            &mut database,
             &conversation("thread-complete"),
             "Next",
             Some("a".repeat(40)),

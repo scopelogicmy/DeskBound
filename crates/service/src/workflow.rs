@@ -1,22 +1,21 @@
+use crate::persistence::database::{Database, values};
 use crate::{new_id, operations};
 use deskbound_protocol::{AgentRole, application::*, workflow::*};
-use rusqlite::{Connection, OptionalExtension, params};
 
 type BoardPage = (Vec<ObjectiveRecord>, Vec<JobRecord>, Option<usize>);
 
 pub(crate) fn authorize_objective(
-    database: &Connection,
+    database: &mut Database,
     snapshot: &Snapshot,
     scope: Option<&str>,
     objective_id: &str,
 ) -> Result<(), String> {
     let chief_task: Option<Option<String>> = database
-        .query_row(
+        .query_row_optional(
             "SELECT chief_task_id FROM objectives WHERE id=?1",
-            [objective_id],
+            &values![objective_id],
             |row| row.get(0),
         )
-        .optional()
         .map_err(|error| error.to_string())?;
     let chief_task = chief_task.ok_or("Unknown objective")?;
     let Some(scope) = scope else { return Ok(()) };
@@ -26,7 +25,7 @@ pub(crate) fn authorize_objective(
     let assigned: bool = database
         .query_row(
             "SELECT EXISTS(SELECT 1 FROM jobs WHERE objective_id=?1 AND owner_task_id=?2)",
-            params![objective_id, scope],
+            &values![objective_id, scope],
             |row| row.get(0),
         )
         .map_err(|error| error.to_string())?;
@@ -51,7 +50,7 @@ fn active_task(snapshot: &Snapshot, id: &str) -> Result<(), String> {
 }
 
 pub(crate) fn query(
-    database: &Connection,
+    database: &mut Database,
     snapshot: &Snapshot,
     scope: Option<&str>,
     command: &WorkflowCommand,
@@ -114,7 +113,7 @@ pub(crate) fn query(
             let (objective_id, json): (String, String) = database
                 .query_row(
                     "SELECT objective_id,json FROM handoffs WHERE id=?1",
-                    [handoff_id],
+                    &values![handoff_id],
                     |row| Ok((row.get(0)?, row.get(1)?)),
                 )
                 .map_err(|_| "Unknown handoff")?;
@@ -131,7 +130,7 @@ pub(crate) fn query(
 }
 
 pub(crate) fn mutate(
-    database: &Connection,
+    database: &mut Database,
     snapshot: &mut Snapshot,
     scope: Option<&str>,
     command: WorkflowCommand,
@@ -184,7 +183,7 @@ pub(crate) fn mutate(
     }
 }
 
-pub(crate) fn reconcile(database: &Connection, snapshot: &Snapshot) -> Result<(), String> {
+pub(crate) fn reconcile(database: &mut Database, snapshot: &Snapshot) -> Result<(), String> {
     let mut offset = 0;
     loop {
         let jobs = load_jobs(database, None, offset, 100)?;
@@ -207,7 +206,7 @@ pub(crate) fn reconcile(database: &Connection, snapshot: &Snapshot) -> Result<()
                 .and_then(|id| snapshot.tasks.iter().find(|task| task.id == id))
                 .is_some_and(|task| matches!(task.state, TaskState::Completed));
             if completed && matches!(projected.state, JobState::Review) {
-                let emitted:bool=database.query_row("SELECT EXISTS(SELECT 1 FROM workflow_events WHERE objective_id=?1 AND job_id=?2 AND kind='worker_run_completed')",params![job.draft.objective_id,job.id],|row|row.get(0)).map_err(|error|error.to_string())?;
+                let emitted:bool=database.query_row("SELECT EXISTS(SELECT 1 FROM workflow_events WHERE objective_id=?1 AND job_id=?2 AND kind='worker_run_completed')",&values![job.draft.objective_id,job.id],|row|row.get(0)).map_err(|error|error.to_string())?;
                 if !emitted {
                     event(
                         database,
@@ -313,20 +312,17 @@ fn bound_board_page(
 }
 
 fn global_board_page(
-    database: &Connection,
+    database: &mut Database,
     snapshot: &Snapshot,
     offset: usize,
     limit: usize,
 ) -> Result<BoardPage, String> {
     let events = {
-        let mut statement=database.prepare("SELECT kind,payload FROM workflow_events WHERE kind IN ('objective_created','job_created') ORDER BY sequence LIMIT ?1 OFFSET ?2").map_err(|error|error.to_string())?;
-        statement
-            .query_map(params![limit.saturating_add(1), offset], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-            })
-            .map_err(|error| error.to_string())?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|error| error.to_string())?
+        database.query_map(
+            "SELECT kind,payload FROM workflow_events WHERE kind IN ('objective_created','job_created') ORDER BY sequence LIMIT ?1 OFFSET ?2",
+            &values![limit.saturating_add(1), offset],
+            |row| Ok((row.get::<String>(0)?, row.get::<String>(1)?)),
+        )?
     };
     let mut objectives = Vec::new();
     let mut jobs = Vec::new();
@@ -377,7 +373,7 @@ fn global_board_page(
 }
 
 fn create_objective(
-    database: &Connection,
+    database: &mut Database,
     snapshot: &mut Snapshot,
     scope: Option<&str>,
     existing: Option<ObjectiveRecord>,
@@ -449,7 +445,7 @@ fn create_objective(
         objective.chief_task_id = Some(task.id);
     }
     let json = serde_json::to_string(&objective).map_err(|error| error.to_string())?;
-    database.execute("INSERT INTO objectives(id,chief_task_id,json) VALUES(?1,?2,?3) ON CONFLICT(id) DO UPDATE SET chief_task_id=excluded.chief_task_id,json=excluded.json", params![id, objective.chief_task_id, json]).map_err(|error| error.to_string())?;
+    database.execute("INSERT INTO objectives(id,chief_task_id,json) VALUES(?1,?2,?3) ON CONFLICT(id) DO UPDATE SET chief_task_id=excluded.chief_task_id,json=excluded.json", &values![id, objective.chief_task_id, json]).map_err(|error| error.to_string())?;
     event(
         database,
         &objective.id,
@@ -461,7 +457,7 @@ fn create_objective(
 }
 
 fn record_spec(
-    database: &Connection,
+    database: &mut Database,
     snapshot: &Snapshot,
     scope: Option<&str>,
     spec: SpecRevision,
@@ -473,7 +469,8 @@ fn record_spec(
             .iter()
             .find(|task| task.id == scope)
             .ok_or("Unknown principal task")?;
-        let spec_owner=database.query_row("SELECT EXISTS(SELECT 1 FROM jobs WHERE objective_id=?1 AND owner_task_id=?2 AND json_extract(json,'$.draft.role')='spec')",params![spec.objective_id,scope],|row|row.get::<_,bool>(0)).map_err(|error|error.to_string())?;
+        let role = database.json_text("json", &["draft", "role"]);
+        let spec_owner=database.query_row(&format!("SELECT EXISTS(SELECT 1 FROM jobs WHERE objective_id=?1 AND owner_task_id=?2 AND {role}='spec')"),&values![spec.objective_id,scope],|row|row.get::<bool>(0)).map_err(|error|error.to_string())?;
         let chief = load_objective(database, &spec.objective_id)?
             .chief_task_id
             .as_deref()
@@ -507,12 +504,11 @@ fn record_spec(
         return Err("Spec needs unique ids and bounded acceptance criteria".into());
     }
     let latest: Option<String> = database
-        .query_row(
+        .query_row_optional(
             "SELECT id FROM job_specs WHERE objective_id=?1 ORDER BY rowid DESC LIMIT 1",
-            [&spec.objective_id],
+            &values![&spec.objective_id],
             |row| row.get(0),
         )
-        .optional()
         .map_err(|error| error.to_string())?;
     if spec.supersedes != latest {
         return Err("Spec revision must explicitly supersede the current revision".into());
@@ -520,8 +516,8 @@ fn record_spec(
     if database
         .query_row(
             "SELECT EXISTS(SELECT 1 FROM job_specs WHERE id=?1)",
-            [&spec.id],
-            |row| row.get::<_, bool>(0),
+            &values![&spec.id],
+            |row| row.get::<bool>(0),
         )
         .map_err(|error| error.to_string())?
     {
@@ -531,7 +527,7 @@ fn record_spec(
     database
         .execute(
             "INSERT INTO job_specs(id,objective_id,json) VALUES(?1,?2,?3)",
-            params![spec.id, spec.objective_id, json],
+            &values![spec.id, spec.objective_id, json],
         )
         .map_err(|error| error.to_string())?;
     let mut offset = 0;
@@ -569,7 +565,7 @@ fn record_spec(
 }
 
 fn create_job(
-    database: &Connection,
+    database: &mut Database,
     snapshot: &Snapshot,
     scope: Option<&str>,
     draft: JobDraft,
@@ -586,7 +582,7 @@ fn create_job(
         let belongs: bool = database
             .query_row(
                 "SELECT EXISTS(SELECT 1 FROM job_specs WHERE id=?1 AND objective_id=?2)",
-                params![revision, draft.objective_id],
+                &values![revision, draft.objective_id],
                 |r| r.get(0),
             )
             .map_err(|e| e.to_string())?;
@@ -643,7 +639,7 @@ fn create_job(
     database
         .execute(
             "INSERT INTO jobs(id,objective_id,owner_task_id,json) VALUES(?1,?2,NULL,?3)",
-            params![id, job.draft.objective_id, json],
+            &values![id, job.draft.objective_id, json],
         )
         .map_err(|e| e.to_string())?;
     event(
@@ -657,7 +653,7 @@ fn create_job(
 }
 
 fn start_job(
-    database: &Connection,
+    database: &mut Database,
     snapshot: &mut Snapshot,
     scope: Option<&str>,
     job_id: &str,
@@ -671,7 +667,7 @@ fn start_job(
     let starts: u64 = database
         .query_row(
             "SELECT COUNT(*) FROM workflow_events WHERE objective_id=?1 AND kind='job_started'",
-            [&job.draft.objective_id],
+            &values![&job.draft.objective_id],
             |row| row.get(0),
         )
         .map_err(|error| error.to_string())?;
@@ -808,7 +804,7 @@ fn start_job(
 }
 
 fn change_job(
-    database: &Connection,
+    database: &mut Database,
     snapshot: &Snapshot,
     scope: Option<&str>,
     job_id: &str,
@@ -829,12 +825,11 @@ fn change_job(
         }
         if let Some(revision) = job.draft.spec_revision.as_deref() {
             let latest: Option<String> = database
-                .query_row(
+                .query_row_optional(
                     "SELECT id FROM job_specs WHERE objective_id=?1 ORDER BY rowid DESC LIMIT 1",
-                    [&job.draft.objective_id],
+                    &values![&job.draft.objective_id],
                     |row| row.get(0),
                 )
-                .optional()
                 .map_err(|e| e.to_string())?;
             if latest.as_deref() != Some(revision) {
                 return Err("Job needs explicit revalidation against the latest spec".into());
@@ -881,7 +876,7 @@ fn change_job(
 }
 
 fn submit_handoff(
-    database: &Connection,
+    database: &mut Database,
     snapshot: &Snapshot,
     scope: Option<&str>,
     package: HandoffPackage,
@@ -977,8 +972,8 @@ fn submit_handoff(
         database
             .query_row(
                 "SELECT EXISTS(SELECT 1 FROM jobs WHERE objective_id=?1 AND owner_task_id=?2)",
-                params![package.objective_id, package.recipient.task_id],
-                |row| row.get::<_, bool>(0),
+                &values![package.objective_id, package.recipient.task_id],
+                |row| row.get::<bool>(0),
             )
             .map_err(|error| error.to_string())?
             && snapshot.tasks.iter().any(|task| {
@@ -1024,7 +1019,7 @@ fn submit_handoff(
         let artifact_job: String = database
             .query_row(
                 "SELECT job_id FROM artifact_records WHERE id=?1",
-                [&artifact.id],
+                &values![&artifact.id],
                 |row| row.get(0),
             )
             .map_err(|error| error.to_string())?;
@@ -1033,7 +1028,7 @@ fn submit_handoff(
     for verification in &package.verification {
         let actual: (String, String, String, String, String, Option<i32>) = database.query_row(
             "SELECT task_id,candidate_revision,program,arguments,state,exit_code FROM verification_runs WHERE id=?1",
-            [&verification.verification_id], |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?,row.get(4)?,row.get(5)?)),
+            &values![&verification.verification_id], |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?,row.get(4)?,row.get(5)?)),
         ).map_err(|_| "Verification claim has no service-owned execution record")?;
         let arguments: Vec<String> =
             serde_json::from_str(&actual.3).map_err(|error| error.to_string())?;
@@ -1068,12 +1063,11 @@ fn submit_handoff(
         return Err("Only intake, Scout, or initial Spec handoffs may explain a not-yet-defined governing spec".into());
     }
     let existing: Option<String> = database
-        .query_row(
+        .query_row_optional(
             "SELECT json FROM handoffs WHERE id=?1",
-            [&package.handoff_id],
+            &values![&package.handoff_id],
             |row| row.get(0),
         )
-        .optional()
         .map_err(|error| error.to_string())?;
     if let Some(existing) = existing {
         if existing == encoded {
@@ -1086,7 +1080,7 @@ fn submit_handoff(
     database
         .execute(
             "INSERT INTO handoffs(id,objective_id,job_id,json,accepted) VALUES(?1,?2,?3,?4,0)",
-            params![
+            &values![
                 package.handoff_id,
                 package.objective_id,
                 package.job_id,
@@ -1133,7 +1127,7 @@ impl HandoffSpecRevision for HandoffPackage {
 }
 
 fn accept_handoff(
-    database: &Connection,
+    database: &mut Database,
     snapshot: &Snapshot,
     scope: Option<&str>,
     handoff_id: &str,
@@ -1159,13 +1153,13 @@ fn accept_handoff(
         }
         _ => return Err("Handoff is outside recipient scope".into()),
     }
-    database
+    let accepted = database
         .execute(
             "UPDATE handoffs SET accepted=1 WHERE id=?1 AND accepted=0",
-            [handoff_id],
+            &values![handoff_id],
         )
         .map_err(|e| e.to_string())?;
-    if database.changes() != 1 {
+    if accepted != 1 {
         return Err("Handoff is already accepted".into());
     }
     event(
@@ -1181,7 +1175,7 @@ fn accept_handoff(
 }
 
 fn accept_job(
-    database: &Connection,
+    database: &mut Database,
     snapshot: &Snapshot,
     scope: Option<&str>,
     job_id: &str,
@@ -1239,7 +1233,7 @@ fn accept_job(
         let json: String = database
             .query_row(
                 "SELECT json FROM job_specs WHERE id=?1",
-                [revision],
+                &values![revision],
                 |row| row.get(0),
             )
             .map_err(|error| error.to_string())?;
@@ -1292,7 +1286,7 @@ fn accept_job(
         database
             .execute(
                 "UPDATE handoffs SET accepted=1 WHERE id=?1 AND accepted=0",
-                [&verdict.handoff_id],
+                &values![&verdict.handoff_id],
             )
             .map_err(|error| error.to_string())?;
         breaker.state = JobState::Done {
@@ -1310,7 +1304,7 @@ fn accept_job(
     database
         .execute(
             "UPDATE handoffs SET accepted=1 WHERE id=?1 AND accepted=0",
-            [handoff_id],
+            &values![handoff_id],
         )
         .map_err(|error| error.to_string())?;
     job.state = JobState::Done {
@@ -1328,7 +1322,7 @@ fn accept_job(
 }
 
 fn rework_job(
-    database: &Connection,
+    database: &mut Database,
     snapshot: &Snapshot,
     scope: Option<&str>,
     job_id: &str,
@@ -1354,12 +1348,11 @@ fn rework_job(
         }
     }
     let latest: Option<String> = database
-        .query_row(
+        .query_row_optional(
             "SELECT id FROM job_specs WHERE objective_id=?1 ORDER BY rowid DESC LIMIT 1",
-            [&job.draft.objective_id],
+            &values![&job.draft.objective_id],
             |row| row.get(0),
         )
-        .optional()
         .map_err(|error| error.to_string())?;
     if latest.is_some() {
         job.draft.spec_revision = latest;
@@ -1373,12 +1366,11 @@ fn rework_job(
     }
     if let Some(revision) = job.draft.spec_revision.as_deref() {
         let current: Option<String> = database
-            .query_row(
+            .query_row_optional(
                 "SELECT id FROM job_specs WHERE objective_id=?1 ORDER BY rowid DESC LIMIT 1",
-                [&job.draft.objective_id],
+                &values![&job.draft.objective_id],
                 |row| row.get(0),
             )
-            .optional()
             .map_err(|error| error.to_string())?;
         if current.as_deref() != Some(revision) {
             return Err("Rework does not use the latest spec revision".into());
@@ -1417,7 +1409,7 @@ fn rework_job(
 }
 
 fn cancel_job(
-    database: &Connection,
+    database: &mut Database,
     snapshot: &mut Snapshot,
     scope: Option<&str>,
     job_id: &str,
@@ -1463,7 +1455,7 @@ fn cancel_job(
 }
 
 fn chief_or_admin(
-    database: &Connection,
+    database: &mut Database,
     snapshot: &Snapshot,
     scope: Option<&str>,
     objective_id: &str,
@@ -1500,14 +1492,14 @@ fn role_matches(role: WorkflowRole, actual: AgentRole) -> bool {
     )
 }
 fn ensure_artifact_objective(
-    database: &Connection,
+    database: &mut Database,
     artifact: &ArtifactReference,
     objective: &str,
 ) -> Result<(), String> {
     let actual: String = database
         .query_row(
             "SELECT objective_id FROM artifact_records WHERE id=?1",
-            [&artifact.id],
+            &values![&artifact.id],
             |row| row.get(0),
         )
         .map_err(|_| "Unknown artifact")?;
@@ -1517,75 +1509,67 @@ fn ensure_artifact_objective(
         Err("Artifact belongs to another objective".into())
     }
 }
-fn load_objective(database: &Connection, id: &str) -> Result<ObjectiveRecord, String> {
+fn load_objective(database: &mut Database, id: &str) -> Result<ObjectiveRecord, String> {
     database
-        .query_row("SELECT json FROM objectives WHERE id=?1", [id], |row| {
-            row.get::<_, String>(0)
-        })
+        .query_row(
+            "SELECT json FROM objectives WHERE id=?1",
+            &values![id],
+            |row| row.get::<String>(0),
+        )
         .map_err(|_| "Unknown objective".into())
         .and_then(|json| serde_json::from_str(&json).map_err(|e| e.to_string()))
 }
-fn load_job(database: &Connection, id: &str) -> Result<JobRecord, String> {
+fn load_job(database: &mut Database, id: &str) -> Result<JobRecord, String> {
     database
-        .query_row("SELECT json FROM jobs WHERE id=?1", [id], |row| {
-            row.get::<_, String>(0)
+        .query_row("SELECT json FROM jobs WHERE id=?1", &values![id], |row| {
+            row.get::<String>(0)
         })
         .map_err(|_| "Unknown job".into())
         .and_then(|json| serde_json::from_str(&json).map_err(|e| e.to_string()))
 }
 fn load_jobs(
-    database: &Connection,
+    database: &mut Database,
     objective: Option<&str>,
     offset: usize,
     limit: usize,
 ) -> Result<Vec<JobRecord>, String> {
-    let encoded = {
-        let mut s = if objective.is_some() {
-            database
-                .prepare(
-                    "SELECT json FROM jobs WHERE objective_id=?1 ORDER BY rowid LIMIT ?2 OFFSET ?3",
-                )
-                .map_err(|e| e.to_string())?
-        } else {
-            database
-                .prepare("SELECT json FROM jobs ORDER BY rowid LIMIT ?1 OFFSET ?2")
-                .map_err(|e| e.to_string())?
-        };
-        if let Some(id) = objective {
-            s.query_map(params![id, limit, offset], |r| r.get::<_, String>(0))
-                .map_err(|e| e.to_string())?
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(|e| e.to_string())?
-        } else {
-            s.query_map(params![limit, offset], |r| r.get::<_, String>(0))
-                .map_err(|e| e.to_string())?
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(|e| e.to_string())?
-        }
+    let encoded = match objective {
+        Some(id) => database.query_map(
+            "SELECT json FROM jobs WHERE objective_id=?1 ORDER BY rowid LIMIT ?2 OFFSET ?3",
+            &values![id, limit, offset],
+            |row| row.get::<String>(0),
+        )?,
+        None => database.query_map(
+            "SELECT json FROM jobs ORDER BY rowid LIMIT ?1 OFFSET ?2",
+            &values![limit, offset],
+            |row| row.get::<String>(0),
+        )?,
     };
     encoded
         .iter()
         .map(|json| serde_json::from_str(json).map_err(|e| e.to_string()))
         .collect()
 }
-fn save_job(database: &Connection, job: &JobRecord) -> Result<(), String> {
+fn save_job(database: &mut Database, job: &JobRecord) -> Result<(), String> {
     let json = serde_json::to_string(job).map_err(|e| e.to_string())?;
     database
         .execute(
             "UPDATE jobs SET owner_task_id=?2,json=?3 WHERE id=?1",
-            params![job.id, job.owner_task_id, json],
+            &values![job.id, job.owner_task_id, json],
         )
         .map_err(|e| e.to_string())?;
     Ok(())
 }
-fn read_handoff(database: &Connection, id: &str) -> Result<HandoffPackage, String> {
+fn read_handoff(database: &mut Database, id: &str) -> Result<HandoffPackage, String> {
     let json: String = database
-        .query_row("SELECT json FROM handoffs WHERE id=?1", [id], |r| r.get(0))
+        .query_row("SELECT json FROM handoffs WHERE id=?1", &values![id], |r| {
+            r.get(0)
+        })
         .map_err(|_| "Unknown handoff")?;
     serde_json::from_str(&json).map_err(|e| e.to_string())
 }
 fn find_breaker_verdict(
-    database: &Connection,
+    database: &mut Database,
     snapshot: &Snapshot,
     builder: &JobRecord,
     builder_package: &HandoffPackage,
@@ -1633,7 +1617,7 @@ fn find_breaker_verdict(
     Err("No independent Breaker verdict covers this builder result".into())
 }
 fn event<T: serde::Serialize>(
-    database: &Connection,
+    database: &mut Database,
     objective: &str,
     job: Option<&str>,
     kind: &str,
@@ -1643,16 +1627,16 @@ fn event<T: serde::Serialize>(
     database
         .execute(
             "INSERT INTO workflow_events(objective_id,job_id,kind,payload) VALUES(?1,?2,?3,?4)",
-            params![objective, job, kind, payload],
+            &values![objective, job, kind, payload],
         )
         .map_err(|e| e.to_string())?;
     Ok(())
 }
-fn next_event_sequence(database: &Connection) -> Result<u64, String> {
+fn next_event_sequence(database: &mut Database) -> Result<u64, String> {
     database
         .query_row(
             "SELECT COALESCE(MAX(sequence),0)+1 FROM workflow_events",
-            [],
+            &[],
             |row| row.get(0),
         )
         .map_err(|error| error.to_string())
@@ -1752,7 +1736,10 @@ pub(crate) fn check_deadline(deadline: Option<&str>) -> Result<(), String> {
     }
 }
 
-fn verify_package_artifacts(database: &Connection, package: &HandoffPackage) -> Result<(), String> {
+fn verify_package_artifacts(
+    database: &mut Database,
+    package: &HandoffPackage,
+) -> Result<(), String> {
     for artifact in package
         .artifacts
         .iter()
@@ -1785,7 +1772,7 @@ fn verify_package_artifacts(database: &Connection, package: &HandoffPackage) -> 
 }
 
 pub(crate) fn visible_job_ids(
-    database: &Connection,
+    database: &mut Database,
     snapshot: &Snapshot,
     scope: Option<&str>,
     objective_id: &str,
@@ -1799,12 +1786,12 @@ pub(crate) fn visible_job_ids(
     {
         return Ok(None);
     }
-    let mut statement = database.prepare("SELECT id FROM jobs WHERE objective_id=?1 AND owner_task_id=?2 UNION SELECT job_id FROM handoffs WHERE objective_id=?1 AND json_extract(json,'$.recipient.task_id')=?2").map_err(|error| error.to_string())?;
-    let mut pending = statement
-        .query_map(params![objective_id, scope], |row| row.get::<_, String>(0))
-        .map_err(|error| error.to_string())?
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|error| error.to_string())?;
+    let recipient = database.json_text("json", &["recipient", "task_id"]);
+    let mut pending = database.query_map(
+        &format!("SELECT id FROM jobs WHERE objective_id=?1 AND owner_task_id=?2 UNION SELECT job_id FROM handoffs WHERE objective_id=?1 AND {recipient}=?2"),
+        &values![objective_id, scope],
+        |row| row.get::<String>(0),
+    )?;
     let mut allowed = std::collections::BTreeSet::new();
     while let Some(id) = pending.pop() {
         if allowed.contains(&id) {
@@ -1825,7 +1812,7 @@ pub(crate) fn visible_job_ids(
 }
 
 pub(crate) fn authorize_job(
-    database: &Connection,
+    database: &mut Database,
     snapshot: &Snapshot,
     scope: Option<&str>,
     job_id: &str,
