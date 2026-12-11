@@ -99,7 +99,7 @@ def main():
     output = args.output.resolve()
     connected = str((args.connected_output or output / "connected").resolve())
     steps = [
-        ("QA runner unit tests", [sys.executable, "-m", "unittest", "scripts.test_check_pr_qa"]),
+        ("QA automation unit tests", [sys.executable, "-m", "unittest", "scripts.test_check_pr_qa", "scripts.test_review_pr", "scripts.test_native_journey"]),
         ("Rust formatting", ["cargo", "fmt", "--all", "--check"]),
         ("Rust clippy", ["cargo", "clippy", "--workspace", "--all-targets", "--", "-D", "warnings"]),
         ("Rust tests", ["cargo", "test", "--workspace"]),

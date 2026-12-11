@@ -1,6 +1,6 @@
 # Pull request QA
 
-The `PR QA / deterministic PR QA` check runs on pull requests with read-only repository permissions. It checks Python report-runner behavior, Rust formatting, clippy warnings, workspace tests, dependency boundaries, and the existing connected simulated acceptance executable. The workflow uploads its JSON/Markdown report, connected acceptance output, and service logs when present.
+The `deterministic PR QA` check in the `PR QA` workflow runs on pull requests with read-only repository permissions. It checks the report runner, advisory reviewer and native harness unit tests, Rust formatting, clippy warnings, workspace tests, dependency boundaries, and the existing connected simulated acceptance executable. The workflow uploads its JSON/Markdown report, connected acceptance output, and service logs when present.
 
 ## What the checks establish
 
@@ -16,7 +16,13 @@ No native UI result is represented as passed by this workflow. The hosted runner
 
 ## Required branch check
 
-In GitHub repository settings, add `PR QA / deterministic PR QA` as a required status check for the protected target branch. The workflow has `contents: read`, disables persisted checkout credentials, and does not receive provider or AI credentials. Keep any future AI review out of pull request-triggered jobs.
+On December 11, 2026, `main` was configured to require `deterministic PR QA` from the GitHub Actions app, ID 15368. The protection requires the branch to be up to date and applies to administrators. No additional human review requirement was added. Read back the configuration with:
+
+```sh
+gh api repos/scopelogicmy/DeskBound/branches/main/protection
+```
+
+The deterministic workflow has `contents: read`, disables persisted checkout credentials, and receives no model credentials. A missing or failing required check prevents merging; the advisory AI workflow is not a required check.
 
 ## Demonstrate a failure and pass
 
@@ -27,6 +33,28 @@ python3 scripts/check_pr_qa.py --output artifacts/pr-qa-demo
 ```
 
 The output directory must not already exist. The report records each executed command, captured output, exit code, and duration. Execution stops at the first deterministic failure, and the runner exits nonzero. The CI job still publishes the partial report and artifacts before enforcing failure.
+
+The disposable [PR #5](https://github.com/scopelogicmy/DeskBound/pull/5) exercises this sequence without merging its fixture. Revision `463d1211149e228fc2f32de5d4a97cedec1bbb2d` deliberately violated Rust formatting. [Hosted run 48726332843](https://github.com/scopelogicmy/DeskBound/actions/runs/48726332843) failed at formatting, skipped later checks, and preserved its report. GitHub reported the PR merge state as `BLOCKED`. Revision `0f18d4221859acdd195efd3368b9dd59c2d3da3c` removes the deliberate defect; its hosted result must be observed separately before declaring the passing half complete.
+
+## Automatic advisory review
+
+`.github/workflows/ai-review.yml` runs on PR creation and updates once installed on the default branch. It checks out only the trusted base revision and retrieves PR metadata and patches through GitHub's API. It never checks out or executes the PR's code, grants no model tools, and does not post comments, approve, or merge.
+
+Configure repository secret `OPENAI_API_KEY` and optionally variable `AI_REVIEW_MODEL`, which defaults to `gpt-5.4-mini`. API inference can incur usage charges. A manual workflow dispatch accepts a PR number. Without a key, the JSON report and run summary explicitly say `unavailable`; successful completion of the workflow is not evidence that AI review took place. API failures, empty or incomplete responses are also unavailable results. The report records the reviewed head, notes truncated or missing patches, and checks whether the PR head changed during review.
+
+The API credential request was declined during this POC. The missing-key path and mocked API behavior were tested; no live model review was performed. Activation and a live review remain pending default-branch installation and a credential. The retired GitHub Models service is not used.
+
+## Native interaction harness
+
+Run locally on macOS after enabling Accessibility and Screen Recording permissions for the invoking application:
+
+```sh
+python3 scripts/check_native_journey.py --build --output artifacts/native-journey
+```
+
+The harness builds current binaries, launches isolated service and desktop processes, configures a simulated Chief, enters an objective through native pointer/keyboard input, verifies the resulting objective and Chief runtime through service state, and toggles a setting then verifies its persisted value. The native helper identifies the owned DeskBound window, activates that process, and refuses input if foreground ownership changes. Reports include screenshots and source/binary provenance. It does not exercise approval, job acceptance, or live-provider paths.
+
+The first real attempt stopped at the macOS Accessibility permission gate. Native execution was then explicitly left pending by the user. No passing native journey or interaction video has been produced. The current harness captures step screenshots, not continuous video; recording and broader Chief interactions remain additional acceptance work.
 
 ## Optional advisory Codex review
 
