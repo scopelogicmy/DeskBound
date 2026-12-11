@@ -17,6 +17,31 @@ impl Drop for Project {
         let _ = std::fs::remove_dir_all(&self.0);
     }
 }
+fn initialize_git_project(path: &std::path::Path) -> Result<(), Failure> {
+    let run = |arguments: &[&str]| -> Result<(), Failure> {
+        let status = std::process::Command::new("git")
+            .args(arguments)
+            .current_dir(path)
+            .status()?;
+        if !status.success() {
+            return Err(format!("git {arguments:?} failed").into());
+        }
+        Ok(())
+    };
+    run(&["init", "-q"])?;
+    std::fs::write(path.join("fixture.txt"), "fixture\n")?;
+    run(&["add", "fixture.txt"])?;
+    run(&[
+        "-c",
+        "user.name=DeskBound test",
+        "-c",
+        "user.email=test@deskbound.invalid",
+        "commit",
+        "-q",
+        "-m",
+        "Fixture commit",
+    ])
+}
 fn request(service: &Arc<Service>, token: &str, command: Command) -> Result<Response, Failure> {
     service
         .dispatch(
@@ -208,22 +233,84 @@ fn approvals_are_scoped_and_stale_decisions_are_rejected() -> Result<(), Failure
 #[tokio::test]
 async fn mcp_delegation_uses_real_authorized_command_path() -> Result<(), Failure> {
     let directory = Project::new()?;
+    initialize_git_project(&directory.0)?;
     let service = Service::open(&directory.0, TOKEN.into())?;
-    let (parent, parent_token) = task(&service, "planner", None)?;
+    let mut planner = service
+        .snapshot()?
+        .agents
+        .into_iter()
+        .find(|agent| agent.id == "planner")
+        .ok_or("Planner missing")?;
+    assert_eq!(planner.runtime, RuntimeKind::Simulated);
+    planner.require_approval = true;
+    request(
+        &service,
+        TOKEN,
+        Command::ConfigureAgent {
+            configuration: planner,
+        },
+    )?;
+    let (parent, parent_token) = match request(
+        &service,
+        TOKEN,
+        Command::DelegateTask {
+            spec: TaskSpec {
+                base_revision: None,
+                agent_id: "planner".into(),
+                title: "Test coding task".into(),
+                project_path: directory.0.to_string_lossy().into_owned(),
+                parent_task_id: None,
+                dependencies: Vec::new(),
+            },
+        },
+    )? {
+        Response::TaskCreated { task, token } => (*task, token),
+        _ => return Err("Wrong response".into()),
+    };
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let address = listener.local_addr()?;
     let server = tokio::spawn(deskbound_service::serve(listener, service.clone()));
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        loop {
+            if service.snapshot().is_ok_and(|snapshot| {
+                snapshot.tasks.iter().any(|task| {
+                    task.id == parent.id
+                        && task.worktree_path.is_some()
+                        && matches!(task.state, TaskState::Running { .. })
+                })
+            }) {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await?;
+    request(
+        &service,
+        &parent_token,
+        Command::RequestApproval {
+            task_id: parent.id.clone(),
+            action: "Hold the simulated parent active for MCP delegation".into(),
+        },
+    )?;
+    assert!(service.snapshot()?.tasks.iter().any(|task| {
+        task.id == parent.id && matches!(task.state, TaskState::AwaitingApproval { .. })
+    }));
     let client = reqwest::Client::new();
-    let message = serde_json::json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"delegate_task","arguments":Request{command_id:"mcp-child".into(),command:Command::DelegateTask{spec:TaskSpec{base_revision:None,agent_id:"builder".into(),title:"Child through MCP".into(),project_path:"/tmp".into(),parent_task_id:Some(parent.id.clone()),dependencies:Vec::new()}}}}});
+    let message = serde_json::json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"delegate_task","arguments":Request{command_id:"mcp-child".into(),command:Command::DelegateTask{spec:TaskSpec{base_revision:None,agent_id:"builder".into(),title:"Child through MCP".into(),project_path:directory.0.to_string_lossy().into_owned(),parent_task_id:Some(parent.id.clone()),dependencies:Vec::new()}}}}});
     let response: serde_json::Value = client
         .post(format!("http://{address}/mcp"))
-        .bearer_auth(parent_token)
+        .bearer_auth(&parent_token)
         .json(&message)
         .send()
         .await?
         .json()
         .await?;
-    assert_eq!(response["result"]["isError"], false);
+    assert_eq!(
+        response["result"]["isError"], false,
+        "MCP call failed: {}",
+        response["result"]["content"][0]["text"]
+    );
     let encoded = response["result"]["content"][0]["text"]
         .as_str()
         .ok_or("Missing MCP response text")?;
