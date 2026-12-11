@@ -1,0 +1,86 @@
+name: Advisory AI PR review
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Pull request number to review
+        required: true
+        type: number
+
+permissions: {}
+
+concurrency:
+  group: advisory-review-${{ github.event.pull_request.number || inputs.pr_number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    name: advisory AI review
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Select trusted base revision
+        id: revision
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          DEFAULT_SHA: ${{ github.sha }}
+        run: |
+          if [[ "$EVENT_NAME" == "pull_request_target" ]]; then
+            echo "sha=$PR_BASE_SHA" >> "$GITHUB_OUTPUT"
+          else
+            echo "sha=$DEFAULT_SHA" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Checkout trusted workflow code
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.revision.outputs.sha }}
+          persist-credentials: false
+      - name: Validate pull request number
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_PR: ${{ github.event.pull_request.number }}
+          INPUT_PR: ${{ inputs.pr_number }}
+        run: |
+          if [[ "$EVENT_NAME" == "pull_request_target" ]]; then
+            number="$EVENT_PR"
+          else
+            number="$INPUT_PR"
+          fi
+          if [[ ! "$number" =~ ^[1-9][0-9]*$ ]]; then
+            echo "Invalid pull request number" >&2
+            exit 2
+          fi
+      - name: Generate advisory review
+        id: review
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_API_URL: ${{ github.api_url }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          AI_REVIEW_MODEL: ${{ vars.AI_REVIEW_MODEL || 'gpt-5.4-mini' }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
+        run: python3 scripts/review_pr.py --number "$PR_NUMBER" --output artifacts/ai-review
+      - name: Add report to run summary
+        if: always()
+        run: |
+          if [[ -f artifacts/ai-review/review.md ]]; then
+            cat artifacts/ai-review/review.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            printf '%s\n' '# Advisory AI PR review' '' 'Status: **unavailable**' '' 'Reviewer did not produce a report.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: advisory-ai-pr-review
+          path: artifacts/ai-review/
+          if-no-files-found: warn
+          retention-days: 14

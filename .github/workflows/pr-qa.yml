@@ -1,0 +1,50 @@
+name: PR QA
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-qa-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  deterministic:
+    name: deterministic PR QA
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@1.87.0
+        with:
+          components: rustfmt, clippy
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run checks and write report
+        id: qa
+        continue-on-error: true
+        env:
+          GITHUB_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 scripts/check_pr_qa.py --output artifacts/pr-qa
+      - name: Publish job summary
+        if: always()
+        run: cat artifacts/pr-qa/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload QA evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pr-qa-${{ github.run_id }}
+          path: |
+            artifacts/pr-qa/
+            artifacts/pr-connected/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Enforce deterministic result
+        if: always()
+        run: test "${{ steps.qa.outcome }}" = success

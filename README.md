@@ -57,6 +57,10 @@ python3 scripts/check_boundaries.py
 
 The Rust workspace pins its toolchain in `rust-toolchain.toml`. Desktop code may depend on Bevy and egui. The service and desktop communicate through protocol types and do not depend on each other's internals.
 
+Pull requests run the deterministic CI checks. See the [PR QA scope and evidence limits](docs/qa/pr-qa.md) for required check setup, local reproduction, native UI limitations, and optional advisory review.
+
+Run the same checks locally with `python3 scripts/check_pr_qa.py --output artifacts/pr-qa-local`. The output directory must be new. Automatic advisory API review is defined separately and requires a repository credential; native input QA remains a local macOS run requiring Accessibility permission.
+
 To capture the native Chief interface, run:
 
 ```sh
