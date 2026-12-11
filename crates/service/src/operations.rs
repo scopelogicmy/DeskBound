@@ -208,6 +208,11 @@ pub(crate) fn mutate(
             {
                 return Err("Invalid agent configuration".into());
             }
+            crate::endpoints::check_pairing(
+                database,
+                configuration.runtime,
+                configuration.model_endpoint_id.as_deref(),
+            )?;
             if let Some(agent) = snapshot
                 .agents
                 .iter_mut()

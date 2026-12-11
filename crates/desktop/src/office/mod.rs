@@ -835,6 +835,7 @@ mod tests {
             allow_edits: true,
             allow_shell: true,
             require_approval: false,
+            model_endpoint_id: None,
         }
     }
 
@@ -950,6 +951,7 @@ mod tests {
                 allow_edits: true,
                 allow_shell: true,
                 require_approval: false,
+                model_endpoint_id: None,
             },
             worktree_path: None,
             revision: None,

@@ -87,6 +87,7 @@ pub(super) fn add_chief_agents(state: &mut Snapshot) {
                 name: role.label().into(),
                 role,
                 runtime: RuntimeKind::Codex,
+                model_endpoint_id: None,
                 model: String::new(),
                 instructions: instructions.into(),
                 skills: Vec::new(),
@@ -117,6 +118,7 @@ fn seed_default_agents(database: &mut Database) -> Result<(), DatabaseFailure> {
         allow_edits: matches!(role, AgentRole::Builder),
         allow_shell: !matches!(role, AgentRole::Reviewer),
         require_approval: true,
+        model_endpoint_id: None,
     })
     .collect();
     let mut state = Snapshot {
@@ -175,7 +177,7 @@ mod tests {
         let versions = database
             .query_one("SELECT count(*) FROM schema_migrations", &[])?
             .unsigned(0)?;
-        assert_eq!(versions, 3);
+        assert_eq!(versions, 4);
         Ok(())
     }
 

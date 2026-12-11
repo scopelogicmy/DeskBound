@@ -60,6 +60,7 @@ fn chief_profile(service: &Arc<Service>) -> Result<(), Failure> {
                     name: "Chief".into(),
                     role: AgentRole::Chief,
                     runtime: RuntimeKind::Simulated,
+                    model_endpoint_id: None,
                     model: String::new(),
                     instructions: "Coordinate work from the objective.".into(),
                     skills: Vec::new(),

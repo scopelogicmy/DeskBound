@@ -420,6 +420,68 @@ impl<'de> Deserialize<'de> for RunId {
 pub enum RuntimeKind {
     Simulated,
     Codex,
+    ClaudeCode,
+    QwenCode,
+    DirectApi,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EndpointProtocol {
+    OpenaiResponses,
+    OpenaiChat,
+    AnthropicMessages,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelEndpoint {
+    pub id: String,
+    pub name: String,
+    pub protocol: EndpointProtocol,
+    pub base_url: String,
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ModelSource {
+    Discovered,
+    Manual,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelEntry {
+    pub endpoint_id: String,
+    pub model_id: String,
+    pub display_name: String,
+    pub source: ModelSource,
+    pub last_seen_unix_seconds: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelEndpointStatus {
+    pub endpoint: ModelEndpoint,
+    pub api_key: Option<SecretStatus>,
+    pub models: Vec<ModelEntry>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuntimeStatus {
+    pub kind: RuntimeKind,
+    pub executable: Option<String>,
+    pub version: Option<String>,
+    pub protocols: Vec<EndpointProtocol>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PairingVerification {
+    pub agent_id: String,
+    pub runtime: RuntimeKind,
+    pub runtime_version: String,
+    pub endpoint_id: Option<String>,
+    pub model: String,
+    pub configuration_revision: String,
+    pub verified_at_unix_seconds: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -434,6 +496,8 @@ pub struct AgentConfiguration {
     pub allow_edits: bool,
     pub allow_shell: bool,
     pub require_approval: bool,
+    #[serde(default)]
+    pub model_endpoint_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -621,6 +685,29 @@ pub enum Command {
     },
     ListSecrets,
     RotateSecrets,
+    SaveModelEndpoint {
+        endpoint: ModelEndpoint,
+    },
+    RemoveModelEndpoint {
+        endpoint_id: String,
+    },
+    ListModelEndpoints,
+    DiscoverModels {
+        endpoint_id: String,
+    },
+    AddModel {
+        endpoint_id: String,
+        model_id: String,
+        display_name: String,
+    },
+    RemoveModel {
+        endpoint_id: String,
+        model_id: String,
+    },
+    ListRuntimes,
+    TestConnection {
+        agent_id: String,
+    },
     RecordProviderUsage {
         task_id: String,
         usage: crate::workflow::ProviderUsage,
@@ -809,6 +896,16 @@ pub enum Response {
     },
     SecretsRotated {
         rewritten: u64,
+    },
+    ModelEndpoints {
+        endpoints: Vec<ModelEndpointStatus>,
+        verifications: Vec<PairingVerification>,
+    },
+    Runtimes {
+        runtimes: Vec<RuntimeStatus>,
+    },
+    ConnectionTestStarted {
+        task_id: String,
     },
     ProviderUsage {
         records: Vec<crate::workflow::ProviderUsage>,

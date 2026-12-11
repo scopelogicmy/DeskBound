@@ -159,12 +159,40 @@ CREATE TABLE secrets(
 );
 ";
 
+const MODEL_ENDPOINTS_SCHEMA: &str = "
+CREATE TABLE model_endpoints(
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    protocol TEXT NOT NULL,
+    base_url TEXT NOT NULL,
+    enabled BIGINT NOT NULL
+);
+CREATE TABLE models(
+    endpoint_id TEXT NOT NULL,
+    model_id TEXT NOT NULL,
+    display_name TEXT NOT NULL,
+    source TEXT NOT NULL,
+    last_seen BIGINT NOT NULL,
+    PRIMARY KEY(endpoint_id, model_id)
+);
+CREATE TABLE pairing_verifications(
+    agent_id TEXT PRIMARY KEY,
+    runtime TEXT NOT NULL,
+    runtime_version TEXT NOT NULL,
+    endpoint_id TEXT,
+    model TEXT NOT NULL,
+    configuration_revision TEXT NOT NULL,
+    verified_at BIGINT NOT NULL
+);
+";
+
 const CHIEF_WORKFLOW_VERSION: i64 = 2;
 
-const VERSIONS: [(i64, &str); 3] = [
+const VERSIONS: [(i64, &str); 4] = [
     (1, VERSION_1_SCHEMA),
     (CHIEF_WORKFLOW_VERSION, CHIEF_WORKFLOW_SCHEMA),
     (3, SECRETS_SCHEMA),
+    (4, MODEL_ENDPOINTS_SCHEMA),
 ];
 
 pub(super) fn apply(database: &mut Database) -> Result<(), DatabaseFailure> {
