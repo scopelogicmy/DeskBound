@@ -21,6 +21,7 @@ const FAKE_CODEX: &str = r#"#!/bin/sh
 printf '%s\n' "$@" > "$FAKE_RECORD/codex.args"
 env > "$FAKE_RECORD/codex.env"
 while IFS= read -r line; do
+  printf '%s\n' "$line" >> "$FAKE_RECORD/codex.requests"
   case "$line" in
     *'"id":1,'*) echo '{"id":1,"result":{}}' ;;
     *'"id":2,'*) echo '{"id":2,"result":{"thread":{"id":"codex-thread"}}}' ;;
@@ -140,6 +141,7 @@ impl Fixture {
             .env("DESKBOUND_TOKEN", TOKEN)
             .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
             .env("FAKE_RECORD", &record)
+            .env("CODEX_INTERNAL_ORIGINATOR_OVERRIDE", "parent-application")
             .env_remove("DATABASE_URL")
             .env_remove("DESKBOUND_ENCRYPTION_KEY")
             .env_remove("DESKBOUND_PREVIOUS_ENCRYPTION_KEY")
@@ -335,6 +337,34 @@ fn codex_receives_the_endpoint_without_the_key_in_arguments() -> TestResult {
     assert_eq!(task.state, TaskState::Completed);
     let arguments = fixture.recorded("codex.args")?;
     let environment = fixture.recorded("codex.env")?;
+    let requests = fixture
+        .recorded("codex.requests")?
+        .lines()
+        .map(serde_json::from_str::<serde_json::Value>)
+        .collect::<Result<Vec<_>, _>>()?;
+    let request = |method: &str| {
+        requests
+            .iter()
+            .find(|request| request["method"] == method)
+            .ok_or_else(|| format!("Codex {method} request missing"))
+    };
+    let initialize = &request("initialize")?["params"]["clientInfo"];
+    assert_eq!(initialize["name"], "deskbound");
+    assert_eq!(initialize["title"], "DeskBound");
+    assert_eq!(initialize["version"], env!("CARGO_PKG_VERSION"));
+    let thread_start = &request("thread/start")?["params"];
+    assert!(thread_start.get("baseInstructions").is_none());
+    let instructions = thread_start["developerInstructions"]
+        .as_str()
+        .ok_or("Codex developer instructions missing")?;
+    assert!(instructions.contains("DeskBound task ID"));
+    assert!(instructions.contains("native subagents are disabled"));
+    assert_eq!(
+        request("turn/start")?["params"]["input"][0]["text"],
+        "Codex endpoint task"
+    );
+    assert!(!fixture.recorded("codex.requests")?.contains(API_KEY));
+    assert!(!fixture.recorded("codex.requests")?.contains(TOKEN));
     assert!(arguments.contains("model_provider=\"deskbound\""));
     assert!(arguments.contains("model_providers.deskbound.base_url=\"http://127.0.0.1:9/v1\""));
     assert!(arguments.contains("model_providers.deskbound.wire_api=\"responses\""));
@@ -342,6 +372,7 @@ fn codex_receives_the_endpoint_without_the_key_in_arguments() -> TestResult {
     assert!(environment.contains(&format!("DESKBOUND_MODEL_API_KEY={API_KEY}")));
     assert!(environment.contains("CODEX_HOME="));
     assert!(!environment.contains(TOKEN));
+    assert!(!environment.contains("CODEX_INTERNAL_ORIGINATOR_OVERRIDE"));
     assert!(fixture.runtime_homes_removed());
     Ok(())
 }
