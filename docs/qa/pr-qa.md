@@ -12,7 +12,7 @@ The `PR QA / deterministic PR QA` check runs on pull requests with read-only rep
 | Native Chief screen renders | Not run in hosted PR CI | `scripts/check_chief_ui.py` captures screenshots on macOS but uses private services and release desktop binaries; it proves rendered frames only, not keyboard, pointer, focus, or accessibility behavior. Run it locally on macOS and attach its report when UI evidence is needed. |
 | Live provider, worker role matrix, authorization and recovery gates | Not run in hosted PR CI | See the open acceptance and release gates in the implementation plan. Scripted providers are not live-provider evidence. |
 
-No native UI result is represented as passed by this workflow. The hosted runner target is macOS 14 to match the project's native platform and Rust toolchain, but the workflow deliberately does not claim UI interaction coverage.
+No native UI result is represented as passed by this workflow. The hosted runner target is macOS 15 to match the project's native platform and Rust toolchain, but the workflow deliberately does not claim UI interaction coverage.
 
 ## Required branch check
 
