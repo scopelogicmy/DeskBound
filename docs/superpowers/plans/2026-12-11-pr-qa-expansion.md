@@ -12,7 +12,7 @@
 
 - [x] Require `deterministic PR QA` from GitHub Actions app ID 15368 on `main`, including administrators, with strict up-to-date checking.
 - [x] Read back branch protection and record the exact gate.
-- [ ] Exercise a deliberate failing revision followed by a passing revision on a disposable draft PR; do not merge the fixture.
+- [x] Exercise a deliberate failing revision followed by a passing revision on a disposable draft PR; do not merge the fixture.
 
 ## Automatic advisory review
 
