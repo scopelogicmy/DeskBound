@@ -21,6 +21,7 @@ pub(super) async fn run(
     };
     let mut command = ProcessCommand::new(EXECUTABLE);
     command.without_service_secrets();
+    command.env_remove("CODEX_INTERNAL_ORIGINATOR_OVERRIDE");
     #[cfg(unix)]
     command.process_group(0);
     command
@@ -96,7 +97,7 @@ async fn run_session(
     let mut lines = BufReader::new(output).lines();
     send(
         &mut input,
-        json!({"id":1,"method":"initialize","params":{"clientInfo":{"name":"deskbound","version":"0.1.0"}}}),
+        json!({"id":1,"method":"initialize","params":{"clientInfo":{"name":"deskbound","title":"DeskBound","version":env!("CARGO_PKG_VERSION")}}}),
     )
     .await?;
     let mut native_thread = None;
@@ -142,7 +143,7 @@ async fn run_session(
             };
             send(
                 &mut input,
-                json!({"id":2,"method":"thread/start","params":{"cwd":context.directory,"model":model,"approvalPolicy":"never","sandbox":sandbox,"baseInstructions":context.instructions}}),
+                json!({"id":2,"method":"thread/start","params":{"cwd":context.directory,"model":model,"approvalPolicy":"never","sandbox":sandbox,"developerInstructions":context.instructions}}),
             )
             .await?;
         } else if message.get("id") == Some(&json!(2)) {
