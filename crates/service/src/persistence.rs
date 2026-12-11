@@ -175,7 +175,7 @@ mod tests {
         let versions = database
             .query_one("SELECT count(*) FROM schema_migrations", &[])?
             .unsigned(0)?;
-        assert_eq!(versions, 2);
+        assert_eq!(versions, 3);
         Ok(())
     }
 
